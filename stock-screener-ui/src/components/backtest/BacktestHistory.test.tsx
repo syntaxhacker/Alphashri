@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { JSX } from "solid-js";
+import { createSignal, type JSX } from "solid-js";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
@@ -633,5 +633,31 @@ describe("BacktestHistory", () => {
     const badge = await screen.findByTitle(longName);
     expect(badge).toHaveClass("max-w-full");
     expect(badge.parentElement).toHaveClass("overflow-hidden");
+  });
+
+  it("keeps the newest history when an older load settles last", async () => {
+    let resolveOlder!: (value: BacktestHistoryItem[]) => void;
+    let resolveNewer!: (value: BacktestHistoryItem[]) => void;
+    const older = new Promise<BacktestHistoryItem[]>((res) => (resolveOlder = res));
+    const newer = new Promise<BacktestHistoryItem[]>((res) => (resolveNewer = res));
+    fetchBacktestHistory.mockReturnValueOnce(older).mockReturnValueOnce(newer);
+
+    const [active, setActive] = createSignal(true);
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active={active()} />
+      </Wrapper>
+    ));
+    // A tab-away and back starts a second read while the first is still open.
+    setActive(false);
+    setActive(true);
+
+    resolveNewer([secondItem]);
+    await screen.findByText("VWAP Reclaim");
+
+    resolveOlder([item]);
+    await Promise.resolve();
+    expect(screen.queryByText("ORB Best")).not.toBeInTheDocument();
+    expect(screen.getByText("VWAP Reclaim")).toBeInTheDocument();
   });
 });

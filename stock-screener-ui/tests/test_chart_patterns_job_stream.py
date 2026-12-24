@@ -46,10 +46,14 @@ def cp_store(test_db_engine):
 
 def _make_app():
     app = FastAPI()
-    # Stream router first, matching api_server_fastapi registration order, so
-    # /jobs/stream wins over /jobs/{job_id}.
-    app.include_router(job_stream.router)
+    # Production order: api.chart_patterns is mounted immediately while the
+    # job-stream router is included with defer=True, so /jobs/{job_id} is
+    # registered BEFORE /jobs/stream. An unconstrained dynamic segment
+    # therefore swallows the static SSE path (it used to answer 404 "job not
+    # found"); the job-id path converter in api.chart_patterns must keep the
+    # two apart.
     app.include_router(chart_patterns_router)
+    app.include_router(job_stream.router)
     return app
 
 
@@ -502,3 +506,114 @@ def test_stream_live_transition_publishes_status_frame(client, cp_store, monkeyp
         "job_id": job_id, "status": "failed", "done": 2, "total": 5, "error": "boom",
     }]
     assert _wait_for(lambda: job_stream.subscriber_count(job_id) == 0)
+
+
+# --------------------------------------------------------------------------- #
+# Route resolution: /jobs/stream must not be swallowed by /jobs/{job_id}
+# --------------------------------------------------------------------------- #
+def test_jobs_stream_reaches_stream_handler_and_job_lookup_still_works(
+    client, cp_store, monkeypatch,
+):
+    """Pins the three route outcomes under the production registration order.
+
+    ``/jobs/stream`` is static but registered after ``/jobs/{job_id}``; only a
+    job-id-constrained dynamic segment lets the SSE path through. Real ids keep
+    the job lookup, and anything else stays a 404.
+    """
+    monkeypatch.delenv("PATTERN_JOB_SSE_ENABLED", raising=False)
+    job_id, release = _seed_running_job()
+    try:
+        jobs.update_state(job_id, status="completed", done=5, total=5)
+
+        stream = client.get("/api/chart-patterns/jobs/stream", params={"job_id": job_id})
+        assert stream.status_code == 200
+        assert stream.headers["content-type"].startswith("text/event-stream")
+        assert [name for name, _ in _parse_frames(stream.text)] == ["connected", "status"]
+
+        detail = client.get(f"/api/chart-patterns/jobs/{job_id}")
+        assert detail.status_code == 200
+        assert detail.json()["job_id"] == job_id
+
+        assert client.get("/api/chart-patterns/jobs/unknown").status_code == 404
+    finally:
+        release.set()
+
+
+# --------------------------------------------------------------------------- #
+# Lifecycle: disconnect mid-stream, concurrent streams
+# --------------------------------------------------------------------------- #
+def test_stream_early_client_disconnect_unsubscribes(cp_store, monkeypatch):
+    """A disconnect mid-stream cancels the generator and drops the subscriber.
+
+    Drives the response with real ASGI semantics (uvicorn advertises spec
+    2.3, so Starlette races the stream against ``http.disconnect`` and
+    cancels it). The generator's ``finally`` is the only cleanup for the
+    registry entry; a leaked subscriber would keep consuming publishes.
+    """
+    monkeypatch.delenv("PATTERN_JOB_SSE_ENABLED", raising=False)
+    job_id, release = _seed_running_job()
+    try:
+        async def _scenario():
+            response = await job_stream.job_status_stream(job_id=job_id)
+            assert job_stream.subscriber_count(job_id) == 1
+            disconnected = asyncio.Event()
+            sent: list[str] = []
+
+            async def receive():
+                await disconnected.wait()
+                return {"type": "http.disconnect"}
+
+            async def send(message):
+                sent.append(message["type"])
+
+            scope = {
+                "type": "http", "method": "GET", "path": "/api/chart-patterns/jobs/stream",
+                "headers": [], "query_string": b"job_id=" + job_id.encode(),
+                "asgi": {"version": "3.0", "spec_version": "2.3"},
+            }
+            task = asyncio.create_task(response(scope, receive, send))
+            # The connected frame is sent, then the generator waits for events.
+            for _ in range(50):
+                if sent:
+                    break
+                await asyncio.sleep(0.01)
+            assert sent
+            disconnected.set()  # client gone mid-stream, no terminal status
+            await asyncio.wait_for(task, timeout=5)
+            assert job_stream.subscriber_count(job_id) == 0
+
+        asyncio.run(_scenario())
+    finally:
+        release.set()
+
+
+def test_many_concurrent_streams_fan_out_and_cleanup(monkeypatch):
+    """25 streams for one job each get the terminal frame, then unregister."""
+    monkeypatch.delenv("PATTERN_JOB_SSE_ENABLED", raising=False)
+
+    async def _scenario():
+        subs = [job_stream.subscribe("cpj_many") for _ in range(25)]
+        gens = [
+            job_stream.event_stream(
+                sub,
+                {"job_id": "cpj_many", "status": "running", "done": 0, "total": 10},
+                heartbeat_sec=1.0, max_sec=5.0,
+            )
+            for sub in subs
+        ]
+        first = await asyncio.gather(*(anext(gen) for gen in gens))
+        assert all("event: connected" in frame for frame in first)
+        job_stream.publish_status({
+            "job_id": "cpj_many", "status": "completed", "done": 10, "total": 10,
+        })
+        rest = await asyncio.wait_for(
+            asyncio.gather(*(anext(gen) for gen in gens)), timeout=5,
+        )
+        assert all('"status": "completed"' in frame for frame in rest)
+        # The next iteration returns; every generator runs its finally.
+        for gen in gens:
+            with pytest.raises(StopAsyncIteration):
+                await gen.__anext__()
+        assert job_stream.subscriber_count("cpj_many") == 0
+
+    asyncio.run(_scenario())

@@ -38,7 +38,7 @@ vi.mock("../components/common/symbolDockContext", async (importOriginal) => ({
 
 import { fetchHolidays } from "../api/holidays_api";
 import { loadHolidays, resetHolidays } from "../state/holidays";
-import { checkPriceSurges, clearSurgeCache } from "./surgeNotifications";
+import { __notifiedSurgeCount, checkPriceSurges, clearSurgeCache } from "./surgeNotifications";
 
 const mockedFetchHolidays = vi.mocked(fetchHolidays);
 
@@ -119,6 +119,27 @@ describe("checkPriceSurges", () => {
     expect(text).toContain("+4.2%");
     expect(options.type).toBe("success");
     expect(options.duration).toBe(8000);
+  });
+
+  it("prunes cooldown entries once the 5m window expires so the cache stays bounded", async () => {
+    for (const symbol of ["A", "B", "C"]) {
+      await checkPriceSurges(
+        makeSurgeData("intraday_5m", [{ symbol, move_5m: 4.2 }]),
+        "intraday_5m",
+        "5-Min Movers",
+      );
+    }
+    expect(__notifiedSurgeCount()).toBe(3);
+
+    vi.advanceTimersByTime(5 * 60 * 1000 + 1);
+
+    await checkPriceSurges(
+      makeSurgeData("intraday_5m", [{ symbol: "D", move_5m: 4.2 }]),
+      "intraday_5m",
+      "5-Min Movers",
+    );
+    // The three expired entries were dropped; only the fresh one remains.
+    expect(__notifiedSurgeCount()).toBe(1);
   });
 
   it("skips stock below threshold without recording", async () => {

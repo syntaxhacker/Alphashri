@@ -26,9 +26,15 @@ export function useNewsSourceGroups(options: UseNewsSourceGroupsOptions): UseNew
 
   const [expandedSources, setExpandedSources] = createSignal<Set<string>>(new Set());
   let hasInitialized = false;
+  let lastItems: NewsItem[] = [];
 
-  const groupedNewsItems = createMemo(() => {
-    return newsItems().reduce<Record<string, NewsItem[]>>((acc, item) => {
+  const groupedNewsItems = createMemo<Record<string, NewsItem[]>>((previous) => {
+    const items = reconcileNewsItems(lastItems, newsItems());
+    // Re-parsed but content-equal batch: keep the previous grouped object so
+    // sourceNames and the keyed list do not even re-run.
+    if (previous && items === lastItems) return previous;
+    lastItems = items;
+    return items.reduce<Record<string, NewsItem[]>>((acc, item) => {
       const source = item.source || "Unknown";
       if (!acc[source]) {
         acc[source] = [];
@@ -90,6 +96,56 @@ export function useNewsSourceGroups(options: UseNewsSourceGroupsOptions): UseNew
     toggleSourceExpanded,
     expandAll,
   };
+}
+
+/**
+ * Plain-data structural equality: Object.is at the leaves (so NaN is stable),
+ * key-wise for objects, element-wise for arrays. Missing keys equal undefined
+ * so a JSON round-trip does not read as a change.
+ */
+function contentEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  const aIsArray = Array.isArray(a);
+  if (aIsArray !== Array.isArray(b)) return false;
+  if (aIsArray && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!contentEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) {
+    if (
+      !contentEqual(
+        (a as Record<string, unknown>)[key],
+        (b as Record<string, unknown>)[key],
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Keeps the previous instance of every item whose content is unchanged, so a
+ * re-parsed batch (API refresh, WS snapshot) does not read as a whole new list
+ * to the keyed rows. Returns `prev` itself when the sequence is unchanged.
+ */
+export function reconcileNewsItems(prev: NewsItem[], incoming: NewsItem[]): NewsItem[] {
+  if (prev.length === 0) return incoming;
+  const previousById = new Map(prev.map((item) => [item.id, item]));
+  let unchanged = prev.length === incoming.length;
+  const next = incoming.map((item, index) => {
+    const previous = previousById.get(item.id);
+    const kept = previous && contentEqual(previous, item) ? previous : item;
+    if (kept !== prev[index]) unchanged = false;
+    return kept;
+  });
+  return unchanged ? prev : next;
 }
 
 /**

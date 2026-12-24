@@ -15,11 +15,11 @@ import bisect
 
 from trading.pivot_utils import calculate_pivot_points
 
-from backtest.candle_engine import CandleData, build_trade_record
+from backtest.candle_engine import CandleData, build_trade_record, is_daily_bar_frame
 
 
 class SrBreakoutCandleAdapter:
-    """Array-engine port of SRBreakoutNautilusStrategy (plug-and-play adapter)."""
+    """Array-engine port of the legacy SR breakout strategy (plug-and-play adapter)."""
 
     def run_on_candles(self, candles: CandleData, params: dict, symbol: str) -> list[dict]:
         params = params or {}
@@ -30,6 +30,12 @@ class SrBreakoutCandleAdapter:
         trade_size = int(params.get("trade_size", 100))
         enable_shorts = bool(params.get("enable_shorts", False))
         cooldown_bars = int(params.get("cooldown_bars", 3))
+
+        # Intraday-only: entries/exits sit on the 09:15-15:30 session clock.
+        # A daily frame can otherwise trade when its stamp happens to fall in
+        # that window, which is not an intraday backtest.
+        if is_daily_bar_frame(candles):
+            return []
 
         n = len(candles)
 
@@ -52,7 +58,7 @@ class SrBreakoutCandleAdapter:
             prev = session_hlc.get(d)
             if prev is not None:
                 ph, pl, _pc = prev
-                session_hlc[d] = (max(ph, h), min(pl, l), c)
+                session_hlc[d] = (h if h > ph else ph, l if l < pl else pl, c)
             else:
                 session_hlc[d] = (h, l, c)
         sorted_dates = sorted(session_hlc)
@@ -70,6 +76,7 @@ class SrBreakoutCandleAdapter:
         trades: list[dict] = []
         current_date = None
         pivot_points = None
+        buffer_multiplier = breakout_buffer_pct / 100
         position_side = None
         entry_price = None
         sl_price = None
@@ -173,7 +180,6 @@ class SrBreakoutCandleAdapter:
             if last_exit_bar is not None and cooldown_bars > 0 and (bar_number - last_exit_bar) < cooldown_bars:
                 continue
 
-            buffer_multiplier = breakout_buffer_pct / 100
             long_trigger = pivot_points.r1 * (1 + buffer_multiplier)
             long_entry = close_f > long_trigger
             short_trigger = pivot_points.s1 * (1 - buffer_multiplier)

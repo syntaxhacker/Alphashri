@@ -220,6 +220,38 @@ describe("ReplayPage", () => {
     expect(screen.getByTestId("replay-positions")).toBeInTheDocument();
   });
 
+  it("clears the pending trade-zoom timer when disposed", async () => {
+    vi.useFakeTimers();
+    try {
+      mockUseReplayState.mockReturnValue({
+        state: () => ({
+          ...mockState,
+          trades: [{ id: 1, symbol: "TCS", strategy: "ORB", side: "LONG", entry_price: 100, exit_price: 110, entry_time: "09:15", exit_time: "09:30", pnl: 10, net_pnl: 9.5, costs: 0.5, exit_reason: "TP", quantity: 100 }],
+          highlightedTradeId: null,
+        }),
+        setConfig: vi.fn(),
+        startReplay: vi.fn(),
+        stopReplay: vi.fn(),
+        reset: vi.fn(),
+        setSelectedSymbol: vi.fn(),
+        setStrategyFilter: vi.fn(),
+        setChartOptions: vi.fn(),
+        setHighlightedTrade: vi.fn(),
+        loadSymbols: vi.fn(),
+      });
+      const { ReplayPage } = await import("./ReplayPage");
+      const view = render(() => <UIProvider>
+          <ReplayPage />
+        </UIProvider>,
+      );
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      view.unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not auto-select when highlightedTradeId already set", async () => {
     const setSelectedSymbol = vi.fn();
     const setHighlightedTrade = vi.fn();

@@ -9,9 +9,7 @@ duplicate-date resolution, entry-bar exclusion from the volume baseline,
 backtest/live parity, and indicator causality (no lookahead).
 """
 
-import math
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +25,8 @@ from trading.week52_chaser_signals import (
     CHASER_VOLUME_MULT,
     Week52ChaserSignalGenerator,
 )
+
+pytestmark = pytest.mark.unit
 
 
 def _valid_market_data(**overrides):
@@ -63,11 +63,12 @@ class TestCanonicalDefaults:
         assert gen.enable_filters is CHASER_ENABLE_FILTERS_DEFAULT
 
     def test_backtest_imports_same_canonical_values(self):
-        import backtest.strategies.week52_chaser as bt
+        import backtest.adapters.week52_chaser as adapter
 
-        assert bt.CHASER_ADX_MIN == CHASER_ADX_MIN
-        assert bt.CHASER_RSI_HI == CHASER_RSI_HI
-        assert bt.CHASER_VOLUME_MULT == CHASER_VOLUME_MULT
+        assert adapter.ChaserDefaults.adx_min == CHASER_ADX_MIN
+        assert adapter.ChaserDefaults.rsi_hi == CHASER_RSI_HI
+        assert adapter.ChaserDefaults.volume_mult == CHASER_VOLUME_MULT
+        assert adapter._resolve_params({})["enable_filters"] is CHASER_ENABLE_FILTERS_DEFAULT
 
     def test_enable_filters_default_false_everywhere(self):
         import backtest.strategies.week52_chaser as bt
@@ -130,32 +131,6 @@ class TestLiveGateNaNClosed:
         assert gen._check_filters(_valid_market_data(adx=float("-inf")), 510.0) is False
 
 
-def _make_backtest_strategy(df: pd.DataFrame, enable_filters: bool = True):
-    """Build a real Week52ChaserNautilusStrategy (nautilus required) and wire
-    the filter precalcs exactly as on_start() does (minus subscribe_bars,
-    which needs a live engine)."""
-    import backtest.strategies.week52_chaser as bt
-    from nautilus_trader.model import BarType, InstrumentId
-
-    nautilus = pytest.importorskip("nautilus_trader")
-    assert nautilus is not None
-
-    config = bt.Week52ChaserConfig(
-        instrument_id=InstrumentId.from_str("TEST.SIMULATED"),
-        bar_type=BarType.from_str("TEST.SIMULATED-1-DAY-LAST-EXTERNAL"),
-        enable_filters=enable_filters,
-        historical_df=df,
-    )
-    strat = bt.Week52ChaserNautilusStrategy(config=config)
-    # Replicate on_start() precalc wiring without the engine subscription.
-    strat._precalc_adx = bt.calculate_adx(df["high"], df["low"], df["close"])
-    strat._precalc_rsi = bt.calculate_rsi(df["close"])
-    strat._precalc_ma50 = None
-    strat._precalc_ma200 = None
-    strat._precalc_vol_avg = df["volume"].rolling(window=20).mean().shift(1)
-    return strat
-
-
 def _trend_df(n: int = 60, seed: int = 7) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     closes = 100 + np.cumsum(rng.normal(0.6, 0.8, n))  # drift up -> healthy ADX/RSI
@@ -168,63 +143,6 @@ def _trend_df(n: int = 60, seed: int = 7) -> pd.DataFrame:
          "close": closes, "volume": volumes},
         index=idx,
     )
-
-
-class TestBacktestGate:
-    def test_missing_precalc_fails_closed(self):
-        strat = _make_backtest_strategy(_trend_df())
-        strat._precalc_adx = None
-        assert strat._check_entry_filters(100.0, datetime(2024, 3, 1, tzinfo=timezone.utc)) is False
-
-    def test_unknown_date_fails_closed(self):
-        strat = _make_backtest_strategy(_trend_df())
-        assert strat._check_entry_filters(100.0, datetime(1999, 1, 1, tzinfo=timezone.utc)) is False
-
-    def test_nan_adx_fails_closed(self):
-        # Flat prices -> ADX needs warmup; first valid-index bar has NaN ADX.
-        df = _trend_df()
-        strat = _make_backtest_strategy(df)
-        early = df.index[5].to_pydatetime()
-        assert strat._check_entry_filters(float(df["close"].iloc[5]), early) is False
-
-    def test_volume_spike_passes_early_nan_cleared(self):
-        df = _trend_df()
-        # Spike volume on the last bar well above its (shifted) baseline.
-        df.iloc[-1, df.columns.get_loc("volume")] = 1_000_000.0
-        strat = _make_backtest_strategy(df)
-        last = df.index[-1].to_pydatetime()
-        result = strat._check_entry_filters(float(df["close"].iloc[-1]), last)
-        assert isinstance(result, bool)  # must not raise; gate decides
-
-    def test_entry_bar_excluded_from_volume_baseline(self):
-        df = _trend_df()
-        strat = _make_backtest_strategy(df)
-        idx = len(df) - 1
-        expected = df["volume"].iloc[idx - 20:idx].mean()  # prior 20 bars only
-        assert strat._precalc_vol_avg.iloc[idx] == pytest.approx(expected)
-        # Guard: if the entry bar leaked in, the value would differ whenever
-        # entry volume differs from the trailing mean.
-        df2 = df.copy()
-        df2.iloc[-1, df2.columns.get_loc("volume")] = 5_000_000.0
-        strat2 = _make_backtest_strategy(df2)
-        assert strat2._precalc_vol_avg.iloc[idx] == pytest.approx(expected)
-
-    def test_duplicate_dates_take_last_match(self):
-        df = _trend_df()
-        dup = pd.concat([df, df.iloc[[-1]]])  # duplicate final date
-        strat = _make_backtest_strategy(dup)
-        last = dup.index[-1].to_pydatetime()
-        # Must resolve without error and be deterministic (last match wins).
-        first = strat._check_entry_filters(float(dup["close"].iloc[-1]), last)
-        second = strat._check_entry_filters(float(dup["close"].iloc[-1]), last)
-        assert first == second
-        assert isinstance(first, bool)
-
-    def test_lookup_error_fails_closed_not_open(self):
-        df = _trend_df()
-        strat = _make_backtest_strategy(df)
-        strat._historical_df = "not-a-dataframe"  # force an exception path
-        assert strat._check_entry_filters(100.0, datetime(2024, 3, 1, tzinfo=timezone.utc)) is False
 
 
 class TestCausality:

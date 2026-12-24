@@ -85,6 +85,7 @@ export function BotStatusPanel(props: BotStatusPanelProps) {
                 running={status()?.running ?? false}
                 pid={status()?.pid ?? undefined}
                 statusUnknown={status()?.status === "unknown"}
+                crashed={status()?.status === "crashed"}
                 data-testid="bot-running-badge"
               />
               <Show when={props.bot.live_trading}>

@@ -265,6 +265,15 @@ export function acquireMarketSnapshot(
       ] as const;
       const normalizeStreamRows = (value: unknown): MarketRow[] => {
         if (!Array.isArray(value)) return [];
+        // Already-mapped rows (camelCase producers) need no rebuild: mapping
+        // every frame would allocate a fresh array per notify for nothing.
+        const needsMapping = value.some(
+          (row) =>
+            row !== null &&
+            typeof row === "object" &&
+            RAW_ROW_KEYS.some((key) => key in (row as Record<string, unknown>)),
+        );
+        if (!needsMapping) return value as MarketRow[];
         return value.map((row) => {
           if (row === null || typeof row !== "object") return row as MarketRow;
           const rec = row as Record<string, unknown>;
@@ -272,6 +281,14 @@ export function acquireMarketSnapshot(
             ? mapMarketRow(rec as Parameters<typeof mapMarketRow>[0])
             : (rec as unknown as MarketRow);
         });
+      };
+      const stringDeletes = (value: unknown): string[] => {
+        if (!Array.isArray(value)) return [];
+        // The wire already sends strings: hand the frame's own array through
+        // instead of filtering a copy on every notify.
+        return value.every((item) => typeof item === "string")
+          ? (value as string[])
+          : value.filter((item): item is string => typeof item === "string");
       };
       const frameAggregates = (rec: Record<string, unknown>) =>
         rec.aggregates !== null && typeof rec.aggregates === "object"
@@ -396,9 +413,7 @@ export function acquireMarketSnapshot(
                       as_of: strField(rec, "as_of") ?? (version as string),
                       total: numField(rec, "total") ?? hook.total(),
                       upserts: normalizeStreamRows(rec.upserts),
-                      deletes: Array.isArray(rec.deletes)
-                        ? rec.deletes.filter((s): s is string => typeof s === "string")
-                        : [],
+                      deletes: stringDeletes(rec.deletes),
                       aggregates: frameAggregates(rec),
                       facets: frameFacets(rec),
                       universe,

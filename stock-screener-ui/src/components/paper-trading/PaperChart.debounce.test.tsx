@@ -22,6 +22,7 @@ const store = vi.hoisted(() => {
 vi.mock("../../state/paperTrading", () => ({
   getPaperTradingState: () => store.holder.state,
   subscribe: (cb: () => void) => store.subscribe(cb),
+  subscribeToFields: (_fields: string[], cb: () => void) => store.subscribe(cb),
   setChartTimeframe: vi.fn(),
   setChartTimeframeHistory: vi.fn(),
   setChartTimeframeLive: vi.fn(),

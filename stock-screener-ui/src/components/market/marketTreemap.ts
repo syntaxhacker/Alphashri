@@ -735,29 +735,38 @@ export function labelPolicy(
   row: { symbol?: string; name?: string; change?: number | null; metricValue?: string },
   rect: TileLabelRect,
 ): TileLabelPolicy {
-  const raw = typeof row.symbol === "string" ? row.symbol : row.name;
-  const symbol = typeof raw === "string" ? raw.trim() : "";
+  const symbol = tileSymbol(row);
   const change =
     typeof row.change === "number" && Number.isFinite(row.change)
       ? pct(row.change)
       : typeof row.metricValue === "string" && row.metricValue !== ""
         ? row.metricValue
         : dash;
+  const lines = labelLines(symbol, rect);
+  return { show: lines > 0, lines, symbol, change };
+}
+
+/** The whole symbol a tile paints, trimmed; never an ellipsised stub. */
+function tileSymbol(row: { symbol?: string; name?: string }): string {
+  const raw = typeof row.symbol === "string" ? row.symbol : row.name;
+  return typeof raw === "string" ? raw.trim() : "";
+}
+
+/**
+ * The line count for one symbol against a concrete rect. Split out of
+ * `labelPolicy` so the whole-map gate can ask the same question without
+ * allocating a policy object (symbol + formatted change) per tile per tick.
+ */
+function labelLines(symbol: string, rect: TileLabelRect): TileLabelLines {
   const symbolWidthPx = symbol.length * FLAT_LABEL_SYMBOL_CHAR_PX;
   const width = rect?.width ?? Number.NaN;
   const height = rect?.height ?? Number.NaN;
-  let lines: TileLabelLines = 0;
-  if (symbol.length > 0 && Number.isFinite(width) && Number.isFinite(height)) {
-    if (
-      width >= Math.max(FLAT_LABEL_MIN_WIDTH_PX, symbolWidthPx) &&
-      height >= FLAT_LABEL_MIN_HEIGHT_PX
-    ) {
-      lines = 2;
-    } else if (width >= symbolWidthPx && height >= MIN_LABEL_LINE_HEIGHT_PX) {
-      lines = 1;
-    }
+  if (symbol.length === 0 || !Number.isFinite(width) || !Number.isFinite(height)) return 0;
+  if (width >= Math.max(FLAT_LABEL_MIN_WIDTH_PX, symbolWidthPx) && height >= FLAT_LABEL_MIN_HEIGHT_PX) {
+    return 2;
   }
-  return { show: lines > 0, lines, symbol, change };
+  if (width >= symbolWidthPx && height >= MIN_LABEL_LINE_HEIGHT_PX) return 1;
+  return 0;
 }
 
 interface FlatLabelTile {
@@ -789,89 +798,95 @@ export function suppressTinyFlatLabels<T extends FlatLabelTile>(
   widthPx?: number,
   heightPx?: number,
 ): T[] {
+  const count = tiles.length;
   const total = tiles.reduce((sum, tile) => sum + tile.value, 0);
-  const sides = tiles.map((tile) =>
-    estimatedTileHeightPx(tile.value, total, widthPx, heightPx),
-  );
+  const sides: number[] = [];
+  for (let index = 0; index < count; index++) {
+    sides.push(estimatedTileHeightPx(tiles[index]!.value, total, widthPx, heightPx));
+  }
   // A handful of leaves get near-square cells from ECharts, so the established
   // nested-map gate is enough and a small map's option stays byte-identical.
   // With thousands of leaves squarify produces strips, where the √area proxy
   // overstates the short edge and ECharts clips a two-line label into `SO…`.
-  const dense = tiles.length > FLAT_DENSE_TILE_THRESHOLD;
+  const dense = count > FLAT_DENSE_TILE_THRESHOLD;
   const modern = dense && !isNarrowTreemap(widthPx);
   const aspectRoot = Math.sqrt(FLAT_LABEL_ASPECT_SAFETY);
-  const kinds: FlatLabelKind[] = sides.map((side, index) => {
+  const kinds: FlatLabelKind[] = [];
+  for (let index = 0; index < count; index++) {
+    const side = sides[index]!;
     if (!dense) {
-      return stockTileLabelVisible(tiles[index]!.value, total, widthPx, heightPx)
-        ? "full"
-        : "none";
+      // Same floors as stockTileLabelVisible, against the side already computed.
+      kinds.push(side >= MIN_LABEL_WIDTH_PX && side >= MIN_LABEL_HEIGHT_PX ? "full" : "none");
+      continue;
     }
     if (!modern) {
       // Legacy narrow-pane gate, kept byte-for-byte: square proxy, both
       // floors scaled by the aspect safety, two lines or nothing.
-      const tile = tiles[index]!;
-      const raw = typeof tile.symbol === "string" ? tile.symbol : tile.name;
-      const symbol = typeof raw === "string" ? raw.trim() : "";
+      const symbol = tileSymbol(tiles[index]!);
       const show =
         symbol.length > 0 &&
         Number.isFinite(side) &&
         side >= FLAT_LABEL_MIN_WIDTH_PX * FLAT_LABEL_ASPECT_SAFETY &&
         side >= FLAT_LABEL_MIN_HEIGHT_PX * FLAT_LABEL_ASPECT_SAFETY;
-      return show ? "full" : "none";
+      kinds.push(show ? "full" : "none");
+      continue;
     }
     // Worst-case strip for this √area side at the tolerated aspect: the long
     // edge carries the symbol width, the short edge carries the line box.
-    const policy = labelPolicy(tiles[index]!, {
+    const lines = labelLines(tileSymbol(tiles[index]!), {
       width: side * aspectRoot,
       height: side / aspectRoot,
     });
-    return policy.lines === 2 ? "full" : policy.lines === 1 ? "ticker" : "none";
-  });
+    kinds.push(lines === 2 ? "full" : lines === 1 ? "ticker" : "none");
+  }
 
   const cap = modern ? MAX_FLAT_LABELS : LEGACY_MAX_FLAT_LABELS;
-  const keep = new Set<number>();
-  sides
-    .map((side, index) => ({ side, index, kind: kinds[index]! }))
-    .filter(({ kind }) => kind !== "none")
-    .sort(
-      (a, b) =>
-        (b.kind === "full" ? 1 : 0) - (a.kind === "full" ? 1 : 0) ||
-        b.side - a.side ||
-        a.index - b.index,
-    )
-    .slice(0, cap)
-    .forEach(({ index }) => keep.add(index));
+  // Rank indices instead of allocating one {side,index,kind} object per tile.
+  const ranked: number[] = [];
+  for (let index = 0; index < count; index++) {
+    if (kinds[index] !== "none") ranked.push(index);
+  }
+  ranked.sort(
+    (a, b) =>
+      (kinds[b] === "full" ? 1 : 0) - (kinds[a] === "full" ? 1 : 0) ||
+      sides[b]! - sides[a]! ||
+      a - b,
+  );
+  const keep = new Uint8Array(count);
+  for (let rank = 0; rank < ranked.length && rank < cap; rank++) keep[ranked[rank]!] = 1;
   const desiredKind = (index: number): FlatLabelKind =>
-    keep.has(index) ? kinds[index]! : "none";
+    keep[index] ? kinds[index]! : "none";
 
   // Re-suppressing already-decorated tiles (a resize that moves no label across
   // a threshold) must not allocate a new array and a new label for every tile.
   // Comparing against the real inputs keeps this free of stale caches. Kind is
   // part of the comparison: a stale ticker-only formatter on a tile that has
   // grown to two lines (or shrunk below one) is always a change.
+  const currentKind = (tile: FlatLabelTile): FlatLabelKind | "undecorated" => {
+    const label = tile.label ?? {};
+    if (label.show === true) return "formatter" in label ? "ticker" : "full";
+    return label.show === false ? "none" : "undecorated";
+  };
   let needsChange = false;
-  for (let index = 0; index < tiles.length; index++) {
-    const label = tiles[index]!.label ?? {};
-    const currentKind: FlatLabelKind | "undecorated" =
-      label.show === true
-        ? "formatter" in label
-          ? "ticker"
-          : "full"
-        : label.show === false
-          ? "none"
-          : "undecorated";
-    if (currentKind !== desiredKind(index)) {
+  for (let index = 0; index < count; index++) {
+    if (currentKind(tiles[index]!) !== desiredKind(index)) {
       needsChange = true;
       break;
     }
   }
   if (!needsChange) return tiles;
 
-  return tiles.map((tile, index) => {
+  // Only the cells whose decision actually moved are rebuilt; every unchanged
+  // tile keeps its previous object identity, so a tick that flips one label
+  // allocates one cell, not the whole universe.
+  const next = tiles.slice();
+  for (let index = 0; index < count; index++) {
+    const tile = tiles[index]!;
     const kind = desiredKind(index);
+    if (kind === currentKind(tile)) continue;
     const { formatter: _previous, ...label } = tile.label ?? {};
     if (kind === "ticker") {
-      return {
+      next[index] = {
         ...tile,
         label: {
           ...label,
@@ -879,12 +894,14 @@ export function suppressTinyFlatLabels<T extends FlatLabelTile>(
           formatter: (params: { name?: unknown }) =>
             String(params?.name ?? tile.name ?? tile.symbol ?? ""),
         },
-      };
+      } as T;
+    } else {
+      // Full/none tiles carry no formatter: full inherits the series two-line
+      // formatter, none paints nothing.
+      next[index] = { ...tile, label: { ...label, show: kind === "full" } } as T;
     }
-    // Full/none tiles carry no formatter: full inherits the series two-line
-    // formatter, none paints nothing.
-    return { ...tile, label: { ...label, show: kind === "full" } };
-  });
+  }
+  return next;
 }
 
 /** `toTreemapRow` stores a null sector as "—"; normalise that and blank strings. */

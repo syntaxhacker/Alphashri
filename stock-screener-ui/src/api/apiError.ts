@@ -33,6 +33,10 @@ export class ApiError extends Error {
   readonly kind: ApiErrorKind;
   /** Backend error code (`upstox_credential_missing`, `not_fno`, …), never rendered raw. */
   readonly code: string | null;
+  /** Capacity cap from a structured 429 (`max_in_flight`), when the route sends one. */
+  readonly maxInFlight: number | null;
+  /** Occupied slots from a structured 429 (`in_flight`), when the route sends one. */
+  readonly inFlight: number | null;
 
   constructor(
     message: string,
@@ -40,6 +44,8 @@ export class ApiError extends Error {
     retryAfterMs: number | null = null,
     kind?: ApiErrorKind,
     code: string | null = null,
+    maxInFlight: number | null = null,
+    inFlight: number | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -47,6 +53,8 @@ export class ApiError extends Error {
     this.retryAfterMs = retryAfterMs;
     this.kind = kind ?? kindFromStatus(status);
     this.code = code;
+    this.maxInFlight = maxInFlight;
+    this.inFlight = inFlight;
     Object.setPrototypeOf(this, new.target.prototype);
   }
 }
@@ -164,6 +172,12 @@ function fromParsedValue(value: unknown, depth = 0): { code: string | null; deta
 
 function knownApiCodeMessage(code: string | null, detail: string): string | null {
   if (code === "upstox_credential_missing") return CREDENTIAL_MISSING_MESSAGE;
+  if (code === "database_unavailable") {
+    return "Database unavailable right now — retry shortly";
+  }
+  if (code === "tradingview_unavailable") {
+    return "TradingView data source unavailable — retry shortly";
+  }
   if (code === "not_fno") {
     const symbol = /:\s*(\S+)\s*$/.exec(detail)?.[1];
     if (symbol) return `Not an F&O underlying: ${symbol}`;
@@ -223,6 +237,8 @@ function kindForApiCode(code: string | null): ApiErrorKind | null {
   switch (code) {
     case "upstox_credential_missing":
       return "credential_missing";
+    case "tradingview_unavailable":
+      return "upstream";
     case "not_fno":
       return "not_fno";
     case "rate_limited":
@@ -270,6 +286,23 @@ export function formatErrorDetail(detail: unknown, maxDepth = 2, depth = 0): str
     return null;
   }
   return null;
+}
+
+/**
+ * Prose for any error body: FastAPI `detail` first (string, validation array,
+ * envelope object or stringified object), then a top-level `error`/`message`
+ * (the US chart routes answer `{error: "us_no_data", …}`). Always returns a
+ * string, so a caller can never render `[object Object]`.
+ */
+export function errorMessageFromBody(body: unknown, fallback: string): string {
+  if (Array.isArray(body)) return formatErrorDetail(body) ?? fallback;
+  const row = plainObject(body);
+  return (
+    formatErrorDetail(row?.detail) ??
+    formatErrorDetail(row?.error) ??
+    formatErrorDetail(row?.message) ??
+    fallback
+  );
 }
 
 /**
@@ -321,24 +354,147 @@ export function parseErrorBody(body: unknown): { code: string | null; detail: st
   return { code, detail: messages.join("; ") };
 }
 
+/** Human wait for a Retry-After value: `12s`, `1m 5s`. */
+export function formatRetryWait(retryAfterMs: number): string {
+  const seconds = Math.max(0, Math.ceil(retryAfterMs / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
+}
+
+/** Headlines for the structured capacity 429s; the server's own sentence is
+ *  deliberately not shown for these (it is a developer hint, not user copy). */
+const RATE_LIMIT_HEADLINE: Record<string, string> = {
+  too_many_runs: "Too many backtests are already running",
+  user_scan_limit: "Too many pattern scans are already running",
+  too_many_detects: "Too many pattern checks are already running",
+  replay_in_progress: "A replay is already running",
+};
+
+function sentenceOf(text: string): string {
+  const trimmed = text
+    .trim()
+    .replace(/\s*try again later\.?$/i, "")
+    .replace(/[. ]+$/, "");
+  if (!trimmed) return "";
+  return `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)}.`;
+}
+
+function withWait(base: string, retryAfterMs: number | null): string {
+  const trimmed = base.trim();
+  if (!trimmed) return "";
+  const punctuated = /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+  if (retryAfterMs == null || retryAfterMs <= 0) return punctuated;
+  return `${punctuated} Try again in ${formatRetryWait(retryAfterMs)}.`;
+}
+
+/**
+ * Calm, specific prose for a 429. Capacity codes name what is busy and the
+ * cap; any other 429 keeps the server's sentence (login throttle) or the
+ * caller's fallback. The Retry-After wait is appended whenever present.
+ */
+export function rateLimitMessage(
+  code: string | null,
+  detail: string,
+  retryAfterMs: number | null,
+  maxInFlight: number | null,
+  fallback = "",
+): string {
+  const headline = code ? RATE_LIMIT_HEADLINE[code] : null;
+  if (headline) {
+    const cap = maxInFlight != null ? `${headline} (${maxInFlight} at a time).` : `${headline}.`;
+    return withWait(cap, retryAfterMs);
+  }
+  return withWait(sentenceOf(detail) || fallback.trim(), retryAfterMs) || "Too many requests right now.";
+}
+
+function numberField(row: Record<string, unknown> | null, ...keys: string[]): number | null {
+  if (!row) return null;
+  for (const key of keys) {
+    const value = row[key];
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value === "string" && value.trim() && Number.isFinite(Number(value))) {
+      return Number(value);
+    }
+  }
+  return null;
+}
+
+/** `max_in_flight` / `in_flight` from a structured 429, wherever the envelope nests them. */
+export function rateLimitMetaOf(body: unknown): { maxInFlight: number | null; inFlight: number | null } {
+  let maxInFlight: number | null = null;
+  let inFlight: number | null = null;
+
+  const visit = (value: unknown, depth: number): void => {
+    if (value == null || depth > MAX_UNWRAP_DEPTH) return;
+    if (typeof value === "string") {
+      if (!DICT_SHAPED.test(value)) return;
+      try {
+        visit(JSON.parse(value), depth + 1);
+      } catch {
+        // Python-repr objects are handled by parseErrorBody for code/detail.
+      }
+      return;
+    }
+    const row = plainObject(value);
+    if (!row) return;
+    maxInFlight ??= numberField(row, "max_in_flight");
+    inFlight ??= numberField(row, "in_flight");
+    for (const key of ["detail", "error", "context"]) visit(row[key], depth + 1);
+  };
+
+  visit(body, 0);
+  return { maxInFlight, inFlight };
+}
+
 /** Build a typed error from a non-ok response, preserving status + Retry-After. */
 export async function apiErrorFromResponse(
   response: Response,
   fallback: string,
 ): Promise<ApiError> {
-  let code: string | null = null;
-  let detail = "";
+  let body: unknown = null;
   try {
-    ({ code, detail } = parseErrorBody(await response.json()));
+    body = await response.json();
   } catch {
     // An unparseable error body still produces a typed error with the status.
   }
+  const { code, detail } = parseErrorBody(body);
   const status = response.status ?? null;
+  // Retry-After is authoritative on every throttled/unavailable response, not
+  // only 429: the structured 503s (database_unavailable, tradingview_unavailable)
+  // send it too, and the Retry control must respect that wait.
+  const retryAfterMs = retryAfterMsOf(response);
+  const { maxInFlight, inFlight } = status === 429 ? rateLimitMetaOf(body) : { maxInFlight: null, inFlight: null };
   return new ApiError(
-    humanMessageForApiCode(code, detail, status, fallback),
+    status === 429
+      ? rateLimitMessage(code, detail, retryAfterMs, maxInFlight, fallback)
+      : humanMessageForApiCode(code, detail, status, fallback),
     status,
-    response.status === 429 ? retryAfterMsOf(response) : null,
+    retryAfterMs,
     kindForApiCode(code) ?? undefined,
+    code,
+    maxInFlight,
+    inFlight,
+  );
+}
+
+/**
+ * Typed error from a structured error frame. SSE `error` events carry
+ * `{code, message}` with no HTTP status, so the code (not the status) decides
+ * the kind; an unknown code is an upstream/server fault, never a client one.
+ */
+export function apiErrorFromCode(
+  code: string | null,
+  detail: string,
+  fallback: string,
+  retryAfterMs: number | null = null,
+): ApiError {
+  return new ApiError(
+    humanMessageForApiCode(code, detail, null, fallback),
+    null,
+    retryAfterMs,
+    kindForApiCode(code) ?? "server",
     code,
   );
 }

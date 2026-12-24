@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, it, expect, test, vi } from "vitest";
+import { createSignal } from "solid-js";
 import { render, screen } from "@solidjs/testing-library";
 import {
   formatNear,
   groupPositionsByStrategy,
   calcStrategySummary,
   PositionsTableBody,
+  PnLDisplay,
   PNL_COLUMN_SIZE,
 } from "./PositionsHelpers";
 import type { PaperPosition, PaperScanItem } from "../../types/paperTrading";
@@ -184,8 +186,19 @@ describe("PositionsHelpers", () => {
   });
 });
 
-describe("P&L cell — full signed amount and % stay visible", () => {
-  const FULL_AMOUNT = "₹-848";
+describe("PnLDisplay", () => {
+  test("tracks a changing pnl prop instead of snapshotting it", () => {
+    const [pnl, setPnl] = createSignal(100);
+    render(() => <PnLDisplay pnl={pnl()} pnlPct={1} flashKey="k" />);
+    expect(screen.getByTestId("paper-pnl-amount")).toHaveTextContent("100");
+
+    setPnl(-250);
+    expect(screen.getByTestId("paper-pnl-amount")).toHaveTextContent("250");
+    expect(screen.getByTestId("paper-pnl-amount")).not.toHaveTextContent("100");
+  });
+});
+
+describe("P&L cell — full signed amount and % stay visible", () => {  const FULL_AMOUNT = "₹-848";
   const FULL_PCT = "(-11.48%)";
   // Measured 12px monospace advance is ~6.5px; the shared table pads a sized
   // cell 8px on each side. The whole single-line string must fit the column.

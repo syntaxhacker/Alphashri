@@ -55,9 +55,18 @@ describe("currency threading at the source", () => {
       "./patternChartOption.ts",
     ]) {
       const source = sourceOf(file);
-      expect(source, file).toContain('from "./chartFormat"');
+      // Either imports chartFormat directly or routes prices through the
+      // shared anatomy wrapper, which must itself delegate to chartFormat.
+      const direct = source.includes('from "./chartFormat"');
+      const viaAnatomy =
+        source.includes('from "./patternAnatomy"') &&
+        source.includes("formatPatternPrice");
+      expect(direct || viaAnatomy, file).toBe(true);
       expect(source, file).not.toMatch(/formatCurrency\s*\(/);
     }
+    const anatomy = sourceOf("./patternAnatomy.ts");
+    expect(anatomy).toContain('from "./chartFormat"');
+    expect(anatomy).toMatch(/function formatPatternPrice[\s\S]*?return formatChartPrice\(/);
   });
 
   test("the pivot list forwards its market to formatChartPrice", () => {

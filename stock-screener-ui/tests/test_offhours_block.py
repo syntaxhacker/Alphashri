@@ -172,8 +172,13 @@ class TestEnforcement:
         assert fyers_pacer.blocked_calls() == 0
 
     def test_env_disable_allows_acquire(self, monkeypatch):
+        before = fyers_pacer.blocked_calls()
+        # The autouse fixture armed the gate (frozen clock is 16:00 IST).
+        with pytest.raises(fyers_pacer.FyersOffHoursBlocked):
+            fyers_pacer.acquire()
         monkeypatch.setenv("FYERS_OFFHOURS_BLOCK", "0")
-        fyers_pacer.acquire()  # must not raise
+        fyers_pacer.acquire()  # env disarms the gate
+        assert fyers_pacer.blocked_calls() == before + 1
 
 
 def _stale_scan_payload() -> dict:
@@ -233,6 +238,9 @@ class TestSnapshotClosed:
         monkeypatch.setattr(fyers_data, "_quote_spot", lambda *a, **k: (100.0, 0.5))
         monkeypatch.setattr(fyers_data, "_CACHE", {})
         monkeypatch.setattr(fyers_data, "_closed_snapshot_day", None)
+        # The rebuild's inter-ticker pacing is production back-off for
+        # Cloudflare; with every transport faked it is 23 x 0.8s of pure sleep.
+        monkeypatch.setattr(fyers_data, "_REBUILD_GAP", 0)
 
         def fake_get_chain(t, *a, **k):
             calls.append(t)

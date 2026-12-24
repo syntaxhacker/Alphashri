@@ -10,6 +10,46 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/**
+ * Solid does not treat an effect's return value as cleanup (that is a React
+ * idiom; Solid's is onCleanup). The outside-dismiss and Escape effects used to
+ * return their removeEventListener calls, so every open of a menu leaked one
+ * document mousedown + keydown listener for the life of the page.
+ */
+describe("Menu — listener lifecycle", () => {
+  const listenerCounts = (spy: ReturnType<typeof vi.spyOn>, type: string) =>
+    spy.mock.calls.filter(([registered]) => registered === type).length;
+
+  test("open/close cycles balance every document listener", () => {
+    const addSpy = vi.spyOn(document, "addEventListener");
+    const removeSpy = vi.spyOn(document, "removeEventListener");
+    render(() => <OpenableMenu />);
+
+    for (let i = 0; i < 5; i += 1) {
+      fireEvent.click(screen.getByTestId("menu-trigger"));
+      fireEvent.click(screen.getByTestId("menu-trigger"));
+    }
+
+    for (const type of ["mousedown", "keydown"]) {
+      expect(listenerCounts(addSpy, type)).toBeGreaterThan(0);
+      expect(listenerCounts(removeSpy, type)).toBe(listenerCounts(addSpy, type));
+    }
+  });
+
+  test("unmounting an open menu removes its document listeners", () => {
+    const addSpy = vi.spyOn(document, "addEventListener");
+    const removeSpy = vi.spyOn(document, "removeEventListener");
+    render(() => <OpenableMenu />);
+    fireEvent.click(screen.getByTestId("menu-trigger"));
+
+    cleanup();
+
+    for (const type of ["mousedown", "keydown"]) {
+      expect(listenerCounts(removeSpy, type)).toBe(listenerCounts(addSpy, type));
+    }
+  });
+});
+
 describe("Menu.Label / Menu.Divider", () => {  test("label children follow a signal", () => {
     const [label, setLabel] = createSignal("Alpha");
 

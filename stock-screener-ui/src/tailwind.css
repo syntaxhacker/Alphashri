@@ -32,6 +32,7 @@
   --color-fin-state-hover: rgba(232, 232, 232, 0.06);
   --color-fin-state-active: rgba(232, 232, 232, 0.07);
   --color-fin-state-selected: rgba(217, 144, 42, 0.12);
+  --color-fin-state-selected-subtle: rgba(217, 144, 42, 0.08);
   --color-fin-state-focus: rgba(217, 144, 42, 0.9);
   --color-fin-state-disabled: rgba(155, 155, 155, 0.12);
   --color-fin-text-hover: #e8e8e8;
@@ -136,24 +137,26 @@
   --ui-button-neutral-surface-alt: var(--color-fin-surface-alt);
 
   /* Badge — `main` carries outline/dot/fill; `text` is the light-variant ink
-     chosen per tone so it clears 4.5:1 on that tone's 12% wash. */
+     chosen per tone so it clears 4.5:1 on that tone's 12% wash. The wash mixes
+     with the themed surface (not transparent) so a badge keeps that contrast
+     over any parent surface or active-row tint. */
   --ui-badge-primary-main: var(--color-fin-primary);
-  --ui-badge-primary-wash: color-mix(in srgb, var(--color-fin-primary) 12%, transparent);
+  --ui-badge-primary-wash: color-mix(in srgb, var(--color-fin-primary) 12%, var(--color-fin-surface));
   --ui-badge-primary-text: #f2c884;
   --ui-badge-positive-main: var(--color-fin-positive);
-  --ui-badge-positive-wash: color-mix(in srgb, var(--color-fin-positive) 12%, transparent);
+  --ui-badge-positive-wash: color-mix(in srgb, var(--color-fin-positive) 12%, var(--color-fin-surface));
   --ui-badge-positive-text: #5eaa82;
   --ui-badge-negative-main: var(--color-fin-negative);
-  --ui-badge-negative-wash: color-mix(in srgb, var(--color-fin-negative) 12%, transparent);
+  --ui-badge-negative-wash: color-mix(in srgb, var(--color-fin-negative) 12%, var(--color-fin-surface));
   --ui-badge-negative-text: #e88a91;
   --ui-badge-warning-main: var(--color-fin-warning);
-  --ui-badge-warning-wash: color-mix(in srgb, var(--color-fin-warning) 12%, transparent);
+  --ui-badge-warning-wash: color-mix(in srgb, var(--color-fin-warning) 12%, var(--color-fin-surface));
   --ui-badge-warning-text: #d4c48a;
   --ui-badge-info-main: var(--color-fin-info);
-  --ui-badge-info-wash: color-mix(in srgb, var(--color-fin-info) 12%, transparent);
+  --ui-badge-info-wash: color-mix(in srgb, var(--color-fin-info) 12%, var(--color-fin-surface));
   --ui-badge-info-text: #86a0c1;
   --ui-badge-muted-main: var(--color-fin-text-muted);
-  --ui-badge-muted-wash: color-mix(in srgb, var(--color-fin-text-muted) 12%, transparent);
+  --ui-badge-muted-wash: color-mix(in srgb, var(--color-fin-text-muted) 12%, var(--color-fin-surface));
   --ui-badge-muted-text: #c4c4c4;
   --ui-badge-filled-ink: var(--color-fin-bg);
 
@@ -215,6 +218,7 @@
     --color-fin-state-hover: rgba(20, 23, 28, 0.06);
     --color-fin-state-active: rgba(20, 23, 28, 0.07);
     --color-fin-state-selected: rgba(154, 93, 5, 0.12);
+    --color-fin-state-selected-subtle: rgba(154, 93, 5, 0.08);
     --color-fin-state-focus: rgba(154, 93, 5, 0.9);
     --color-fin-state-disabled: rgba(91, 100, 114, 0.12);
     --color-fin-text-hover: #14171c;

@@ -36,6 +36,7 @@ function PageAuth(props: {
         isAuthenticated: props.user != null,
         loading: false,
         error: null,
+        retryAfterMs: null,
         login: async () => ({ success: false, error: "story stub" }),
         register: async () => ({ success: false, error: "story stub" }),
         logout: async () => undefined,

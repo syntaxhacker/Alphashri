@@ -1,10 +1,8 @@
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Box, CopyButton, Text } from "@/ui";
-import { alpha, PRIMARY } from "@/ui/palette";
 import type { SortEntry, TableColumnDef } from "@/components/common/TanStackTable";
 import { TanStackTable } from "@/components/common/TanStackTable";
 import { NumCell, TextCell } from "@/components/common";
-import { formatPercentage } from "@/utils/ui-helpers";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { fullscreenDedupeKey } from "@/utils/patterns/fullscreenKey";
 import { SymbolLink } from "@/components/common/SymbolLink";
@@ -20,8 +18,13 @@ import { displayStatusForHit } from "./patternDisplayStatus";
 import { StatusBadge } from "./StatusBadge";
 import { formatTfLabel } from "./symbolMatrix";
 import { qualityBadgeTone, qualityInfo, qualityLabel } from "./patternTone";
-import { formatChartPrice } from "./chartFormat";
 import { formatOneDecimal, formatRangePos, formatScore, formatSignedPct1, hitChangePct, hitLastPrice, hitMissingCandles, isBaseHit, patternAgeLabel, patternAgeTooltip } from "./patternFormat";
+import {
+  PATTERN_CONFIDENCE_TOOLTIP,
+  formatConfidence,
+  formatPatternChange,
+  formatPatternPrice,
+} from "./patternAnatomy";
 import { DirectionGlyph, PatternTags, hasTag, rowTags } from "./rowBadges";
 import { ChartDataBadge } from "./ChartDataBadge";
 import { sortingFor } from "./patternListSort";
@@ -123,7 +126,7 @@ function StatusCell(props: { hit: PatternHitDTO; compact?: boolean }) {
 }
 
 const SYMBOL_MENU_ICON =
-  "inline-flex h-[18px] w-[18px] shrink-0 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-fin-text-muted hover:bg-white/[0.08] hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]";
+  "inline-flex h-[18px] w-[18px] shrink-0 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-fin-text-muted hover:bg-fin-surface-alt hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]";
 
 interface SymbolOverflowMenuProps {
   symbol: string;
@@ -294,6 +297,38 @@ export function PatternListView(props: PatternListViewProps) {
   // identity three times, so a highlight move rebuilt 200×3 keys for nothing.
   const activeKey = createMemo(() => (props.activeHit ? fullscreenDedupeKey(props.activeHit) : null));
 
+  // A filter change refetches the retained rows as fresh objects. Slots key on
+  // the row object, so handing the table new instances rebuilt every mounted
+  // row (all its cells) even when no field changed. Reuse the previous
+  // instance while a hit is shallow-equal: same values, same identity, no
+  // render. One hit's real update still arrives as a new object and renders.
+  const hitKey = (hit: PatternHitDTO): string =>
+    hit.id != null ? `id:${hit.id}` : fullscreenDedupeKey(hit);
+  const shallowEqualHit = (a: PatternHitDTO, b: PatternHitDTO): boolean => {
+    const keys = Object.keys(a) as Array<keyof PatternHitDTO>;
+    if (keys.length !== Object.keys(b).length) return false;
+    for (const key of keys) if (a[key] !== b[key]) return false;
+    return true;
+  };
+  const previousHits = new Map<string, PatternHitDTO>();
+  const stableHits = createMemo(() => {
+    const seen = new Set<string>();
+    const rows = props.hits.map((hit) => {
+      const key = hitKey(hit);
+      seen.add(key);
+      const previous = previousHits.get(key);
+      const kept =
+        previous && previous !== hit && shallowEqualHit(previous, hit) ? previous : hit;
+      previousHits.set(key, kept);
+      return kept;
+    });
+    // Drop hits that left the result set; the map stays bounded by the list.
+    if (previousHits.size > seen.size) {
+      for (const key of previousHits.keys()) if (!seen.has(key)) previousHits.delete(key);
+    }
+    return rows;
+  });
+
   // Measure the scroll region (not the table, whose min-width would feed back
   // into the measurement) and bucket it into a layout tier; the tier signal
   // only changes at breakpoints, so a panel drag does not rebuild columns per
@@ -326,6 +361,7 @@ export function PatternListView(props: PatternListViewProps) {
     rowCount: () => props.hits.length,
     // The table is keyed on the rail sort, so a sort change remounts it.
     tableKey: () => props.sort,
+    dataKey: () => props.hits,
   });
 
   // Row intent: entering a row with the pointer or landing focus on it warms
@@ -463,7 +499,7 @@ export function PatternListView(props: PatternListViewProps) {
       id: "confidence",
       header: () => (
         <abbr
-          title="Pattern-fit confidence (geometry fit, R², volume) — not breakout conviction."
+          title={PATTERN_CONFIDENCE_TOOLTIP}
           className="cursor-help no-underline"
         >
           Score
@@ -473,8 +509,8 @@ export function PatternListView(props: PatternListViewProps) {
       size: sizes.score,
       meta: { align: "right" },
       cell: (ctx) => (
-        // Confidence policy: one decimal via `formatScore`, no "%" suffix.
-        <NumCell value={ctx.row.original.confidence} format={formatScore} fw={600} />
+        // Confidence policy: one decimal + "%" via the shared anatomy helper.
+        <NumCell value={ctx.row.original.confidence} format={formatConfidence} fw={600} />
       ),
     },
     {
@@ -599,7 +635,7 @@ export function PatternListView(props: PatternListViewProps) {
       // dense padding) that hard-clipped at 100.
       size: 112,
       meta: { align: "right" },
-      cell: (ctx) => <NumCell value={hitLastPrice(ctx.row.original)} format={formatChartPrice} fw={600} />,
+      cell: (ctx) => <NumCell value={hitLastPrice(ctx.row.original)} format={formatPatternPrice} fw={600} />,
     },
     {
       id: "chg",
@@ -608,7 +644,7 @@ export function PatternListView(props: PatternListViewProps) {
       size: 90,
       meta: { align: "right" },
       cell: (ctx) => (
-        <NumCell value={hitChangePct(ctx.row.original)} signed format={formatPercentage} />
+        <NumCell value={hitChangePct(ctx.row.original)} signed format={formatPatternChange} />
       ),
     },
     {
@@ -646,7 +682,7 @@ export function PatternListView(props: PatternListViewProps) {
     >
       <Show when={props.sort || "default"} keyed>
         <TanStackTable
-          data={props.hits}
+          data={stableHits()}
           columns={columns()}
           dataTestId="patterns-list"
           ariaLabel="Pattern results, list"
@@ -675,8 +711,10 @@ export function PatternListView(props: PatternListViewProps) {
             const key = activeKey();
             return key && rowKey(hit) === key
               ? {
-                  "background-color": alpha(PRIMARY, 0.12),
-                  "box-shadow": `inset 3px 0 0 ${PRIMARY}`,
+                  // 8% keeps every P&L ink at AA on the active row; the 3px
+                  // amber edge carries selection without relying on the wash.
+                  "background-color": "var(--color-fin-state-selected-subtle)",
+                  "box-shadow": "inset 3px 0 0 var(--color-fin-primary)",
                 }
               : undefined;
           }}

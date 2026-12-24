@@ -11,11 +11,73 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from api.auth import get_current_user
+from api.rate_limit import InFlightLimiter
 from trading.replay_utils import DEFAULT_WATCHLIST
 
 router = APIRouter(prefix="/api/replay", tags=["replay"])
 
 executor = ThreadPoolExecutor(max_workers=2)
+
+#: One replay per account at a time. The executor already caps *executions* at
+#: two process-wide, but requests beyond that queued without bound - each one
+#: holding an SSE bridge and a worker slot promise - and nothing ever rejected
+#: a burst. A slot is held from admission until the worker thread finishes.
+REPLAY_MAX_IN_FLIGHT = 1
+_replay_in_flight = InFlightLimiter(REPLAY_MAX_IN_FLIGHT)
+REPLAY_BUSY_DETAIL = (
+    "A replay is already running for this account. "
+    "Wait for it to finish and retry."
+)
+
+#: Bounded per-client buffer between the replay worker thread and the SSE
+#: generator. A slow (or gone) client must never make a whole replay
+#: accumulate in memory; a full queue is an explicit error + close instead.
+REPLAY_STREAM_QUEUE_MAX = 256
+#: Idle keep-alive cadence (SSE comment frame) and the cadence at which a
+#: stalled stream notices an overflowed queue.
+REPLAY_STREAM_HEARTBEAT_SEC = 15.0
+#: No replay event for this long ends the stream (the runner is stuck).
+REPLAY_STREAM_IDLE_TIMEOUT_SEC = 300.0
+
+
+class _ReplayStreamBridge:
+    """Bounded worker-thread -> event-loop bridge for the replay SSE.
+
+    ``offer`` is called from the replay thread and never blocks it; a full
+    queue flips ``overflow`` (the stream reports it and closes) rather than
+    growing without bound. ``close`` stops further buffering when the client
+    disconnects or the stream ends, so a cancelled replay request cannot keep
+    pinning memory for the rest of the run.
+    """
+
+    def __init__(self, loop: asyncio.AbstractEventLoop, maxsize: Optional[int] = None):
+        self.loop = loop
+        self.queue: asyncio.Queue = asyncio.Queue(
+            maxsize=int(REPLAY_STREAM_QUEUE_MAX if maxsize is None else maxsize)
+        )
+        self.stop = threading.Event()
+        self.overflow = threading.Event()
+
+    def _offer(self, event: dict) -> None:
+        if self.stop.is_set():
+            return
+        try:
+            self.queue.put_nowait(event)
+        except asyncio.QueueFull:
+            self.overflow.set()
+
+    def offer(self, event: dict) -> None:
+        if self.stop.is_set():
+            return
+        try:
+            self.loop.call_soon_threadsafe(self._offer, event)
+        except RuntimeError:
+            # Loop closed while the replay thread was still running.
+            self.stop.set()
+
+    def close(self) -> None:
+        self.stop.set()
+
 
 # A screen fans out to three TradingView profiles and reloads the NSE
 # instrument list, so an unchanged watchlist is reused across replay requests.
@@ -129,21 +191,69 @@ def _resolve_replay_bot_config(request: ReplayRequest, user_id: int):
     return bot_config
 
 
+async def _replay_event_stream(bridge: _ReplayStreamBridge, future):
+    """SSE body for /replay/run: drain the bounded bridge, heartbeat when idle.
+
+    Ends with the worker's sentinel, on queue overflow (slow client), or on
+    idle timeout. Closing/cancelling the generator sets ``bridge.stop`` so the
+    replay thread stops buffering, and cancels the executor future.
+    """
+    last_event = time.monotonic()
+    try:
+        while True:
+            if bridge.overflow.is_set():
+                yield f"data: {json.dumps({'type': 'error', 'message': 'Replay stream fell behind the client; reconnect to run it again.'})}\n\n"
+                return
+            try:
+                event = await asyncio.wait_for(
+                    bridge.queue.get(), timeout=REPLAY_STREAM_HEARTBEAT_SEC
+                )
+            except asyncio.TimeoutError:
+                if time.monotonic() - last_event >= REPLAY_STREAM_IDLE_TIMEOUT_SEC:
+                    yield f"data: {json.dumps({'type': 'error', 'message': 'Replay timed out'})}\n\n"
+                    return
+                # Comment frame: keeps proxies from dropping the idle
+                # stream; SSE clients ignore it (no data field).
+                yield ": heartbeat\n\n"
+                continue
+            last_event = time.monotonic()
+            if event is None:
+                break
+            yield f"data: {json.dumps(event)}\n\n"
+    finally:
+        bridge.close()
+        future.cancel()
+
+
 @router.post("/run")
 async def run_replay(request: ReplayRequest, user=Depends(get_current_user)):
     """Run replay using MultiStrategyRunner and stream events via SSE."""
+    slot_key = str(user.id)
+    if not _replay_in_flight.try_acquire(slot_key):
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "replay_in_progress",
+                "detail": REPLAY_BUSY_DETAIL,
+                "max_in_flight": REPLAY_MAX_IN_FLIGHT,
+            },
+            headers={"Retry-After": "10"},
+        )
     try:
         bot_config = await asyncio.to_thread(
             _resolve_replay_bot_config, request, user.id
         )
     except ValueError:
+        _replay_in_flight.release(slot_key)
         raise HTTPException(status_code=404, detail="Bot not found")
+    except BaseException:
+        _replay_in_flight.release(slot_key)
+        raise
 
-    queue: asyncio.Queue = asyncio.Queue()
-    loop = asyncio.get_event_loop()
+    bridge = _ReplayStreamBridge(asyncio.get_running_loop())
 
     def on_event(event: dict):
-        asyncio.run_coroutine_threadsafe(queue.put(event), loop)
+        bridge.offer(event)
 
     def run_in_thread():
         try:
@@ -168,24 +278,23 @@ async def run_replay(request: ReplayRequest, user=Depends(get_current_user)):
             import traceback as tb
             on_event({"type": "error", "message": f"{e}\n{tb.format_exc()}"})
         finally:
-            asyncio.run_coroutine_threadsafe(queue.put(None), loop)
+            bridge.offer(None)
+            _replay_in_flight.release(slot_key)
 
-    future = executor.submit(run_in_thread)
-
-    async def event_stream():
-        try:
-            while True:
-                event = await asyncio.wait_for(queue.get(), timeout=300)
-                if event is None:
-                    break
-                yield f"data: {json.dumps(event)}\n\n"
-        except asyncio.TimeoutError:
-            yield f"data: {json.dumps({'type': 'error', 'message': 'Replay timed out'})}\n\n"
-        finally:
-            future.cancel()
+    try:
+        future = executor.submit(run_in_thread)
+    except BaseException:
+        _replay_in_flight.release(slot_key)
+        raise
+    # A client disconnect cancels the future; if it was still queued the worker
+    # never runs, so its finally-release would never fire. The callback covers
+    # exactly that case (cancel() only succeeds before the thread starts).
+    future.add_done_callback(
+        lambda fut: _replay_in_flight.release(slot_key) if fut.cancelled() else None
+    )
 
     return StreamingResponse(
-        event_stream(),
+        _replay_event_stream(bridge, future),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

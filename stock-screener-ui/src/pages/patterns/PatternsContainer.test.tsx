@@ -98,6 +98,7 @@ import {
   selectTimeframes,
 } from "@/state/chartPatterns";
 import { PatternsContainer } from "./PatternsContainer";
+import { parsePatternParams } from "@/hooks/usePatternUrlSync";
 
 const mockGetState = vi.mocked(getChartPatternsState);
 const mockLoadCatalog = vi.mocked(loadCatalog);
@@ -192,6 +193,10 @@ function renderContainer(initialEntry = "/patterns") {
       <Route path="/patterns" component={PatternsContainer} />
     </MemoryRouter>
   ));
+}
+
+function paramsOf(to: string): URLSearchParams {
+  return new URLSearchParams(to.split("?")[1] ?? "");
 }
 
 /**
@@ -417,6 +422,225 @@ describe("PatternsContainer", () => {
     expect(navCalls.every((c) => c.options.replace === true)).toBe(true);
   });
 
+  test("writes table sort and dock selection with replace, omitting defaults", async () => {
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer();
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+
+    const props = pagePropsCapture.current as unknown as {
+      setListSorting: (next: Array<{ id: string; desc: boolean }>) => void;
+      setDockSelection: (
+        next: { symbol: string; timeframe: string | null; asOf: string | null; fromDate: string | null } | null,
+      ) => void;
+    };
+
+    props.setListSorting([{ id: "bars_ago", desc: false }]);
+    await waitFor(() => expect(navCalls.length).toBeGreaterThan(0));
+    let write = navCalls.at(-1)!;
+    expect(paramsOf(write.to).get("tsort")).toBe("bars_ago:asc");
+    expect(write.options).toEqual({ replace: true, scroll: false, resolve: false });
+
+    // The rail seed (confidence desc) is the default: no tsort param.
+    props.setListSorting([{ id: "confidence", desc: true }]);
+    await waitFor(() => expect(paramsOf(navCalls.at(-1)!.to).get("tsort")).toBeNull());
+
+    props.setDockSelection({
+      symbol: "IRCON",
+      timeframe: "15m",
+      asOf: "2026-09-30T14:30",
+      fromDate: "2026-06-01",
+    });
+    await waitFor(() => expect(paramsOf(navCalls.at(-1)!.to).get("chart")).toBe("IRCON"));
+    write = navCalls.at(-1)!;
+    let p = paramsOf(write.to);
+    expect(p.get("ctf")).toBe("15m");
+    expect(p.get("asof")).toBe("2026-09-30T14:30");
+    expect(p.get("cfrom")).toBe("2026-06-01");
+    expect(write.options).toEqual({ replace: true, scroll: false, resolve: false });
+
+    // A chart on the page primary timeframe omits ctf; live replay omits frame dates.
+    props.setDockSelection({ symbol: "IRCON", timeframe: "1D", asOf: null, fromDate: null });
+    await waitFor(() => expect(paramsOf(navCalls.at(-1)!.to).get("ctf")).toBeNull());
+    p = paramsOf(navCalls.at(-1)!.to);
+    expect(p.get("chart")).toBe("IRCON");
+    expect(p.get("asof")).toBeNull();
+    expect(p.get("cfrom")).toBeNull();
+
+    // Closing the dock clears every frame key.
+    props.setDockSelection(null);
+    await waitFor(() => expect(paramsOf(navCalls.at(-1)!.to).get("chart")).toBeNull());
+    p = paramsOf(navCalls.at(-1)!.to);
+    expect(p.get("ctf")).toBeNull();
+    expect(p.get("asof")).toBeNull();
+    expect(p.get("cfrom")).toBeNull();
+    expect(navCalls.every((call) => call.options.replace === true)).toBe(true);
+  });
+
+  test("adopts tsort and dock from a deep link, writes them back, and round-trips through the parser", async () => {
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer(
+      "/patterns?view=list&tsort=bars_ago%3Aasc" +
+        "&chart=ircon&ctf=15M&asof=2026-09-30T14%3A30&cfrom=2026-06-01",
+    );
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+    const props = pagePropsCapture.current as unknown as {
+      listSorting: Array<{ id: string; desc: boolean }>;
+      dockSelection: {
+        symbol: string;
+        timeframe: string | null;
+        asOf: string | null;
+        fromDate: string | null;
+      } | null;
+    };
+    await waitFor(() => expect(props.dockSelection).not.toBeNull());
+    expect(props.listSorting).toEqual([{ id: "bars_ago", desc: false }]);
+    expect(props.dockSelection).toEqual({
+      symbol: "IRCON",
+      timeframe: "15m",
+      asOf: "2026-09-30T14:30",
+      fromDate: "2026-06-01",
+    });
+
+    // The next write re-emits the adopted state in canonical compact form.
+    mockGetState.mockReturnValue(
+      makeState({
+        timeframe: "5m",
+        selectedTimeframes: ["5m"],
+        filters: { ...state.filters, q: "nifty", history: 3 },
+      }),
+    );
+    notify();
+    await waitFor(() => expect(navCalls.length).toBeGreaterThan(0));
+    const write = navCalls.at(-1)!;
+    expect(write.options).toEqual({ replace: true, scroll: false, resolve: false });
+    const written = new URLSearchParams(write.to.split("?")[1] ?? "");
+    expect(written.get("tsort")).toBe("bars_ago:asc");
+    expect(written.get("chart")).toBe("IRCON");
+    expect(written.get("ctf")).toBe("15m");
+    expect(written.get("asof")).toBe("2026-09-30T14:30");
+    expect(written.get("cfrom")).toBe("2026-06-01");
+
+    const reparsed = parsePatternParams(written);
+    expect(reparsed.tableSort).toEqual([{ id: "bars_ago", desc: false }]);
+    expect(reparsed.dock).toEqual({
+      symbol: "IRCON",
+      timeframe: "15m",
+      asOf: "2026-09-30T14:30",
+      fromDate: "2026-06-01",
+    });
+    expect(reparsed.filters.q).toBe("nifty");
+    expect(reparsed.filters.history).toBe(3);
+  });
+
+  test("popstate adopts and clears tsort/dock and preserves replace-only writes", async () => {
+    mockGetState.mockReturnValue(makeState());
+    renderContainer();
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+    const props = pagePropsCapture.current as unknown as {
+      listSorting: Array<{ id: string; desc: boolean }>;
+      dockSelection: {
+        symbol: string;
+        timeframe: string | null;
+        asOf: string | null;
+        fromDate: string | null;
+      } | null;
+    };
+
+    window.history.replaceState(
+      {},
+      "",
+      "/patterns?tsort=confidence%3Aasc&chart=TCS&ctf=5m&asof=2026-09-30T14%3A30",
+    );
+    window.dispatchEvent(new Event("popstate"));
+    await waitFor(() =>
+      expect(props.dockSelection).toEqual({
+        symbol: "TCS",
+        timeframe: "5m",
+        asOf: "2026-09-30T14:30",
+        fromDate: null,
+      }),
+    );
+    expect(props.listSorting).toEqual([{ id: "confidence", desc: false }]);
+
+    window.history.replaceState({}, "", "/patterns");
+    window.dispatchEvent(new Event("popstate"));
+    await waitFor(() => expect(props.dockSelection).toBeNull());
+    expect(props.listSorting).toEqual([{ id: "confidence", desc: true }]);
+    expect(navCalls.every((call) => call.options.replace === true)).toBe(true);
+  });
+
+  test("popstate back to a filter-less URL resets active filters", async () => {
+    const state = makeState({ filters: { ...makeState().filters, q: "bank" } });
+    mockGetState.mockReturnValue(state);
+    renderContainer();
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+    vi.mocked(applyFilters).mockClear();
+
+    window.history.replaceState({}, "", "/patterns");
+    window.dispatchEvent(new Event("popstate"));
+    await waitFor(() => expect(applyFilters).toHaveBeenCalledWith({}));
+  });
+
+  test("invalid tsort/dock values fall back to defaults and are cleaned on the next write", async () => {
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer(
+      "/patterns?tsort=banana%3Asideways&chart=bad%20symbol&ctf=nope&asof=not-a-date&cfrom=2026-06-01",
+    );
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+    const props = pagePropsCapture.current as unknown as {
+      listSorting: Array<{ id: string; desc: boolean }>;
+      dockSelection: unknown;
+    };
+    expect(props.listSorting).toEqual([{ id: "confidence", desc: true }]);
+    expect(props.dockSelection).toBeNull();
+
+    mockGetState.mockReturnValue(makeState({ filters: { ...state.filters, q: "bank" } }));
+    notify();
+    await waitFor(() => expect(navCalls.length).toBeGreaterThan(0));
+    const written = paramsOf(navCalls.at(-1)!.to);
+    expect(written.get("q")).toBe("bank");
+    expect(written.get("tsort")).toBeNull();
+    expect(written.get("chart")).toBeNull();
+    expect(written.get("ctf")).toBeNull();
+    expect(written.get("asof")).toBeNull();
+    expect(written.get("cfrom")).toBeNull();
+  });
+
+  test("unchanged tsort/dock state writes nothing (no history spam)", async () => {
+    mockGetState.mockReturnValue(makeState());
+    renderContainer("/patterns?universe=nifty500&tsort=bars_ago%3Aasc&chart=IRCON&ctf=15m");
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+    const props = pagePropsCapture.current as unknown as {
+      dockSelection: {
+        symbol: string;
+        timeframe: string | null;
+        asOf: string | null;
+        fromDate: string | null;
+      } | null;
+    };
+    await waitFor(() => expect(props.dockSelection).not.toBeNull());
+    expect(props.dockSelection).toEqual({
+      symbol: "IRCON",
+      timeframe: "15m",
+      asOf: null,
+      fromDate: null,
+    });
+
+    notify();
+    await Promise.resolve();
+    expect(navCalls).toHaveLength(0);
+
+    (pagePropsCapture.current as unknown as {
+      setListSorting: (next: Array<{ id: string; desc: boolean }>) => void;
+    }).setListSorting([{ id: "symbol", desc: false }]);
+    await waitFor(() => expect(navCalls).toHaveLength(1));
+    expect(navCalls[0].options).toEqual({ replace: true, scroll: false, resolve: false });
+    expect(paramsOf(navCalls[0].to).get("tsort")).toBe("symbol:asc");
+  });
+
   test("writes the selection keys and repeated filter arrays", async () => {
     const state = makeState();
     mockGetState.mockReturnValue(state);
@@ -628,12 +852,14 @@ describe("PatternsContainer", () => {
       "customUniverse", "selectSymbols",
       "job", "scanning", "queuePosition", "summary",
       "results", "total", "streaming", "loading", "error",
-      "scan", "refresh", "forceRefresh",
+      "scan", "refresh", "forceRefresh", "scanRetryAfterMs", "apiError",
       "scanReplay", "replayAsOf",
       "tab", "setTab",
       "view", "setView",
       "indexGroup", "setIndexGroup",
       "members", "setMembers",
+      "listSorting", "setListSorting", "reseedListSorting",
+      "dockSelection", "setDockSelection",
     ];
     expect(Object.keys(props).sort()).toEqual([...expectedKeys].sort());
 
@@ -677,5 +903,10 @@ describe("PatternsContainer", () => {
     expect(typeof props.setIndexGroup).toBe("function");
     expect(props.members).toBeNull();
     expect(typeof props.setMembers).toBe("function");
+    expect(props.listSorting).toEqual([{ id: "confidence", desc: true }]);
+    expect(typeof props.setListSorting).toBe("function");
+    expect(typeof props.reseedListSorting).toBe("function");
+    expect(props.dockSelection).toBeNull();
+    expect(typeof props.setDockSelection).toBe("function");
   });
 });

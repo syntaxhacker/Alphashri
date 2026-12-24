@@ -33,6 +33,8 @@ coverage
 # SQLite WAL mode sidecars (db/alphashri.db runs in WAL mode)
 *.db-wal
 *.db-shm
+# Cross-process migration lock (db/database.py)
+*.migrate.lock
 
 # Python
 __pycache__/
@@ -68,6 +70,8 @@ playwright/.cache/
 .env.dev
 !.env-dev.example
 .env.*.local
+# TradingView browser cookies (live session material; never commit)
+tv_cookies.txt
 
 # Database backups
 db/*.backup.*

@@ -9,10 +9,14 @@ from __future__ import annotations
 import json
 import logging
 import math
-from datetime import datetime, timezone
+import os
+import shutil
+import threading
+import time
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
-from sqlalchemy import case, exists, func, literal, or_
+from sqlalchemy import case, exists, func, literal, or_, text
 
 from trading.week52.math import rounded_gap_pct_to_52w_high
 
@@ -770,6 +774,44 @@ def delete_hits_for_job(job_id: str) -> int:
         session.close()
 
 
+def _build_hit_row(job_id: str, hit: dict):
+    """``PatternHit`` for one hit dict; columns unchanged from the legacy path."""
+    payload = {
+        "trendlines": hit.get("trendlines") or [],
+        "notes": hit.get("notes") or "",
+        "pivots": hit.get("pivots") or [],
+        "source_sig": hit.get("source_sig") or "",
+        "provisional": bool(hit.get("provisional")),
+    }
+    return PatternHit(
+        job_id=job_id,
+        symbol=(hit.get("symbol") or "").upper(),
+        name=hit.get("name"),
+        timeframe=str(hit.get("timeframe") or ""),
+        pattern_id=hit.get("pattern_id") or "",
+        pattern_name=hit.get("pattern_name") or "",
+        family=hit.get("family") or "",
+        direction=hit.get("direction") or "",
+        status=hit.get("status") or "",
+        quality=hit.get("quality"),
+        confidence=_num(hit.get("confidence")),
+        start_date=_str(hit.get("start_date")),
+        end_date=_str(hit.get("end_date")),
+        start_price=_num(hit.get("start_price")),
+        end_price=_num(hit.get("end_price")),
+        breakout_level=_num(hit.get("breakout_level")),
+        target=_num(hit.get("target")),
+        stop=_num(hit.get("stop")),
+        rr=_num(hit.get("rr")),
+        bars_ago=_int(hit.get("bars_ago")),
+        volume_confirmed=bool(hit.get("volume_confirmed")),
+        base_days=_int(hit.get("base_days")),
+        range_pct=_num(hit.get("range_pct")),
+        range_pos=_num(hit.get("range_pos")),
+        payload_json=json.dumps(payload),
+    )
+
+
 def _add_hit_rows(session, job_id: str, hits: Iterable[dict]) -> int:
     """Add ``PatternHit`` rows for ``hits`` to an open session (no commit).
 
@@ -779,43 +821,780 @@ def _add_hit_rows(session, job_id: str, hits: Iterable[dict]) -> int:
     """
     saved = 0
     for hit in hits:
-        payload = {
-            "trendlines": hit.get("trendlines") or [],
-            "notes": hit.get("notes") or "",
-            "pivots": hit.get("pivots") or [],
-            "source_sig": hit.get("source_sig") or "",
-            "provisional": bool(hit.get("provisional")),
-        }
-        row = PatternHit(
-            job_id=job_id,
-            symbol=(hit.get("symbol") or "").upper(),
-            name=hit.get("name"),
-            timeframe=str(hit.get("timeframe") or ""),
-            pattern_id=hit.get("pattern_id") or "",
-            pattern_name=hit.get("pattern_name") or "",
-            family=hit.get("family") or "",
-            direction=hit.get("direction") or "",
-            status=hit.get("status") or "",
-            quality=hit.get("quality"),
-            confidence=_num(hit.get("confidence")),
-            start_date=_str(hit.get("start_date")),
-            end_date=_str(hit.get("end_date")),
-            start_price=_num(hit.get("start_price")),
-            end_price=_num(hit.get("end_price")),
-            breakout_level=_num(hit.get("breakout_level")),
-            target=_num(hit.get("target")),
-            stop=_num(hit.get("stop")),
-            rr=_num(hit.get("rr")),
-            bars_ago=_int(hit.get("bars_ago")),
-            volume_confirmed=bool(hit.get("volume_confirmed")),
-            base_days=_int(hit.get("base_days")),
-            range_pct=_num(hit.get("range_pct")),
-            range_pos=_num(hit.get("range_pos")),
-            payload_json=json.dumps(payload),
-        )
-        session.add(row)
+        session.add(_build_hit_row(job_id, hit))
         saved += 1
     return saved
+
+
+# --- Bounded live-hit storage ----------------------------------------------
+# The live loop flushes every poll under one daily job per timeframe
+# (``cpj_live_<YYYYMMDD>_<tf>``, universe ``"live"``). An 8-hour session
+# re-detects the same setup on every poll, so without bounds the table grows
+# with polls, not with distinct setups. Two bounds apply to live rows only
+# (every other universe keeps its exact write path):
+#
+# * short-window dedupe -- an identical
+#   ``(symbol, timeframe, pattern_id, direction)`` seen again within
+#   ``LIVE_HIT_DEDUPE_WINDOW_SEC`` returns the existing row id instead of
+#   inserting a duplicate; the existing row is kept as-is;
+# * per-IST-day cap -- at most ``LIVE_HIT_DAILY_CAP`` live rows per day.
+#   Pruning protects rows the EOD outcomes pass has not graded yet: graded
+#   rows are pruned first (oldest-first), and ungraded rows are only pruned
+#   when the cap cannot be met otherwise -- then oldest-first too, so the
+#   newest ungraded detections survive.
+#
+# Both limits are read per call from the environment so an operator can tune
+# them without a restart; a value <= 0 disables that bound. The dedupe only
+# looks at rows stored by earlier flushes: inside one flush the live caller's
+# upsert-by-identity already governs, and two different instances of a pattern
+# in the same batch must both be kept.
+
+LIVE_HIT_DEDUPE_WINDOW_SEC = 300
+LIVE_HIT_DAILY_CAP = 2000
+LIVE_HIT_DEDUPE_ENV = "PATTERN_LIVE_HIT_DEDUPE_SEC"
+LIVE_HIT_DAILY_CAP_ENV = "PATTERN_LIVE_HIT_DAILY_CAP"
+
+#: IST is a fixed +05:30 offset (no DST) -- same arithmetic as config.IST.
+_IST_OFFSET = timedelta(hours=5, minutes=30)
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        return int(str(raw).strip())
+    except (TypeError, ValueError):
+        return default
+
+
+def live_hit_limits() -> tuple[int, int]:
+    """``(dedupe_window_sec, daily_cap)``; a value <= 0 disables that bound."""
+    return (
+        _env_int(LIVE_HIT_DEDUPE_ENV, LIVE_HIT_DEDUPE_WINDOW_SEC),
+        _env_int(LIVE_HIT_DAILY_CAP_ENV, LIVE_HIT_DAILY_CAP),
+    )
+
+
+def _utc_naive(moment: Optional[datetime] = None) -> datetime:
+    """Naive UTC (``pattern_hits.created_at`` is a naive-UTC DateTime)."""
+    moment = moment or datetime.now(timezone.utc)
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(timezone.utc).replace(tzinfo=None)
+    return moment
+
+
+def _ist_day_key(moment: datetime) -> str:
+    return (_utc_naive(moment) + _IST_OFFSET).strftime("%Y%m%d")
+
+
+def _ist_day_window_utc(day: str) -> tuple[datetime, datetime]:
+    """``[start, end)`` in naive UTC for an IST calendar day (``YYYYMMDD``)."""
+    start = datetime.strptime(day, "%Y%m%d") - _IST_OFFSET
+    return start, start + timedelta(days=1)
+
+
+def _live_job_day(job_id: str, now_utc: datetime) -> str:
+    """IST day of a live job: the ``cpj_live_<YYYYMMDD>_<tf>`` id, else today."""
+    prefix = "cpj_live_"
+    if job_id.startswith(prefix):
+        part = job_id[len(prefix):].split("_", 1)[0]
+        if len(part) == 8 and part.isdigit():
+            return part
+    return _ist_day_key(now_utc)
+
+
+def _live_hit_key(hit: dict) -> tuple[str, str, str, str]:
+    return (
+        str(hit.get("symbol") or "").strip().upper(),
+        str(hit.get("timeframe") or ""),
+        str(hit.get("pattern_id") or ""),
+        str(hit.get("direction") or ""),
+    )
+
+
+def _live_job_ids(session, job_ids: Iterable[str]) -> set[str]:
+    """The subset of ``job_ids`` whose job row is ``universe="live"``."""
+    ids = [str(j) for j in job_ids if j]
+    if not ids or PatternComputeJob is None:
+        return set()
+    rows = (
+        session.query(PatternComputeJob.id)
+        .filter(
+            PatternComputeJob.id.in_(ids),
+            PatternComputeJob.universe == "live",
+        )
+        .all()
+    )
+    return {row[0] for row in rows}
+
+
+def _live_job_symbol_count(session, job_id: str) -> int:
+    return int(
+        session.query(func.count(func.distinct(PatternHit.symbol)))
+        .filter(PatternHit.job_id == job_id)
+        .scalar()
+        or 0
+    )
+
+
+def _refresh_live_job_totals(session, job_ids: Iterable[str]) -> None:
+    """Re-sync ``total``/``done`` after pruning: distinct symbols still stored.
+
+    The live job counters mean "distinct symbols with hits flushed today",
+    so rows removed by the cap must stop being counted (and symbols whose
+    other rows remain keep counting once).
+    """
+    for job_id in sorted({str(j) for j in job_ids if j}):
+        row = session.query(PatternComputeJob).filter(PatternComputeJob.id == job_id).first()
+        if row is None:
+            continue
+        count = _live_job_symbol_count(session, job_id)
+        row.total = count
+        row.done = count
+
+
+def _chunks(values: list, size: int = 500):
+    for start in range(0, len(values), size):
+        yield values[start:start + size]
+
+
+def _recent_live_row_ids(session, hits: list[dict], cutoff: datetime) -> dict[tuple, int]:
+    """Newest live row id per identity seen at/after ``cutoff``.
+
+    Symbols are looked up in chunks so a large flush never exceeds SQLite's
+    bound-parameter limit; rows are newest-first per chunk.
+    """
+    keys = {_live_hit_key(hit) for hit in hits}
+    symbols = sorted({key[0] for key in keys if key[0]})
+    if not symbols:
+        return {}
+    found: dict[tuple, int] = {}
+    for chunk in _chunks(symbols):
+        rows = (
+            session.query(
+                PatternHit.id,
+                PatternHit.symbol,
+                PatternHit.timeframe,
+                PatternHit.pattern_id,
+                PatternHit.direction,
+            )
+            .join(PatternComputeJob, PatternComputeJob.id == PatternHit.job_id)
+            .filter(
+                PatternComputeJob.universe == "live",
+                PatternHit.created_at >= cutoff,
+                PatternHit.symbol.in_(chunk),
+            )
+            .order_by(PatternHit.id.desc())
+            .all()
+        )
+        for row_id, symbol, timeframe, pattern_id, direction in rows:
+            key = (symbol, timeframe, pattern_id, direction or "")
+            found.setdefault(key, row_id)
+    return found
+
+
+#: ``payload_json`` key markers written by the EOD outcome merge
+#: (``update_hit_payloads``). ``json.dumps`` may put a space after the colon,
+#: so match the quoted key only. Used as a cheap SQL prefilter; every
+#: candidate is then confirmed by parsing the payload.
+_GRADED_MARKERS = ('"outcome"', '"outcome_at"', '"invalid_levels"', '"missing_levels"')
+
+
+def _is_graded_payload(raw) -> bool:
+    """True when a hit payload already carries an EOD outcome."""
+    payload = _payload_dict(raw)
+    return payload.get("graded") is True or any(
+        key in payload
+        for key in ("outcome", "outcome_at", "invalid_levels", "missing_levels")
+    )
+
+
+def _day_live_rows(session, day_start: datetime, day_end: datetime, *, last_id: int = 0,
+                   limit: Optional[int] = None, graded_only: bool = False):
+    """``(id, job_id, payload_json)`` for the day's live rows, oldest first."""
+    query = (
+        session.query(PatternHit.id, PatternHit.job_id, PatternHit.payload_json)
+        .join(PatternComputeJob, PatternComputeJob.id == PatternHit.job_id)
+        .filter(
+            PatternComputeJob.universe == "live",
+            PatternHit.created_at >= day_start,
+            PatternHit.created_at < day_end,
+            PatternHit.id > last_id,
+        )
+    )
+    if graded_only:
+        query = query.filter(
+            or_(*[PatternHit.payload_json.like(f"%{m}%") for m in _GRADED_MARKERS])
+        )
+    query = query.order_by(PatternHit.id.asc())
+    if limit is not None:
+        query = query.limit(limit)
+    return query.all()
+
+
+def _cap_prune_rows(session, day_start: datetime, day_end: datetime, excess: int):
+    """Up to ``excess`` rows to prune: graded first, then oldest ungraded.
+
+    Returns ``(rows, remaining)`` where ``rows`` are ``(id, job_id)`` pairs in
+    prune order and ``remaining`` is the excess still unaccounted for (left
+    for the incoming hits). Never selects the newest ungraded rows while older
+    ungraded ones exist.
+    """
+    graded = [
+        (row_id, job_id)
+        for row_id, job_id, raw in _day_live_rows(
+            session, day_start, day_end, graded_only=True
+        )
+        if _is_graded_payload(raw)
+    ]
+    picked = graded[:excess]
+    remaining = excess - len(picked)
+    seen = {row_id for row_id, _job in picked}
+    last_id = 0
+    while remaining > 0:
+        rows = _day_live_rows(
+            session, day_start, day_end, last_id=last_id,
+            limit=max(remaining * 2, 100),
+        )
+        if not rows:
+            break
+        for row_id, job_id, raw in rows:
+            last_id = row_id
+            if row_id in seen or _is_graded_payload(raw):
+                continue
+            seen.add(row_id)
+            picked.append((row_id, job_id))
+            remaining -= 1
+            if remaining == 0:
+                break
+    return picked, remaining
+
+
+def _save_live_hits_in_session(
+    session, job_id: str, hits: Iterable[dict], *, now: Optional[datetime] = None
+) -> dict:
+    """Apply the live bounds to one job's hits in an open session (no commit).
+
+    Returns ``{stored, deduped, pruned, ids, job_total}``: ``stored`` rows were
+    inserted and kept, ``deduped`` hits collapsed onto an existing row,
+    ``pruned`` rows were removed (existing) or dropped (incoming) by the daily
+    cap, ``ids`` holds one row id per input hit in input order (the existing
+    id when deduped, ``None`` when dropped by the cap), and ``job_total`` is
+    the job's distinct-symbol count after the prune.
+    """
+    hits = [hit for hit in hits if isinstance(hit, dict)]
+    stats = {"stored": 0, "deduped": 0, "pruned": 0, "ids": [], "job_total": 0}
+    if not hits:
+        return stats
+    window_sec, daily_cap = live_hit_limits()
+    now_utc = _utc_naive(now)
+    day = _live_job_day(job_id, now_utc)
+    day_start, day_end = _ist_day_window_utc(day)
+
+    ids: list[Optional[int]] = [None] * len(hits)
+    pending: list[tuple[int, dict]] = []
+    if window_sec > 0:
+        cutoff = max(now_utc - timedelta(seconds=window_sec), day_start)
+        existing = _recent_live_row_ids(session, hits, cutoff)
+        for index, hit in enumerate(hits):
+            row_id = existing.get(_live_hit_key(hit))
+            if row_id is None:
+                pending.append((index, hit))
+            else:
+                ids[index] = row_id
+                stats["deduped"] += 1
+    else:
+        pending = list(enumerate(hits))
+
+    affected_jobs: set[str] = set()
+    if daily_cap > 0:
+        existing_count = int(
+            session.query(func.count(PatternHit.id))
+            .join(PatternComputeJob, PatternComputeJob.id == PatternHit.job_id)
+            .filter(
+                PatternComputeJob.universe == "live",
+                PatternHit.created_at >= day_start,
+                PatternHit.created_at < day_end,
+            )
+            .scalar()
+            or 0
+        )
+        excess = existing_count + len(pending) - daily_cap
+        if excess > 0:
+            # Graded rows first (oldest-first); ungraded only as the fallback,
+            # also oldest-first so the newest ungraded detections survive.
+            pruned, _remaining = _cap_prune_rows(
+                session, day_start, day_end, min(excess, existing_count)
+            )
+            excess -= len(pruned)
+            if pruned:
+                old_ids = [row[0] for row in pruned]
+                for chunk in _chunks(old_ids):
+                    session.query(PatternHit).filter(PatternHit.id.in_(chunk)).delete(
+                        synchronize_session=False
+                    )
+                affected_jobs.update(str(row[1]) for row in pruned)
+                stats["pruned"] += len(old_ids)
+            if excess > 0:
+                # Oldest incoming hits go first; the newest detections survive.
+                drop = min(excess, len(pending))
+                pending = pending[drop:]
+                stats["pruned"] += drop
+
+    inserted: list[tuple[int, Any]] = []
+    for index, hit in pending:
+        row = _build_hit_row(job_id, hit)
+        session.add(row)
+        inserted.append((index, row))
+    if inserted:
+        session.flush()
+    for index, row in inserted:
+        ids[index] = row.id
+    stats["stored"] = len(inserted)
+    stats["ids"] = ids
+    if stats["stored"]:
+        affected_jobs.add(job_id)
+    if affected_jobs:
+        _refresh_live_job_totals(session, affected_jobs)
+    stats["job_total"] = _live_job_symbol_count(session, job_id)
+    return stats
+
+
+def save_live_hits(
+    job_id: str, hits: Iterable[dict], *, now: Optional[datetime] = None
+) -> dict:
+    """Persist one live-loop job's hits under the bounded live policy.
+
+    Owns its session/commit. See :func:`_save_live_hits_in_session` for the
+    returned stats; a repeat of the same ``(symbol, timeframe, pattern_id,
+    direction)`` inside the dedupe window returns the existing row id.
+    """
+    session = _new_session()
+    try:
+        stats = _save_live_hits_in_session(session, job_id, hits, now=now)
+        session.commit()
+        return stats
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+# --- Results retention ------------------------------------------------------
+# ``pattern_hits`` and ``pattern_compute_jobs`` only grow: the live loop
+# appends up to its daily cap every day, and every completed scan leaves its
+# job row behind forever. Nothing evicts by age. This policy mirrors the
+# candle-cache / live-storage bounds: env knobs read per call, age caps first,
+# a hard row cap, fail-soft and throttled so the write path pays for it at most
+# once per interval.
+#
+# Prune order protects rows that still have value. The EOD grader only reads
+# the current IST day, so an ungraded row past the age cap can never be graded
+# and goes first. Graded rows carry outcome data and survive until the longer
+# graded cap. The last day is never touched by the age passes, and the row cap
+# keeps the same order (old ungraded, old graded, then the newest rows) so a
+# wipe of today's not-yet-graded detections is the last resort, not the first.
+# A value <= 0 disables that individual bound.
+
+RETENTION_DAYS_ENV = "PATTERN_RESULTS_RETENTION_DAYS"
+GRADED_RETENTION_DAYS_ENV = "PATTERN_RESULTS_GRADED_RETENTION_DAYS"
+MAX_ROWS_ENV = "PATTERN_RESULTS_MAX_ROWS"
+JOB_RETENTION_DAYS_ENV = "PATTERN_RESULTS_JOB_RETENTION_DAYS"
+PRUNE_INTERVAL_ENV = "PATTERN_RESULTS_PRUNE_INTERVAL_SEC"
+
+DEFAULT_RETENTION_DAYS = 30
+DEFAULT_GRADED_RETENTION_DAYS = 180
+DEFAULT_MAX_ROWS = 200_000
+DEFAULT_JOB_RETENTION_DAYS = 90
+DEFAULT_PRUNE_INTERVAL_SECONDS = 3600
+
+#: Rows younger than this are still gradeable: the EOD pass runs after the
+#: session, so the cap protects one full day before touching them.
+_RETENTION_PROTECT_SECONDS = 86400
+_RETENTION_CHUNK = 500
+_RETENTION_LOCK = threading.Lock()
+_last_retention_monotonic = 0.0
+
+
+def _monotonic() -> float:
+    """``time.monotonic`` behind a seam so tests can pin the clock."""
+    return time.monotonic()
+
+
+def retention_limits() -> dict:
+    """Effective retention policy; a value <= 0 disables that bound."""
+    return {
+        "ungraded_days": _env_int(RETENTION_DAYS_ENV, DEFAULT_RETENTION_DAYS),
+        "graded_days": _env_int(GRADED_RETENTION_DAYS_ENV, DEFAULT_GRADED_RETENTION_DAYS),
+        "max_rows": _env_int(MAX_ROWS_ENV, DEFAULT_MAX_ROWS),
+        "job_days": _env_int(JOB_RETENTION_DAYS_ENV, DEFAULT_JOB_RETENTION_DAYS),
+        "interval_sec": _env_int(PRUNE_INTERVAL_ENV, DEFAULT_PRUNE_INTERVAL_SECONDS),
+    }
+
+
+# Free pages are reused by the next inserts, so they are only worth a rebuild
+# once the freelist is big: a full VACUUM rewrites the whole file (needs about
+# the file size again in free space) and holds the single writer slot.
+RECLAIM_MIN_BYTES_ENV = "PATTERN_RESULTS_RECLAIM_MIN_BYTES"
+DEFAULT_RECLAIM_MIN_BYTES = 8 * 1024 * 1024
+#: Extra free space a full VACUUM needs beyond the current file size.
+_RECLAIM_HEADROOM = 0.10
+
+
+def reclaim_limits() -> dict:
+    """Effective reclaim policy for the retention CLI."""
+    return {"min_bytes": _env_int(RECLAIM_MIN_BYTES_ENV, DEFAULT_RECLAIM_MIN_BYTES)}
+
+
+def _space_stats(session) -> dict:
+    """SQLite page accounting for the session's DB (all ``None`` off SQLite)."""
+    empty = {
+        "auto_vacuum": None,
+        "page_size": None,
+        "page_count": None,
+        "freelist_count": None,
+        "reclaimable_bytes": None,
+    }
+    bind = session.get_bind()
+    if bind is None or bind.dialect.name != "sqlite":
+        return empty
+    try:
+        auto_vacuum = int(session.execute(text("PRAGMA auto_vacuum")).scalar() or 0)
+        page_size = int(session.execute(text("PRAGMA page_size")).scalar() or 0)
+        page_count = int(session.execute(text("PRAGMA page_count")).scalar() or 0)
+        freelist = int(session.execute(text("PRAGMA freelist_count")).scalar() or 0)
+    except Exception:
+        return empty
+    return {
+        "auto_vacuum": auto_vacuum,
+        "page_size": page_size,
+        "page_count": page_count,
+        "freelist_count": freelist,
+        "reclaimable_bytes": freelist * page_size,
+    }
+
+
+def _db_file_size(engine) -> Optional[int]:
+    path = getattr(engine.url, "database", None)
+    if engine.dialect.name != "sqlite" or not path or path == ":memory:":
+        return None
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return None
+
+
+def _incremental_vacuum(conn) -> None:
+    """Reclaim every free page (``auto_vacuum=INCREMENTAL`` DBs only).
+
+    The pragma yields one row per reclaimed page and only does that much work
+    per stepped row - fetching just the first row reclaims one page. pysqlite
+    also reports no cursor description up front, so SQLAlchemy treats it as a
+    no-row statement; run it on the raw cursor and drain every row.
+    """
+    cursor = conn.connection.driver_connection.cursor()
+    try:
+        cursor.execute("PRAGMA incremental_vacuum")
+        cursor.fetchall()
+    finally:
+        cursor.close()
+
+
+def reclaim_space(*, min_bytes: Optional[int] = None) -> dict:
+    """Truncate free pages out of the SQLite file; CLI/offline maintenance only.
+
+    NEVER call this from the request path: a full VACUUM rewrites the whole
+    file and holds the single writer slot for its duration. The retention CLI
+    calls it only on ``--vacuum`` and only when the freelist is at least
+    ``min_bytes`` (``PATTERN_RESULTS_RECLAIM_MIN_BYTES``, default 8 MiB).
+
+    The mode follows the DB: ``auto_vacuum=INCREMENTAL`` runs
+    ``PRAGMA incremental_vacuum`` (cheap, bounded page moves, no extra space);
+    otherwise a full ``VACUUM`` runs and refuses when free disk space is below
+    the current file size. Returns before/after page accounting; raises on DB
+    errors (maintenance should fail loudly, unlike the retention prune).
+    """
+    limits = reclaim_limits()
+    threshold = limits["min_bytes"] if min_bytes is None else max(0, int(min_bytes))
+    stats = {
+        "vacuumed": False,
+        "mode": None,
+        "reason": None,
+        "freelist_before": None,
+        "freelist_after": None,
+        "reclaimable_bytes_before": None,
+        "reclaimable_bytes_after": None,
+        "page_count_before": None,
+        "page_count_after": None,
+        "bytes_before": None,
+        "bytes_after": None,
+    }
+    session = _new_session()
+    try:
+        before = _space_stats(session)
+        engine = session.get_bind()
+    finally:
+        session.close()
+    stats["freelist_before"] = before["freelist_count"]
+    stats["reclaimable_bytes_before"] = before["reclaimable_bytes"]
+    stats["page_count_before"] = before["page_count"]
+    if before["reclaimable_bytes"] is None:
+        stats["reason"] = "not-sqlite"
+        return stats
+    stats["bytes_before"] = _db_file_size(engine)
+    if before["reclaimable_bytes"] <= 0:
+        stats["reason"] = "nothing-to-reclaim"
+        return stats
+    if before["reclaimable_bytes"] < threshold:
+        stats["reason"] = "below-threshold"
+        return stats
+    if before["auto_vacuum"] != 2 and stats["bytes_before"] is not None:
+        path = engine.url.database
+        free = shutil.disk_usage(os.path.dirname(os.path.abspath(path))).free
+        if free < int(stats["bytes_before"] * (1 + _RECLAIM_HEADROOM)):
+            stats["reason"] = "insufficient-space"
+            return stats
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        if before["auto_vacuum"] == 2:
+            # Incremental mode: bounded page moves, no extra disk space.
+            _incremental_vacuum(conn)
+            stats["mode"] = "incremental"
+        else:
+            conn.exec_driver_sql("VACUUM")
+            stats["mode"] = "full"
+        if conn.exec_driver_sql("PRAGMA journal_mode").scalar() == "wal":
+            conn.exec_driver_sql("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+        stats["vacuumed"] = True
+    session = _new_session()
+    try:
+        after = _space_stats(session)
+    finally:
+        session.close()
+    stats["freelist_after"] = after["freelist_count"]
+    stats["reclaimable_bytes_after"] = after["reclaimable_bytes"]
+    stats["page_count_after"] = after["page_count"]
+    stats["bytes_after"] = _db_file_size(engine)
+    return stats
+
+
+def _delete_hit_rows(session, rows) -> tuple[int, set[str]]:
+    """Delete ``(id, job_id, payload)`` rows; returns ``(deleted, job_ids)``."""
+    ids = [row[0] for row in rows]
+    job_ids = {str(row[1]) for row in rows}
+    deleted = 0
+    for chunk in _chunks(ids):
+        deleted += int(
+            session.query(PatternHit)
+            .filter(PatternHit.id.in_(chunk))
+            .delete(synchronize_session=False)
+            or 0
+        )
+    return deleted, job_ids
+
+
+def _prune_age(session, cutoff: datetime, *, graded: bool) -> tuple[int, set[str]]:
+    """Delete rows older than ``cutoff`` whose graded flag is ``graded``.
+
+    Oldest-first by id; every candidate is classified from its payload, the
+    SQL side is unfiltered so a graded row can never be mistaken for ungraded
+    by a LIKE prefilter.
+    """
+    deleted, job_ids, last_id = 0, set(), 0
+    while True:
+        rows = (
+            session.query(PatternHit.id, PatternHit.job_id, PatternHit.payload_json)
+            .filter(PatternHit.created_at < cutoff, PatternHit.id > last_id)
+            .order_by(PatternHit.id.asc())
+            .limit(_RETENTION_CHUNK)
+            .all()
+        )
+        if not rows:
+            break
+        last_id = rows[-1][0]
+        picked = [row for row in rows if _is_graded_payload(row[2]) is graded]
+        if picked:
+            count, jobs = _delete_hit_rows(session, picked)
+            deleted += count
+            job_ids |= jobs
+    return deleted, job_ids
+
+
+def _delete_for_cap(session, cutoff, graded, need: int) -> tuple[int, set[str]]:
+    """Delete at most ``need`` rows for one cap phase, oldest-first."""
+    deleted, job_ids, last_id = 0, set(), 0
+    while deleted < need:
+        query = session.query(
+            PatternHit.id, PatternHit.job_id, PatternHit.payload_json
+        )
+        if cutoff is not None:
+            query = query.filter(
+                PatternHit.created_at < cutoff, PatternHit.id > last_id
+            )
+        rows = (
+            query.order_by(PatternHit.id.asc())
+            .limit(max(need - deleted, _RETENTION_CHUNK))
+            .all()
+        )
+        if not rows:
+            break
+        if cutoff is None:
+            picked = rows[: need - deleted]
+        else:
+            last_id = rows[-1][0]
+            picked = [
+                row for row in rows if _is_graded_payload(row[2]) is graded
+            ][: need - deleted]
+            if not picked:
+                continue
+        count, jobs = _delete_hit_rows(session, picked)
+        deleted += count
+        job_ids |= jobs
+    return deleted, job_ids
+
+
+def _prune_cap(session, protect_cutoff: datetime, excess: int) -> tuple[int, set[str]]:
+    """Enforce the hard row cap in protected order; returns deleted + jobs."""
+    deleted, job_ids = 0, set()
+    for cutoff, graded in (
+        (protect_cutoff, False),  # old ungraded
+        (protect_cutoff, True),   # old graded
+        (None, None),            # anything, oldest first
+    ):
+        if deleted >= excess:
+            break
+        count, jobs = _delete_for_cap(session, cutoff, graded, excess - deleted)
+        deleted += count
+        job_ids |= jobs
+    return deleted, job_ids
+
+
+def _prune_jobs(session, cutoff: datetime) -> int:
+    """Delete finished jobs older than ``cutoff`` that have no hits left."""
+    has_hits = exists().where(PatternHit.job_id == PatternComputeJob.id)
+    deleted, last_id = 0, ""
+    while True:
+        rows = (
+            session.query(PatternComputeJob.id)
+            .filter(
+                PatternComputeJob.created_at < cutoff,
+                PatternComputeJob.status.notin_(("queued", "running")),
+                ~has_hits,
+                PatternComputeJob.id > last_id,
+            )
+            .order_by(PatternComputeJob.id.asc())
+            .limit(_RETENTION_CHUNK)
+            .all()
+        )
+        if not rows:
+            break
+        last_id = rows[-1][0]
+        ids = [row[0] for row in rows]
+        for chunk in _chunks(ids):
+            deleted += int(
+                session.query(PatternComputeJob)
+                .filter(PatternComputeJob.id.in_(chunk))
+                .delete(synchronize_session=False)
+                or 0
+            )
+    return deleted
+
+
+def prune_results(*, force: bool = False, now: Optional[datetime] = None) -> dict:
+    """Apply the results retention policy; returns prune stats.
+
+    Throttled by ``PATTERN_RESULTS_PRUNE_INTERVAL_SEC`` (``force``/``now`` are
+    the deterministic test seams), so the write path can call it after every
+    batch. Best effort: a DB failure is logged and reported as zero counts,
+    never raised. Hits are removed before jobs, live job totals are re-synced
+    from the rows that remain, and a job row is only deleted once it has no
+    hits, so ``pattern_hits.job_id`` never dangles.
+
+    Returns ``{"deleted_hits", "deleted_jobs", "skipped", "remaining_hits",
+    "remaining_jobs", "freelist_before", "freelist_after",
+    "reclaimable_bytes"}`` (``skipped`` is True when throttled). The freelist
+    fields make the space the prune freed visible; reclaiming it is a separate
+    offline step (:func:`reclaim_space` via ``python -m chart_patterns.retention
+    --vacuum``), never done here on the write path.
+    """
+    global _last_retention_monotonic
+    stats = {
+        "deleted_hits": 0,
+        "deleted_jobs": 0,
+        "skipped": False,
+        "remaining_hits": None,
+        "remaining_jobs": None,
+        "freelist_before": None,
+        "freelist_after": None,
+        "reclaimable_bytes": None,
+    }
+    try:
+        limits = retention_limits()
+        with _RETENTION_LOCK:
+            mono = _monotonic()
+            interval = max(0, int(limits["interval_sec"]))
+            if not force and mono - _last_retention_monotonic < interval:
+                stats["skipped"] = True
+                return stats
+            _last_retention_monotonic = mono
+            session = _new_session()
+            try:
+                space_before = _space_stats(session)
+                now_utc = _utc_naive(now)
+                job_ids: set[str] = set()
+                if limits["ungraded_days"] > 0:
+                    count, jobs = _prune_age(
+                        session,
+                        now_utc - timedelta(days=limits["ungraded_days"]),
+                        graded=False,
+                    )
+                    stats["deleted_hits"] += count
+                    job_ids |= jobs
+                if limits["graded_days"] > 0:
+                    count, jobs = _prune_age(
+                        session,
+                        now_utc - timedelta(days=limits["graded_days"]),
+                        graded=True,
+                    )
+                    stats["deleted_hits"] += count
+                    job_ids |= jobs
+                if limits["max_rows"] > 0:
+                    total = int(session.query(func.count(PatternHit.id)).scalar() or 0)
+                    if total > limits["max_rows"]:
+                        count, jobs = _prune_cap(
+                            session,
+                            now_utc - timedelta(seconds=_RETENTION_PROTECT_SECONDS),
+                            total - limits["max_rows"],
+                        )
+                        stats["deleted_hits"] += count
+                        job_ids |= jobs
+                if limits["job_days"] > 0:
+                    stats["deleted_jobs"] = _prune_jobs(
+                        session, now_utc - timedelta(days=limits["job_days"])
+                    )
+                live_ids = _live_job_ids(session, job_ids)
+                if live_ids:
+                    _refresh_live_job_totals(session, live_ids)
+                session.commit()
+                space_after = _space_stats(session)
+                stats["freelist_before"] = space_before["freelist_count"]
+                stats["freelist_after"] = space_after["freelist_count"]
+                stats["reclaimable_bytes"] = space_after["reclaimable_bytes"]
+                stats["remaining_hits"] = int(
+                    session.query(func.count(PatternHit.id)).scalar() or 0
+                )
+                stats["remaining_jobs"] = int(
+                    session.query(func.count(PatternComputeJob.id)).scalar() or 0
+                )
+            except Exception:
+                session.rollback()
+                raise
+            finally:
+                session.close()
+    except Exception:
+        logger.warning("pattern results retention failed", exc_info=True)
+    return stats
 
 
 def save_hits(job_id: str, hits: Iterable[dict]) -> int:
@@ -842,19 +1621,36 @@ def save_hits_batch(entries: list[tuple[str, list[dict]]]) -> int:
     ``entries`` is a list of ``(job_id, hits)`` pairs. All rows are inserted
     and committed in one transaction, so a batch of symbols costs one session
     and one commit instead of one per symbol. Returns the total rows saved.
+
+    Entries under a ``universe="live"`` job go through the bounded live
+    policy (:func:`_save_live_hits_in_session`): short-window dedupe and the
+    per-day cap apply there, while every other universe keeps the plain
+    insert path. The live caller needs no change -- this is the same function
+    it already flushes through.
     """
     session = _new_session()
     saved = 0
     try:
+        entries = list(entries)
+        # Live job ids are always ``cpj_live_*``; the prefix check keeps the
+        # extra universe lookup off every regular scan batch.
+        candidates = [jid for jid, _hits in entries if str(jid).startswith("cpj_live_")]
+        live_ids = _live_job_ids(session, candidates) if candidates else set()
         for job_id, hits in entries:
-            saved += _add_hit_rows(session, job_id, hits)
+            if job_id in live_ids:
+                saved += _save_live_hits_in_session(session, job_id, hits)["stored"]
+            else:
+                saved += _add_hit_rows(session, job_id, hits)
         session.commit()
-        return saved
     except Exception:
         session.rollback()
         raise
     finally:
         session.close()
+    # Retention rides the one write path for scans + live hits (throttled and
+    # fail-soft: prune_results never raises and usually returns immediately).
+    prune_results()
+    return saved
 
 
 def delete_hits_by_identity(job_id: str, identities) -> int:
@@ -1301,7 +2097,29 @@ def _order_by(filters: dict):
     return (PatternHit.confidence.desc().nullslast(), PatternHit.id.desc())
 
 
-def _deduped_base(session, filters):
+def candidate_job_ids(universe: Optional[str] = None, session=None) -> list:
+    """Completed job ids for ``universe`` (every universe when omitted).
+
+    One bounded read shared by all deduped statements of a request: callers
+    pass the result as ``query_results(job_ids=...)`` so the per-row
+    correlated job EXISTS becomes a plain IN list. Opens and closes its own
+    session unless one is supplied.
+    """
+    owns_session = session is None
+    session = session or _new_session()
+    try:
+        query = session.query(PatternComputeJob.id).filter(
+            PatternComputeJob.status == "completed"
+        )
+        if universe:
+            query = query.filter(PatternComputeJob.universe == universe)
+        return [row[0] for row in query.all()]
+    finally:
+        if owns_session:
+            session.close()
+
+
+def _deduped_base(session, filters, job_ids=None):
     """Restrict hits to the newest row per pattern identity.
 
     Identity is ``(symbol, timeframe, pattern_id, start_date)`` and newest is the
@@ -1328,15 +2146,20 @@ def _deduped_base(session, filters):
         base = _apply_filters(
             session.query(PatternHit), filters, session, for_dedupe=True
         )
-        job_conditions = [
-            PatternComputeJob.id == PatternHit.job_id,
-            PatternComputeJob.status == "completed",
-        ]
-        if filters.get("universe"):
-            job_conditions.append(
-                PatternComputeJob.universe == filters["universe"]
-            )
-        job_predicates = (exists().where(*job_conditions),)
+        if job_ids is not None:
+            # Resolved once per request by the caller (candidate_job_ids): a
+            # plain IN list replaces the EXISTS evaluated per candidate row.
+            job_predicates = (PatternHit.job_id.in_(list(job_ids)),)
+        else:
+            job_conditions = [
+                PatternComputeJob.id == PatternHit.job_id,
+                PatternComputeJob.status == "completed",
+            ]
+            if filters.get("universe"):
+                job_conditions.append(
+                    PatternComputeJob.universe == filters["universe"]
+                )
+            job_predicates = (exists().where(*job_conditions),)
     ids_subq = (
         base.with_entities(func.max(PatternHit.id))
         .filter(
@@ -1369,7 +2192,8 @@ def _deduped_base(session, filters):
 
 
 def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0,
-                  include_summary: bool = True, include_52w: bool = True):
+                  include_summary: bool = True, include_52w: bool = True,
+                  job_ids: Optional[list] = None):
     """Return ``(items, total, summary)`` for the given filters.
 
     ``limit=None`` fetches every matching row (no ``LIMIT`` clause) — used by
@@ -1397,18 +2221,49 @@ def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0,
     ``include_52w=False`` skips the per-call LevelBook attach so a multi-
     timeframe reader can attach 52W gaps once via :func:`attach_52w_gaps`.
     Defaults preserve the historical full shape for every existing caller.
+
+    ``job_ids`` pre-resolves the completed-job scope once per request (see
+    :func:`candidate_job_ids`) so every statement reuses the id list instead
+    of re-running the correlated job EXISTS per candidate row. With ``limit``
+    set, offset 0 and both lite flags off, count/page/data-through collapse
+    into a single statement (window aggregates over the deduped base).
     """
     session = _new_session()
     try:
         base = _apply_filters(session.query(PatternHit), filters, session)
         if _needs_dedupe(filters):
-            base = _deduped_base(session, filters)
+            base = _deduped_base(session, filters, job_ids=job_ids)
         order_by = _order_by(filters)
-        total = base.count()
-        query = base.order_by(*order_by).offset(max(0, int(offset)))
-        if limit is not None:
-            query = query.limit(max(0, int(limit)))
-        rows = query.all()
+        # Lite read: one statement returns the capped page plus COUNT/MAX over
+        # the full filtered set as window aggregates, instead of re-running the
+        # deduped base once for count, once for the page and once for
+        # data_through. /matrix calls this per timeframe, so 3x becomes 1x.
+        lite = (
+            include_summary is False
+            and include_52w is False
+            and (offset or 0) == 0
+            and limit is not None
+        )
+        if lite:
+            probe = (
+                base.with_entities(
+                    PatternHit,
+                    func.count().over().label("total"),
+                    func.max(PatternHit.end_date).over().label("data_through"),
+                )
+                .order_by(*order_by)
+                .limit(int(limit) + 1)
+            )
+            probe_rows = probe.all()
+            total = int(probe_rows[0][1]) if probe_rows else 0
+            data_through = probe_rows[0][2] if probe_rows else None
+            rows = [row[0] for row in probe_rows[: int(limit)]]
+        else:
+            total = base.count()
+            query = base.order_by(*order_by).offset(max(0, int(offset)))
+            if limit is not None:
+                query = query.limit(max(0, int(limit)))
+            rows = query.all()
         items = []
         for row in rows:
             payload = _payload_dict(row.payload_json)
@@ -1422,6 +2277,8 @@ def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0,
 
         if include_summary:
             summary = _summary_for(session, filters, base, total)
+        elif lite:
+            summary = {"data_through": data_through, "patterns": total}
         else:
             try:
                 data_through = base.with_entities(func.max(PatternHit.end_date)).scalar()

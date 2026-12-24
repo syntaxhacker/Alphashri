@@ -87,6 +87,15 @@ def main():
     if args.check:
         assigned = [path for shard in shards for path in shard]
         errors = []
+        missing = sorted(set(specs) - set(durations))
+        if missing:
+            # Visible, not fatal: the planner still assigns a default estimate,
+            # but a stale manifest is exactly what silently skews shard times.
+            preview = ", ".join(missing[:5]) + (", …" if len(missing) > 5 else "")
+            print(
+                f"::warning::{len(missing)} of {len(specs)} spec file(s) missing from "
+                f"{DURATIONS_PATH.name} (using {DEFAULT_SECONDS:g}s each): {preview}"
+            )
         for index, shard in enumerate(shards, start=1):
             if not shard:
                 errors.append(f"shard {index}/{args.count} is empty")

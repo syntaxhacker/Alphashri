@@ -4,6 +4,7 @@ import { Box, Stack, Paper, Tabs, Text, Select, Skeleton, useMediaQuery } from "
 import { IconTable, IconChartDots, IconSettings, IconChartCandle, IconWorld, type TablerIconProps } from "./icons";
 import { IconBookmarkPlus } from "@/ui/icons";
 import * as state from "../../state";
+import type { ApiError } from "../../api/apiError";
 import { ScreenerHeader } from "./ScreenerHeader";
 // ScreenerContent pulls the table + its whole module tree — heavy module
 // evaluation on the critical path of every landing. Load it on first render of
@@ -97,6 +98,8 @@ interface ScreenerPageProps {
   onSymbolHover: (symbol: string | null) => void;
   onReplayOptions?: (symbol: string) => void;
   error?: string | null;
+  /** Typed detail behind `error` (code + Retry-After) for the degraded notice. */
+  apiError?: ApiError | null;
   warning?: string | null;
 }
 
@@ -672,6 +675,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
                           touchedStocks={props.touchedStocks}
                           isLoading={props.isLoading}
                           error={props.error}
+                          apiError={props.apiError}
                           onRefresh={props.onRefresh}
                           onSymbolClick={props.onSymbolClick}
                           onSymbolHover={props.onSymbolHover}

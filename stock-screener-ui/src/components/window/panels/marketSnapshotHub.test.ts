@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { createEffect, createRoot } from "solid-js";
 import type { MarketSnapshot } from "@/types/marketScreener";
 import { MARKET_LIVE_POLL_MS } from "../../market/useMarketSnapshotSolid";
 import {
@@ -409,6 +410,46 @@ describe("marketSnapshotHub — reconnect, watchdog, health, delta", () => {
     expect(rows.find((r) => r.symbol === "AAA")?.close).toBe(101);
     expect(streamState?.("all_equity").healthy()).toBe(true);
     expect(streamState?.("all_equity").version()).toBe(V2);
+    releaseMarketSnapshot(entry);
+  });
+
+  test("aggregate-only delta: the shared rows reference survives, row consumers do not re-run", async () => {
+    framedFetch();
+    const entry = acquireMarketSnapshot("all_equity");
+    await flush();
+    channels[0].enqueue(connected(V1));
+    await flush();
+    const rowsBefore = entry.hook.rows();
+
+    let rowRuns = 0;
+    const dispose = createRoot((done) => {
+      createEffect(() => {
+        entry.hook.rows();
+        rowRuns += 1;
+      });
+      return done;
+    });
+    await flush();
+    rowRuns = 0;
+
+    channels[0].enqueue(
+      frame("snapshot_delta", {
+        version: V2,
+        sequence: 2,
+        base_version: V1,
+        as_of: V2,
+        total: 2,
+        upserts: [],
+        deletes: [],
+        aggregates: { advancers: 5 },
+        facets: {},
+      }),
+    );
+    await flush();
+
+    expect(rowRuns).toBe(0);
+    expect(entry.hook.rows()).toBe(rowsBefore);
+    dispose();
     releaseMarketSnapshot(entry);
   });
 

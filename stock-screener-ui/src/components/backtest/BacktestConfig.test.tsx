@@ -262,7 +262,8 @@ describe("BacktestConfig", () => {
       />,
       { wrapper: Wrapper },
     );
-    expect(screen.getByTestId("pattern-strategy-panel")).toBeInTheDocument();
+    // The pattern editor is a lazy non-default surface: await its chunk.
+    expect(await screen.findByTestId("pattern-strategy-panel")).toBeInTheDocument();
     await waitFor(() =>
       expect(screen.getByTestId("pattern-strategy-current-card")).toHaveTextContent(
         "Bear Flag Day Short",

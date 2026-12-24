@@ -57,6 +57,7 @@ from db.models.user import User
 from api.auth import get_current_user
 from api.rate_limit import (
     US_CHART_RATE_DETAIL,
+    InFlightLimiter,
     TokenBucketLimiter,
     us_chart_limiter,
 )
@@ -2972,6 +2973,18 @@ async def get_live_status():
     )
 
 
+#: One account may run this many synchronous detects at once. /detect bypasses
+#: the scan queue by design, but each call still fetches candles and runs the
+#: detector on a worker thread; without a cap one client's burst could occupy
+#: the whole threadpool. Two allows a chart plus a second tab.
+DETECT_MAX_IN_FLIGHT = 2
+_detect_in_flight = InFlightLimiter(DETECT_MAX_IN_FLIGHT)
+DETECT_BUSY_DETAIL = (
+    "Too many pattern detections are already running for this account. "
+    "Wait for one to finish and retry."
+)
+
+
 @router.post("/detect")
 def detect_one(request: DetectRequest, user: User = Depends(get_current_user)):
     """Run the detector on ONE symbol now and return the hits.
@@ -2980,7 +2993,31 @@ def detect_one(request: DetectRequest, user: User = Depends(get_current_user)):
     scan can sit behind a 500-symbol universe job for minutes, so this bypasses
     the queue: fetch candles (disk-cached after the first call) → detect →
     return. No job row, no store writes.
+
+    Bypassing the queue must not bypass admission: each account may run a
+    bounded number of detects at once, so a burst cannot tie up every worker
+    thread on candle fetches. A refusal is an immediate structured 429.
     """
+    key = str(getattr(user, "id", "anonymous"))
+    if not _detect_in_flight.try_acquire(key):
+        return JSONResponse(
+            status_code=429,
+            content={
+                "detail": DETECT_BUSY_DETAIL,
+                "code": "too_many_detects",
+                "in_flight": _detect_in_flight.in_flight(key),
+                "max_in_flight": DETECT_MAX_IN_FLIGHT,
+            },
+            headers={"Retry-After": "5"},
+        )
+    try:
+        return _detect_one(request)
+    finally:
+        _detect_in_flight.release(key)
+
+
+def _detect_one(request: DetectRequest):
+    """The /detect body, run once the caller holds an in-flight slot."""
     symbol = (request.symbol or "").strip().upper()
     if not symbol:
         raise HTTPException(status_code=422, detail="symbol is required")
@@ -3231,7 +3268,10 @@ async def create_scan(request: ScanRequest, user: User = Depends(get_current_use
         params["force"] = True
         params["refresh"] = True
     try:
-        dto = jobs.submit(
+        # submit persists/mirrors/notifies; keep its SQLite/Redis work off the
+        # event loop so a busy DB can never freeze every other request.
+        dto = await asyncio.to_thread(
+            jobs.submit,
             universe,
             request.timeframe,
             requested_by=getattr(user, "id", None),
@@ -3245,6 +3285,17 @@ async def create_scan(request: ScanRequest, user: User = Depends(get_current_use
                 "queue_size": jobs.queue_size(),
                 "max_queue": jobs.PATTERN_SCAN_MAX_QUEUE,
             },
+        )
+    except jobs.UserQueueLimitError as exc:
+        return JSONResponse(
+            status_code=429,
+            content={
+                "detail": "too many concurrent chart-pattern scans for this user",
+                "code": "user_scan_limit",
+                "in_flight": exc.in_flight,
+                "max_in_flight": exc.limit,
+            },
+            headers={"Retry-After": "10"},
         )
     return _json_response({
         "job_id": dto["job_id"],
@@ -3270,7 +3321,30 @@ async def list_jobs(
     return _json_response({"jobs": rows})
 
 
-@router.get("/jobs/{job_id}")
+#: ``/jobs/{job_id}`` is registered before the job-stream router's static
+#: ``/jobs/stream`` (that router is mounted deferred in api_server_fastapi), so
+#: an unconstrained dynamic segment swallows the SSE path and answers it with
+#: ``404 job not found``. A path converter scoped to the real ``cpj_`` job-id
+#: prefix keeps ``/jobs/stream`` reachable while every job id still resolves.
+from starlette.convertors import Convertor, register_url_convertor
+
+
+class _JobIdConvertor(Convertor):
+    """Path segment converter matching real job ids only (``cpj_<uuid4hex>``)."""
+
+    regex = r"cpj_[^/]+"
+
+    def convert(self, value: str) -> str:
+        return value
+
+    def to_string(self, value: str) -> str:
+        return value
+
+
+register_url_convertor("cpj", _JobIdConvertor())
+
+
+@router.get("/jobs/{job_id:cpj}")
 async def get_job(job_id: str, user: User = Depends(get_current_user)):
     dto = jobs.get_job(job_id)
     if not dto:
@@ -3772,32 +3846,76 @@ def _stream_results_worker(items, *, default_timeframe, fetch_lb, lookback_bars,
             pass
 
 
+class _ThreadQueueBridge:
+    """Forward a blocking ``queue.Queue`` onto asyncio without an executor worker.
+
+    The SSE drain used to park a default-executor thread in
+    ``out.get(timeout=15)`` for every open stream, so enough open streams
+    starved every ``asyncio.to_thread`` caller in the process. One small daemon
+    thread per stream hands items to the event loop with
+    ``call_soon_threadsafe`` instead, keeping the shared executor free.
+    """
+
+    def __init__(self, source: _queue.Queue, loop: asyncio.AbstractEventLoop) -> None:
+        self._source = source
+        self._loop = loop
+        self._items: asyncio.Queue = asyncio.Queue()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(
+            target=self._run, name="sse-queue-bridge", daemon=True
+        )
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                item = self._source.get(timeout=0.5)
+            except _queue.Empty:
+                continue
+            try:
+                self._loop.call_soon_threadsafe(self._items.put_nowait, item)
+            except RuntimeError:
+                return  # loop closed during teardown
+
+    async def get(self):
+        return await self._items.get()
+
+
 async def _drain_stream_queue(out, request, stop):
     """Yield ``(kind, payload)`` queue entries; ``("closed", None)`` on disconnect.
 
     Polls ``request.is_disconnected()`` (when a request is attached) while
     waiting so a gone client stops production promptly.
     """
-    loop = asyncio.get_running_loop()
-    while True:
-        if request is not None:
+    bridge = _ThreadQueueBridge(out, asyncio.get_running_loop())
+    bridge.start()
+    try:
+        while True:
+            if request is not None:
+                try:
+                    if await request.is_disconnected():
+                        stop.set()
+                        yield ("closed", None)
+                        return
+                except Exception:
+                    pass
             try:
-                if await request.is_disconnected():
-                    stop.set()
-                    yield ("closed", None)
-                    return
-            except Exception:
-                pass
-        try:
-            kind, payload = await loop.run_in_executor(
-                None, lambda: out.get(timeout=_STREAM_HEARTBEAT_SEC)
-            )
-        except _queue.Empty:
-            yield ("heartbeat", {})
-            continue
-        yield (kind, payload)
-        if kind in ("end", "error"):
-            return
+                kind, payload = await asyncio.wait_for(
+                    bridge.get(), timeout=_STREAM_HEARTBEAT_SEC
+                )
+            except asyncio.TimeoutError:
+                yield ("heartbeat", {})
+                continue
+            yield (kind, payload)
+            if kind in ("end", "error"):
+                return
+    finally:
+        bridge.stop()
 
 
 async def _results_sse_events(items, *, default_timeframe, lookback_bars,
@@ -3860,9 +3978,19 @@ async def get_results(request: Request, query: _ResultsQuery = Depends(_results_
     cached = _read_cache_get(_results_cache, cache_key)
     if cached is not None:
         return _conditional_json(request, *cached)
+    # One completed-job id list shared by the count/page/summary statements
+    # below; only when a universe narrows it (unscoped would be unbounded)
+    # and no explicit job scope is requested.
+    job_ids = None
+    if not query.filters.get("job_id") and query.filters.get("universe"):
+        try:
+            job_ids = store.candidate_job_ids(query.filters["universe"])
+        except Exception:
+            job_ids = None
     try:
         items, total, summary = store.query_results(
             query.filters, limit=query.limit, offset=query.offset,
+            job_ids=job_ids,
         )
     except Exception as exc:
         _chart_logger.warning("pattern results store query failed: %s", exc)
@@ -6567,6 +6695,13 @@ def _matrix_payload(universe: str, tf_ids: list, limit: int) -> dict:
     truncated = False
     all_items: list = []
     errors: dict[str, str] = {}
+    # Resolve the completed-job scope once for the whole request: every
+    # timeframe's dedupe statements reuse the same id list instead of
+    # re-running the correlated job EXISTS per candidate row.
+    try:
+        job_ids = store.candidate_job_ids(universe)
+    except Exception:
+        job_ids = None
     for tf in tf_ids:
         try:
             items, total, summary = store.query_results(
@@ -6575,6 +6710,7 @@ def _matrix_payload(universe: str, tf_ids: list, limit: int) -> dict:
                 offset=0,
                 include_summary=False,
                 include_52w=False,
+                job_ids=job_ids,
             )
         except Exception as exc:
             # Per-TF degradation stays (one broken timeframe must not blank

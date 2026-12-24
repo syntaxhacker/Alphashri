@@ -112,7 +112,7 @@ misc-API row was fixed on 2026-11-28 and moved to [Fixed clusters](#fixed-cluste
   show that no other test covers its unique assertion; the two deletions above
   were an always-skipped placeholder and an exact shadowed duplicate. Do not
   delete a failing test to reduce the count.
-- Keep the fast tier and the full sweep separate: a green 662 tier does **not**
+- Keep the fast tier and the full sweep separate: a green PR fast tier does **not**
   make the 8,987 sweep green.
 
 ## How to get a fresh list

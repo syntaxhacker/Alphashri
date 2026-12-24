@@ -177,6 +177,49 @@ describe("TradingChart", () => {
     expect(typeof handle?.zoomToTradeByIndex).toBe("function");
   });
 
+  it("cancels a pending zoom timer instead of firing it after unmount", async () => {
+    let handle: TradingChartHandle | undefined;
+    const { unmount } = render(() => (
+      <UIProvider>
+        <TradingChart input={baseInput} ref={(h) => (handle = h)} />
+      </UIProvider>
+    ));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    vi.useFakeTimers();
+    try {
+      handle!.zoomToTradeByTime("09:15", "09:30");
+      unmount();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(mockChartInstance.dispatchAction).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("coalesces stacked zoom requests so only the latest dispatches", async () => {
+    let handle: TradingChartHandle | undefined;
+    render(() => (
+      <UIProvider>
+        <TradingChart input={baseInput} ref={(h) => (handle = h)} />
+      </UIProvider>
+    ));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    vi.useFakeTimers();
+    try {
+      handle!.zoomToTradeByTime("09:15", "09:30");
+      handle!.zoomToTradeByIndex(0, 1, 2);
+      await vi.advanceTimersByTimeAsync(200);
+      // One dispatchZoom = the start and end dataZoom actions, not two zooms.
+      expect(mockChartInstance.dispatchAction).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("handles trade click only for scatter series with trade_id", async () => {
     const onTradeClick = vi.fn();
     render(() => (

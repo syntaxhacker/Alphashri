@@ -3,6 +3,7 @@ import type * as ECharts from "echarts";
 import { Box, Text, useColorScheme, typeSize } from "@/ui";
 import { useMediaQuery } from "@/ui/hooks";
 import { pickTextColor } from "@/utils/contrast";
+import { escapeHtml } from "@/utils/html";
 import { loadEcharts } from "@/utils/loadEcharts";
 import type { SectorItem } from "../../types/sector";
 import type { HeatmapStock } from "../../api/heatmap";
@@ -238,7 +239,7 @@ export function treemapLabelFits(
     height >= TREEMAP_LABEL_MIN_HEIGHT;
 }
 
-function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean, compact = false) {
+export function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean, compact = false) {
   // Tiny tiles get a colour and tooltip but no 2-character label ("Di", "H").
   // On a phone a 12-stock sector can still be a tall 110px tile (Technology),
   // so count is a better visibility floor than area share; squarify can make a
@@ -288,7 +289,7 @@ function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean, compac
         const d = params.data;
         if (!d) return "";
         const lines = [
-          `<div style="font-weight:bold;font-size:${typeSize("label")}px">${d.name}</div>`,
+          `<div style="font-weight:bold;font-size:${typeSize("label")}px">${escapeHtml(d.name)}</div>`,
           `<div style="margin-top:6px">`,
           `  <div>Avg Change: <b>${formatPercentage(Number(d.avg_change))}</b></div>`,
           `  <div>Stocks: <b>${d.stock_count}</b></div>`,
@@ -301,7 +302,7 @@ function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean, compac
           lines.push(`  <div>Avg ADX: <b>${Number(d.avg_adx).toFixed(1)}</b></div>`);
         }
         if (d.top_movers) {
-          lines.push(`  <div style="margin-top:4px;font-size:${typeSize("micro")}px;opacity:0.8">Top: ${d.top_movers}</div>`);
+          lines.push(`  <div style="margin-top:4px;font-size:${typeSize("micro")}px;opacity:0.8">Top: ${escapeHtml(d.top_movers)}</div>`);
         }
         lines.push(`</div>`);
         return lines.join("\n");

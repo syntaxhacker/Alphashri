@@ -553,3 +553,53 @@ describe("MultiSelect — form error accessibility", () => {
   });
 });
 
+/**
+ * Solid ignores a returned function from an effect, so the observer and the
+ * outside-dismiss listener used to outlive the component that created them.
+ */
+describe("MultiSelect — lifecycle", () => {
+  test("unmount disconnects the tag-measuring observer", () => {
+    class RecordingResizeObserver {
+      static instances: RecordingResizeObserver[] = [];
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+      constructor(_cb: ResizeObserverCallback) {
+        RecordingResizeObserver.instances.push(this);
+      }
+    }
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = RecordingResizeObserver as never;
+    try {
+      const { unmount } = render(() => <MultiSelect data={["a"]} value={[]} onChange={vi.fn()} />);
+      expect(RecordingResizeObserver.instances.length).toBeGreaterThan(0);
+      unmount();
+      for (const instance of RecordingResizeObserver.instances) {
+        expect(instance.disconnect).toHaveBeenCalled();
+      }
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
+  });
+
+  test("open/close cycles balance the outside-dismiss listener", async () => {
+    const addSpy = vi.spyOn(document, "addEventListener");
+    const removeSpy = vi.spyOn(document, "removeEventListener");
+    render(() => <MultiSelect data={["a"]} value={[]} onChange={vi.fn()} data-testid="ms-life" />);
+    const combo = screen.getByTestId("ms-life").querySelector('[role="combobox"]')!;
+
+    for (let i = 0; i < 5; i += 1) {
+      fireEvent.focus(combo);
+      await screen.findByRole("listbox");
+      fireEvent.keyDown(combo, { key: "Escape" });
+    }
+
+    const count = (spy: ReturnType<typeof vi.spyOn>) =>
+      spy.mock.calls.filter(([type]) => type === "mousedown").length;
+    expect(count(addSpy)).toBeGreaterThan(0);
+    expect(count(removeSpy)).toBe(count(addSpy));
+    addSpy.mockRestore();
+    removeSpy.mockRestore();
+  });
+});
+

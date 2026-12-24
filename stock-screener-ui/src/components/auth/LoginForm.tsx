@@ -1,5 +1,7 @@
 import { Show, createSignal, type JSX } from "solid-js";
 import { useAuth } from "./AuthProvider";
+import { createRetryCountdown } from "@/hooks/useRetryCountdown";
+import { RateLimitNotice } from "@/components/common/RateLimitNotice";
 import {
   Alert,
   Button,
@@ -99,17 +101,36 @@ export function LoginForm(props: LoginFormProps) {
   const auth = useAuth();
   const [email, setEmail] = createSignal("");
   const [password, setPassword] = createSignal("");
+  const countdown = createRetryCountdown(() => auth.retryAfterMs ?? null);
 
-  const handleSubmit = async (event: SubmitEvent) => {
-    event.preventDefault();
+  const submit = async () => {
     const result = await auth.login(email(), password());
     if (result.success) props.onSuccess?.();
+  };
+
+  const handleSubmit = (event: SubmitEvent) => {
+    event.preventDefault();
+    if (countdown.blocked()) return;
+    void submit();
   };
 
   return (
     <AuthShell containerTestId="login-container" formTestId="login-form" onSubmit={handleSubmit}>
       <AuthHeader title="Sign in to Alphashri" />
-      <Show when={auth.error}>{(error) => <AuthError message={error()} />}</Show>
+      <Show
+        when={auth.retryAfterMs != null && auth.error}
+        fallback={<Show when={auth.error}>{(error) => <AuthError message={error()} />}</Show>}
+      >
+        {(message) => (
+          <RateLimitNotice
+            testId="login-rate-limit"
+            message={displayAuthError(message())}
+            countdown={countdown}
+            onRetry={() => void submit()}
+            retryLabel="Sign In"
+          />
+        )}
+      </Show>
       <TextInput
         label="Email"
         id="email"
@@ -135,7 +156,13 @@ export function LoginForm(props: LoginFormProps) {
         autoComplete="current-password"
         size="sm"
       />
-      <Button type="submit" data-testid="login-submit-btn" loading={auth.loading} fullWidth>
+      <Button
+        type="submit"
+        data-testid="login-submit-btn"
+        loading={auth.loading}
+        disabled={countdown.blocked()}
+        fullWidth
+      >
         Sign In
       </Button>
       <Show when={props.onSwitchToRegister}>

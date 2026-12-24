@@ -4,9 +4,9 @@ Analytics endpoints for Paper Trading — equity curve, P&L analytics.
 
 import logging
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Query
 
 from api.auth import get_current_user
 from db.models import User
@@ -25,7 +25,7 @@ _MAX_ANALYTICS_TRADES = 20000
 # Sync `def`: the trade query runs on the anyio worker pool, not the event loop.
 @router.get("/analytics")
 def get_analytics(
-    days_back: int = 90,
+    days_back: Annotated[int, Query(ge=1, le=36500)] = 90,
     user: "User" = Depends(get_current_user),
 ):
     user_id = _get_user_id(user)

@@ -4,6 +4,7 @@ import type { NewsItem } from "../../news/news-types";
 import { NewsList } from "../../news/NewsList";
 import { useNewsList } from "../../news/useNewsList";
 import { getSourceOptions, useNewsSourceGroups } from "../../news/useNewsSourceGroups";
+import { safeExternalUrl } from "@/utils/safeUrl";
 import type { DockPanelSpec } from "../../dock/types";
 
 function NewsFeedPanel() {
@@ -17,7 +18,8 @@ function NewsFeedPanel() {
     useNewsSourceGroups({ newsItems, autoExpandCount: 999 });
 
   const openStory = (item: NewsItem) => {
-    if (item.sourceUrl) window.open(item.sourceUrl, "_blank", "noopener,noreferrer");
+    const url = safeExternalUrl(item.sourceUrl);
+    if (url) window.open(url, "_blank", "noopener,noreferrer");
   };
 
   const newsListProps = mergeProps(() => ({

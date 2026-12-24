@@ -2,8 +2,7 @@
 
 Adapters are opt-in per strategy: a strategy only runs on the fast
 array-based candle engine once an adapter is registered for its id.
-The default engine is the candle path (explicit ``BACKTEST_ENGINE=sim``
-remains the legacy fallback), and ``get_adapter`` performs no engine gating.
+Candle is the only engine, and ``get_adapter`` performs no engine gating.
 
 This module imports no strategy modules and no external trading
 engine, so it cannot create import cycles with the strategy lanes that
@@ -31,6 +30,9 @@ from typing import Protocol, runtime_checkable
 __all__ = [
     "StrategyPort",
     "_REGISTRY",
+    "CORE_STRATEGY_IDS",
+    "INTRADAY_ONLY_IDS",
+    "WEEK42_STRATEGY_IDS",
     "register_adapter",
     "get_adapter",
     "registered_ids",
@@ -49,7 +51,7 @@ class StrategyPort(Protocol):
 
 _REGISTRY: dict[str, StrategyPort] = {}
 
-_ALLOWED_ENGINES = ("candle", "sim", "nautilus")
+_ALLOWED_ENGINES = ("candle",)
 
 
 def register_adapter(strategy_id: str, adapter) -> None:
@@ -86,7 +88,7 @@ def get_engine_name() -> str:
     engine = os.environ.get("BACKTEST_ENGINE", "candle")
     if engine not in _ALLOWED_ENGINES:
         raise ValueError(
-            "BACKTEST_ENGINE must be 'nautilus' or 'sim' or 'candle', "
+            "BACKTEST_ENGINE must be 'candle' (the only engine), "
             f"got {engine!r}"
         )
     return engine
@@ -106,6 +108,13 @@ CORE_STRATEGY_IDS = frozenset({
     "orb", "sr_breakout", "ema_cross", "smc", "week52_chaser", "week52_target",
     "pattern_trade", "trendline_fvg",
 })
+
+# Session-clock strategies: their entry logic needs several bars inside the
+# 09:15-15:30 IST session (opening range, EMA warm-up, pivot breakouts, intraday
+# swings). On daily (one-bar-per-session) frames they return [] explicitly via
+# ``candle_engine.is_daily_bar_frame``; the API skips a daily timeframe for them
+# rather than reporting a 0-trade success.
+INTRADAY_ONLY_IDS = frozenset({"orb", "sr_breakout", "ema_cross", "smc"})
 
 WEEK42_STRATEGY_IDS = frozenset({
     "accum_breakout", "accum_adx_gated", "gap_and_go", "high52w_vol",

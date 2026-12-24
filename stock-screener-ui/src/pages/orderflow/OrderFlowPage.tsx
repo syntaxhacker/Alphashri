@@ -1,7 +1,8 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, lazy, onCleanup, Show, untrack } from "solid-js";
 import { Alert, Button, SegmentedControl, Select, Switch, Text, ToolbarRow, useMediaQuery } from "@/ui";
 import { usePolling } from "@/hooks/usePolling";
 import { CompactStat, CompactStatGrid } from "@/components/common/compact";
+import { LazyBoundary } from "@/components/common/LazyBoundary";
 import { EmptyCompact, InlineLoader } from "@/components/common/states";
 import {
   getOrderFlowSession,
@@ -16,7 +17,6 @@ import {
 } from "@/api/orderflow";
 import { addNotification } from "@/state/store/notificationsSlice";
 import { FootprintCanvas } from "./FootprintCanvas";
-import { OrderFlowCandleChart } from "./OrderFlowCandleChart";
 import { BigOrdersPanel } from "./BigOrdersPanel";
 import { FootprintStatsTable } from "./FootprintStatsTable";
 import { ORDERFLOW_INKS } from "./orderflowPalette";
@@ -36,6 +36,13 @@ import {
   ROW_SIZES,
   type FootprintMode,
 } from "./footprintModel";
+
+// L2/L3 (bundle audit): the footprint view is the default, and the candle view
+// is the only consumer of lightweight-charts here. Import it on first switch so
+// the chart library stays out of the route chunk.
+const OrderFlowCandleChart = lazy(() =>
+  import("./OrderFlowCandleChart").then((m) => ({ default: m.OrderFlowCandleChart })),
+);
 
 const UNDERLYINGS = [
   { value: "NIFTY", label: "NIFTY" },
@@ -311,6 +318,12 @@ export function OrderFlowPage() {
     return "token expired/missing · reconnect";
   });
   const stats = () => payload()?.session;
+  // A missing change is a missing reading, not a flat day: only a finite
+  // backend value earns a signed percentage and a success/error tone.
+  const dayChangePct = () => {
+    const value = stats()?.change_pct;
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  };
   const sessionOptions = () => [
     { value: "", label: "Live / newest" },
     ...(status()?.sessions ?? []).map((row) => ({
@@ -413,8 +426,12 @@ export function OrderFlowPage() {
           <CompactStat
             dense
             label="DAY Δ"
-            value={`${(stats()?.change_pct ?? 0) >= 0 ? "+" : ""}${(stats()?.change_pct ?? 0).toFixed(2)}%`}
-            tone={(stats()?.change_pct ?? 0) >= 0 ? "success" : "error"}
+            value={
+              dayChangePct() == null
+                ? "—"
+                : `${dayChangePct()! >= 0 ? "+" : ""}${dayChangePct()!.toFixed(2)}%`
+            }
+            tone={dayChangePct() == null ? "default" : dayChangePct()! >= 0 ? "success" : "error"}
             hint={`H ${formatPrice(stats()?.high)} · L ${formatPrice(stats()?.low)}`}
             testId="orderflow-stat-change"
           />
@@ -666,10 +683,15 @@ export function OrderFlowPage() {
                   />
                 }
               >
-                <OrderFlowCandleChart
-                  payload={data()}
-                  minutes={Number(candleMinutes())}
-                />
+                <LazyBoundary
+                  label="candle view"
+                  fallback={<InlineLoader message="Loading candle view…" data-testid="orderflow-candles-loading" />}
+                >
+                  <OrderFlowCandleChart
+                    payload={data()}
+                    minutes={Number(candleMinutes())}
+                  />
+                </LazyBoundary>
               </Show>
             )}
           </Show>

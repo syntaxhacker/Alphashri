@@ -5,6 +5,8 @@ Backtest API — routes for running, viewing, and managing backtests.
 from typing import Optional, Dict, Any, List
 from collections import OrderedDict
 import asyncio
+import logging
+import threading
 import time
 
 from fastapi import APIRouter, Query, HTTPException, Depends
@@ -12,7 +14,9 @@ from pydantic import BaseModel, Field
 
 from api.screener import _sanitize_for_json
 from api.auth import get_current_user
+from api.rate_limit import InFlightLimiter
 from api.upstox_token import get_upstox_token
+from common.async_utils import to_thread_guarded as _to_thread
 
 router = APIRouter(prefix="/api/backtest", tags=["backtest"])
 
@@ -29,6 +33,109 @@ from backtest.walkforward_api import (
 from backtest.monte_carlo import simulate_monte_carlo
 
 _backtest_handler = BacktestRequestHandler()
+logger = logging.getLogger(__name__)
+
+# Identical concurrent /run requests share one execution: the first owns the
+# task, later ones await it. Without this, both threads fetch the same candles,
+# spend the same Upstox budget and race the same cache key.
+_inflight_runs: Dict[Any, "asyncio.Task"] = {}
+_inflight_runs_lock = threading.Lock()
+
+
+def _discard_inflight_run(key: Any, task: "asyncio.Task") -> None:
+    with _inflight_runs_lock:
+        if _inflight_runs.get(key) is task:
+            _inflight_runs.pop(key, None)
+    # Retrieve the exception so a run no request awaits any more does not log
+    # "Task exception was never retrieved"; awaiting the task still re-raises.
+    if not task.cancelled():
+        task.exception()
+
+
+async def _execute_tracked(run_fn, body: dict) -> dict:
+    """Run one backtest on a worker thread, owning the progress lifecycle.
+
+    Progress is cleared in ``finally``, so a worker exception or a cancelled
+    request cannot leave the shared state stuck at ``running``.
+    """
+    _backtest_handler.reset_progress(len(body.get('symbols') or []))
+    try:
+        return await _to_thread(
+            run_fn, body, _backtest_handler.progress_state)
+    finally:
+        _backtest_handler.set_progress_done()
+
+
+async def _run_shared(dedupe_key: Any, factory):
+    """Run ``factory()`` once per identical in-flight key; every caller awaits it.
+
+    Shield: cancelling one requesting HTTP task must not cancel a run that
+    another identical request is waiting on (its worker thread cannot be
+    stopped).
+    """
+    with _inflight_runs_lock:
+        task = _inflight_runs.get(dedupe_key)
+        if task is None or task.done():
+            task = asyncio.ensure_future(factory())
+            _inflight_runs[dedupe_key] = task
+            task.add_done_callback(
+                lambda done: _discard_inflight_run(dedupe_key, done))
+    return await asyncio.shield(task)
+
+
+async def _execute_deduped(dedupe_key: Any, body: dict, run_fn) -> dict:
+    """``_run_shared`` with the BacktestRequestHandler progress lifecycle."""
+    return await _run_shared(
+        dedupe_key, lambda: _execute_tracked(run_fn, body))
+
+
+def _execution_failed(code: str) -> HTTPException:
+    """Structured 500 for an unexpected worker failure (never str(exc) on the wire)."""
+    return HTTPException(status_code=500, detail={
+        'code': code,
+        'detail': (
+            'The backtest run failed unexpectedly. Retry once; '
+            'if it persists, contact support.'
+        ),
+    })
+
+#: One account may have this many backtest-family runs in flight at once. Each
+#: run is a multi-minute CPU + upstream-fetch burst; before this cap a single
+#: client could post an arbitrary burst and every request was accepted onto the
+#: default executor (20/20 concurrent runs measured). Two keeps a side-by-side
+#: comparison possible while bounding one account's footprint.
+BACKTEST_MAX_IN_FLIGHT = 2
+_backtest_in_flight = InFlightLimiter(BACKTEST_MAX_IN_FLIGHT)
+BACKTEST_BUSY_DETAIL = (
+    "Too many backtests are already running for this account. "
+    "Wait for one to finish and retry."
+)
+
+
+def _backtest_run_slot(user=Depends(get_current_user)) -> None:
+    """Admission for one expensive backtest-family run.
+
+    Reuses the route's resolved user (FastAPI caches ``get_current_user``), so
+    the slot is keyed per account. A yield dependency runs its teardown after
+    the response is sent, so the slot covers the whole route - handler, cache
+    write and chart build - not just the handler call. These routes have no
+    queue, so a refusal is immediate and structured rather than a wait.
+    """
+    key = str(user.id)
+    if not _backtest_in_flight.try_acquire(key):
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "too_many_runs",
+                "detail": BACKTEST_BUSY_DETAIL,
+                "max_in_flight": BACKTEST_MAX_IN_FLIGHT,
+            },
+            headers={"Retry-After": "10"},
+        )
+    try:
+        yield
+    finally:
+        _backtest_in_flight.release(key)
 
 
 def _base_backtest_response(data: dict) -> dict:
@@ -181,6 +288,12 @@ class _BoundedTTLCache:
         while len(self._entries) > self._max_entries:
             self._entries.popitem(last=False)
 
+    def clear(self) -> None:
+        self._entries.clear()
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
 
 # Formatted chart payloads for /run cache hits, keyed by
 # (backtest cache key, chart options). The Redis/in-mem backtest cache only
@@ -195,6 +308,18 @@ _formatted_chart_cache = _BoundedTTLCache(max_entries=8, ttl_seconds=300)
 # to refetch Upstox and rebuild the whole payload every time; a short TTL
 # keeps toggles cheap while still picking up new trades/candles quickly.
 _chart_tf_cache = _BoundedTTLCache(max_entries=32, ttl_seconds=60)
+
+
+def _clear_chart_caches() -> None:
+    """Drop the in-memory chart payload caches (memory valve / operator reset)."""
+    _formatted_chart_cache.clear()
+    _chart_tf_cache.clear()
+
+
+def _chart_cache_stats() -> dict:
+    """Entry counts of the chart payload caches (read by the memory valve)."""
+    return {"entries": len(_formatted_chart_cache) + len(_chart_tf_cache)}
+
 
 _BACKTEST_TF_MINUTES_TO_ID = {
     1: "1m", 5: "5m", 15: "15m", 30: "30m", 60: "1h",
@@ -305,7 +430,10 @@ def _fallback_tf_candles(symbol: str, tf_id: str, tf_minutes: Optional[int] = No
             if resampled is not None and not getattr(resampled, "empty", True):
                 return resampled
     except Exception:
-        pass
+        logger.debug(
+            "backtest candles: resample fallback failed for %s %s; using direct cached read",
+            symbol, tf_id, exc_info=True,
+        )
     return _read_cached_tf_candles(symbol, tf_id)
 
 
@@ -336,6 +464,50 @@ def _clip_frame_to_window(df, start, end):
         return df.loc[keep]
     except Exception:
         return df
+
+
+def _fetch_tf_frame(symbol: str, tf_minutes: int, date_range_start, date_range_end):
+    """Provider frame for ``tf``; None on any failure so the route falls back.
+
+    Blocking (Upstox HTTP + pandas index work) - the async route calls this
+    through a thread, never directly on the event loop.
+    """
+    from datetime import datetime, timedelta
+
+    import config as app_config
+
+    try:
+        from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
+        upstox_api = UpstoxAPI(
+            api_key=app_config.UPSTOX_API_KEY or "",
+            api_secret=app_config.UPSTOX_API_SECRET or "",
+            quiet=True,
+        )
+        try:
+            upstox_api.auth_handler.access_token = get_upstox_token()
+        except Exception:
+            upstox_api.auth_handler.access_token = None
+        from_date = (date_range_start - timedelta(days=2)).strftime('%Y-%m-%d')
+        to_date = (date_range_end + timedelta(days=2)).strftime('%Y-%m-%d')
+        use_intraday = (
+            tf_minutes <= 60
+            and date_range_end.date() == datetime.now(app_config.IST).date()
+        )
+        tf_map = {1: ('minutes', 1), 5: ('minutes', 5), 15: ('minutes', 15), 30: ('minutes', 30), 60: ('hours', 1), 240: ('hours', 4), 10080: ('weeks', 1), 43200: ('months', 1)}
+        unit, interval = tf_map.get(tf_minutes, ('minutes', 1))
+        sym = symbol.upper()
+        if use_intraday:
+            df_tf = upstox_api.fetch_intraday_data_v3(sym, interval=str(interval))
+        else:
+            df_tf = upstox_api.fetch_historical_data_v3(
+                sym, unit=unit, interval=interval,
+                to_date=to_date, from_date=from_date,
+            )
+        if df_tf is not None and not df_tf.empty and df_tf.index.tz is not None:
+            df_tf.index = df_tf.index.tz_convert(app_config.IST).tz_localize(None)
+        return df_tf
+    except Exception:
+        return None
 
 
 def _daily_candles_from_native(candles):
@@ -459,7 +631,7 @@ async def get_strategies():
     now = time.monotonic()
     if _strategies_cache is not None and now < _strategies_cache_expires_at:
         return _strategies_cache
-    result = await asyncio.to_thread(handle_get_strategies)
+    result = await _to_thread(handle_get_strategies)
     _strategies_cache = result
     _strategies_cache_expires_at = now + 60
     return result
@@ -480,6 +652,7 @@ async def run_backtest(
     request: BacktestRunRequest,
     include_chart_data: bool = Query(False, description="Include candle/chart data in response (default: False for smaller responses)"),
     current_user=Depends(get_current_user),
+    _slot: None = Depends(_backtest_run_slot),
 ):
     import config as app_config
     from api.upstox_token import get_upstox_token
@@ -506,21 +679,20 @@ async def run_backtest(
 
     # Sync Redis (get + JSON/gzip deserialize of a large payload) must not
     # run on the event loop; is_cache_available() is a cheap flag read.
-    cached = await asyncio.to_thread(cache_get, cache_key) if is_cache_available() else None
+    cached = await _to_thread(cache_get, cache_key) if is_cache_available() else None
     if cached is not None:
         _backtest_handler.backtest_cache[user_id] = build_backtest_inmem_cache(cached)
-        _backtest_handler.set_progress_done()
         response = _base_backtest_response(cached)
         response['from_cache'] = True
         # A cache hit is still a user-initiated run, but history is written
         # only when asked (same gate as handle_run_backtest); never leak the
         # cached payload's saved_uuid into an unsaved response.
         if save_to_history:
-            saved_uuid = await asyncio.to_thread(save_backtest_result, user_id, cached)
+            saved_uuid = await _to_thread(save_backtest_result, user_id, cached)
             response['saved_uuid'] = saved_uuid
             if saved_uuid:
                 from cache.redis_client import cache_delete_pattern
-                await asyncio.to_thread(cache_delete_pattern, f"backtest:{user_id}:history:list")
+                await _to_thread(cache_delete_pattern, f"backtest:{user_id}:history:list")
         else:
             response['saved_uuid'] = None
         if include_chart_data:
@@ -534,23 +706,36 @@ async def run_backtest(
             chart_cache_key = (cache_key, or_minutes, include_52w_line, timeframe)
             full_chart_data = _formatted_chart_cache.get(chart_cache_key)
             if full_chart_data is None:
-                full_chart_data = await asyncio.to_thread(
+                full_chart_data = await _to_thread(
                     _build_full_chart_data,
                     candles, chart_data_raw, or_minutes, include_52w_line,
                     timeframe=timeframe,
                 )
                 _formatted_chart_cache.put(chart_cache_key, full_chart_data)
             response['chart_data'] = full_chart_data
-        return await asyncio.to_thread(_sanitize_for_json, response)
+        return await _to_thread(_sanitize_for_json, response)
 
-    _backtest_handler.reset_progress(len(body.get('symbols', [])))
+    dedupe_key = (
+        cache_key,
+        save_to_history,
+        bool(body.get('log_to_journal', False)),
+    )
+    try:
+        result = await _execute_deduped(dedupe_key, body, handle_run_backtest)
+    except Exception:
+        logger.exception(
+            'Backtest run failed (strategy=%s)', body.get('strategy'))
+        raise _execution_failed('backtest_execution_failed') from None
 
-    result = await asyncio.to_thread(handle_run_backtest, body, _backtest_handler.progress_state)
+    if not isinstance(result, dict):
+        logger.error(
+            'Backtest run returned %s instead of a result dict',
+            type(result).__name__)
+        raise _execution_failed('backtest_execution_failed')
 
     # Surface run failures instead of returning a 200 with an all-null payload
     # (which left the UI stuck in the running state).
-    if isinstance(result, dict) and result.get('error'):
-        _backtest_handler.set_progress_done()
+    if result.get('error'):
         raise HTTPException(status_code=400, detail=_error_detail(result))
 
     _backtest_handler.apply_result_to_cache(result, user_id)
@@ -564,13 +749,11 @@ async def run_backtest(
             cache_data['candles'] = result.get('candles', {})
             cache_data['chart_data'] = result.get('chart_data', {})
             # Serialize (JSON+gzip of candles) off the event loop.
-            await asyncio.to_thread(cache_set, cache_key, cache_data, ttl=86400)
+            await _to_thread(cache_set, cache_key, cache_data, ttl=86400)
 
         if result.get('saved_uuid'):
             from cache.redis_client import cache_delete_pattern
-            await asyncio.to_thread(cache_delete_pattern, f"backtest:{user_id}:history:list")
-
-    _backtest_handler.set_progress_done()
+            await _to_thread(cache_delete_pattern, f"backtest:{user_id}:history:list")
 
     response = _base_backtest_response(result)
 
@@ -582,19 +765,20 @@ async def run_backtest(
 
         response['candles'] = candles
         # Chart building is per-symbol CPU work; keep it off the loop.
-        response['chart_data'] = await asyncio.to_thread(
+        response['chart_data'] = await _to_thread(
             _build_full_chart_data,
             candles, chart_data_raw, or_minutes, include_52w_line,
             timeframe=(result.get('config', {}).get('params', {}) or {}).get('timeframe'),
         )
 
-    return await asyncio.to_thread(_sanitize_for_json, response)
+    return await _to_thread(_sanitize_for_json, response)
 
 
 @router.post("/walkforward")
 async def run_walkforward(
     request: WalkForwardRequest,
     current_user=Depends(get_current_user),
+    _slot: None = Depends(_backtest_run_slot),
 ):
     # Read-only analytics token is the only credential; no order scope.
     get_upstox_token()
@@ -652,49 +836,63 @@ async def run_walkforward(
         variation_id=body.get('variation_id'),
     )
 
-    cached = await asyncio.to_thread(cache_get, cache_key) if is_cache_available() else None
+    cached = await _to_thread(cache_get, cache_key) if is_cache_available() else None
     if cached is not None:
         _backtest_handler.backtest_cache[f'walkforward:{user_id}'] = build_walkforward_inmem_cache(cached)
-        _backtest_handler.set_progress_done()
-        response = await asyncio.to_thread(_sanitize_for_json, cached)
+        response = await _to_thread(_sanitize_for_json, cached)
         response['from_cache'] = True
         return response
 
-    _backtest_handler.reset_progress(len(body.get('symbols', [])))
     try:
-        result = await asyncio.to_thread(handle_run_walkforward, body, _backtest_handler.progress_state)
+        # Same in-flight sharing as /run: identical concurrent requests fetch
+        # the same candles and run the same adapter calls only once.
+        result = await _execute_deduped(cache_key, body, handle_run_walkforward)
     except ValueError as e:
-        _backtest_handler.set_progress_done()
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    except Exception:
+        logger.exception(
+            'Walk-forward run failed (strategy=%s)', body.get('strategy_id'))
+        raise _execution_failed('walkforward_execution_failed') from None
 
     _backtest_handler.backtest_cache[f'walkforward:{user_id}'] = build_walkforward_inmem_cache(result)
 
     if is_cache_available() and result.get('totals', {}).get('oos_trades', 0) > 0:
-        await asyncio.to_thread(cache_set, cache_key, result, ttl=86400)
+        await _to_thread(cache_set, cache_key, result, ttl=86400)
 
-    _backtest_handler.set_progress_done()
-    return await asyncio.to_thread(_sanitize_for_json, result)
+    return await _to_thread(_sanitize_for_json, result)
 
 
 @router.post("/montecarlo")
 async def run_monte_carlo(
     request: MonteCarloRequest,
     current_user=Depends(get_current_user),
+    _slot: None = Depends(_backtest_run_slot),
 ):
     """Simulate per-trade P&L paths. Pure analytics: no market data needed."""
+    # The simulation is a pure function of the request, so identical
+    # concurrent requests share one O(sims x horizon) numpy run. No progress
+    # tracking: MC has no symbols/windows and the UI never polls /progress
+    # for it, so there is no running flag to strand.
+    dedupe_key = ('montecarlo', request.model_dump_json())
     try:
-        return await asyncio.to_thread(
-            simulate_monte_carlo,
-            list(request.trade_pnl),
-            n_sims=request.n_sims,
-            method=request.method,
-            seed=request.seed,
-            initial_equity=request.initial_equity,
-            ruin_threshold=request.ruin_threshold,
-            horizon=request.horizon,
+        return await _run_shared(
+            dedupe_key,
+            lambda: _to_thread(
+                simulate_monte_carlo,
+                list(request.trade_pnl),
+                n_sims=request.n_sims,
+                method=request.method,
+                seed=request.seed,
+                initial_equity=request.initial_equity,
+                ruin_threshold=request.ruin_threshold,
+                horizon=request.horizon,
+            ),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        logger.exception('Monte Carlo run failed')
+        raise _execution_failed('montecarlo_execution_failed') from None
 
 
 @router.get("/chart/{symbol}")
@@ -704,8 +902,6 @@ async def get_chart_data(
     current_user=Depends(get_current_user),
 ):
     import pandas as pd
-    from datetime import datetime, timedelta
-    import config as app_config
     from backtest.chart_data import build_chart_data_for_symbol
 
     cache = _backtest_handler.backtest_cache.get(current_user.id, {})
@@ -777,7 +973,7 @@ async def get_chart_data(
             )
             cached_chart = _chart_tf_cache.get(chart_cache_key)
             if cached_chart is not None:
-                return _sanitize_for_json(cached_chart)
+                return await _to_thread(_sanitize_for_json, cached_chart)
 
             # 1D may be coarser than the native frame (ORB runs on 5m):
             # aggregate to one bar per session instead of relabelling 5m bars
@@ -797,40 +993,13 @@ async def get_chart_data(
                 # Upstox client); any failure falls through to the shared
                 # chart-pattern provider + cached-frame fallback below.
                 if date_range_start is not None and isinstance(native_candles_df, dict) is False:
-                    try:
-                        from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
-                        upstox_api = UpstoxAPI(
-                            api_key=app_config.UPSTOX_API_KEY or "",
-                            api_secret=app_config.UPSTOX_API_SECRET or "",
-                            quiet=True,
-                        )
-                        try:
-                            upstox_api.auth_handler.access_token = get_upstox_token()
-                        except Exception:
-                            upstox_api.auth_handler.access_token = None
-                        from_date = (date_range_start - timedelta(days=2)).strftime('%Y-%m-%d')
-                        to_date = (date_range_end + timedelta(days=2)).strftime('%Y-%m-%d')
-                        use_intraday = (
-                            tf_minutes <= 60
-                            and date_range_end.date() == datetime.now(app_config.IST).date()
-                        )
-                        tf_map = {1: ('minutes', 1), 5: ('minutes', 5), 15: ('minutes', 15), 30: ('minutes', 30), 60: ('hours', 1), 240: ('hours', 4), 10080: ('weeks', 1), 43200: ('months', 1)}
-                        unit, interval = tf_map.get(tf_minutes, ('minutes', 1))
-                        sym = symbol.upper()
-                        if use_intraday:
-                            df_tf = upstox_api.fetch_intraday_data_v3(sym, interval=str(interval))
-                        else:
-                            df_tf = upstox_api.fetch_historical_data_v3(
-                                sym, unit=unit, interval=interval,
-                                to_date=to_date, from_date=from_date,
-                            )
-                        if df_tf is not None and not df_tf.empty and df_tf.index.tz is not None:
-                            df_tf.index = df_tf.index.tz_convert(app_config.IST).tz_localize(None)
-                    except Exception:
-                        df_tf = None
+                    df_tf = await _to_thread(
+                        _fetch_tf_frame,
+                        symbol, tf_minutes, date_range_start, date_range_end,
+                    )
 
                 if df_tf is None or df_tf.empty:
-                    df_tf = await asyncio.to_thread(
+                    df_tf = await _to_thread(
                         _fallback_tf_candles, symbol.upper(), tf_id, tf_minutes
                     )
 
@@ -856,7 +1025,8 @@ async def get_chart_data(
         else:
             candles_df = native_candles_df
 
-        chart_data = build_chart_data_for_symbol(
+        chart_data = await _to_thread(
+            build_chart_data_for_symbol,
             symbol, candles_df, trades, or_minutes,
             include_52w_line=include_52w_line,
             visuals=cached_visuals,
@@ -864,7 +1034,7 @@ async def get_chart_data(
         )
         if chart_cache_key is not None:
             _chart_tf_cache.put(chart_cache_key, chart_data)
-        return _sanitize_for_json(chart_data)
+        return await _to_thread(_sanitize_for_json, chart_data)
     except HTTPException:
         raise
     except Exception:
@@ -915,13 +1085,13 @@ async def list_history(
     user_id = current_user.id
     from cache.redis_client import cache_get, cache_set
     _bh_key = f"backtest:{user_id}:history:list"
-    _cached = await asyncio.to_thread(cache_get, _bh_key)
+    _cached = await _to_thread(cache_get, _bh_key)
     if _cached is not None:
         result = _cached
     else:
-        history = await asyncio.to_thread(list_backtest_history, user_id)
+        history = await _to_thread(list_backtest_history, user_id)
         result = _sanitize_for_json({'history': history})
-        await asyncio.to_thread(cache_set, _bh_key, result, 30)
+        await _to_thread(cache_set, _bh_key, result, 30)
     if limit is None and offset == 0:
         return result
     # Slice the full cached/DB list rather than caching a page, so a later
@@ -935,24 +1105,24 @@ async def list_history(
 async def get_backtest_details(uuid: str, current_user=Depends(get_current_user)):
     from cache.redis_client import cache_get, cache_set
     _bd_key = f"backtest:{current_user.id}:history:detail:{uuid}"
-    _cached = await asyncio.to_thread(cache_get, _bd_key)
+    _cached = await _to_thread(cache_get, _bd_key)
     if _cached is not None:
         return _cached
-    details = await asyncio.to_thread(get_backtest_history_details, uuid, current_user.id)
+    details = await _to_thread(get_backtest_history_details, uuid, current_user.id)
     if not details:
         raise HTTPException(status_code=404, detail="Backtest not found")
     result = _sanitize_for_json(details)
-    await asyncio.to_thread(cache_set, _bd_key, result, 300)
+    await _to_thread(cache_set, _bd_key, result, 300)
     return result
 
 
 @router.delete("/history/{uuid}")
 async def delete_backtest(uuid: str, current_user=Depends(get_current_user)):
-    success = await asyncio.to_thread(delete_backtest_history, uuid, current_user.id)
+    success = await _to_thread(delete_backtest_history, uuid, current_user.id)
     if not success:
         raise HTTPException(status_code=404, detail="Backtest not found or could not be deleted")
     from cache.redis_client import cache_delete
-    await asyncio.to_thread(cache_delete, f"backtest:{current_user.id}:history:detail:{uuid}")
-    await asyncio.to_thread(cache_delete, f"backtest:detail:{uuid}")
-    await asyncio.to_thread(cache_delete, f"backtest:{current_user.id}:history:list")
+    await _to_thread(cache_delete, f"backtest:{current_user.id}:history:detail:{uuid}")
+    await _to_thread(cache_delete, f"backtest:detail:{uuid}")
+    await _to_thread(cache_delete, f"backtest:{current_user.id}:history:list")
     return {'status': 'success'}

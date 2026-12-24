@@ -18,7 +18,7 @@ const PRIMARY_METRICS: ReadonlyArray<{ keys: readonly string[]; min: number }> =
   { keys: ["volume_m", "turnover", "volume", "relative_volume", "volume_surge"], min: 52 },
 ];
 
-const NARROW_SELECTION_WIDTH = 24;
+const NARROW_SELECTION_WIDTH = 32;
 const NARROW_SYMBOL_WIDTH = 80;
 
 /** Short headers keep every primary metric readable in a ~60px narrow cell. */
@@ -53,11 +53,12 @@ function labelWidth(label: string): number {
 /** Currency/percent cells need room for the value, not just the header text. */
 const WIDE_MIN: Readonly<Record<string, number>> = {
   selection: 28,
-  // Cell padding (24) + symbol text (~80) + TradingView/copy/replay
-  // affordances (~88 at the 24px xs hit area): at 88 the text button was
-  // squeezed to ~2px and overflowed onto its sibling icons, stealing its
-  // own centre click.
-  symbol: 192,
+  // Cell padding (24) + symbol text (~91 at 12px mono for a 12-char ticker) +
+  // TradingView/copy affordances (2 × 24) + an approach badge (~47) + gaps.
+  // Measured at 1280: a 10-char ticker with a FRESH badge needs 232; at the old
+  // 192 the text button was squeezed to 53px and every 9–10-char symbol
+  // ellipsised, stealing the identity the column exists for.
+  symbol: 232,
   score: 64,
   touched_52w: 76,
   tv_price: 96,
@@ -138,13 +139,13 @@ export function screenerColumnWidths(
   }
 
   const mins = columns.map((col) => Math.max(labelWidth(col.label), WIDE_MIN[col.key] ?? 64));
-  const total = mins.reduce((sum, width) => sum + width, 0) + 28;
+  const total = mins.reduce((sum, width) => sum + width, 0) + 32;
   const extra = Math.max(0, available - total);
   const weights = columns.map((col, index) => mins[index] * (col.key === "sector" ? 1.4 : 1));
   const weightTotal = weights.reduce((sum, weight) => sum + weight, 0) || 1;
   columns.forEach((col, index) => {
     widths.set(col.key, mins[index] + Math.floor((extra * weights[index]) / weightTotal));
   });
-  widths.set("selection", 28);
+  widths.set("selection", 32);
   return widths;
 }

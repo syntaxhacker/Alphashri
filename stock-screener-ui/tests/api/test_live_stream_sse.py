@@ -13,6 +13,9 @@ Covers critical paths not covered in test_live_stream.py:
 
 import sys
 import json
+import asyncio
+import threading
+import time
 import queue as thr_queue
 from pathlib import Path
 from unittest.mock import patch, MagicMock, mock_open
@@ -333,3 +336,223 @@ class TestQueueOverflowAndHeartbeat:
                     # should not be double-encoded string
                     assert isinstance(parsed, dict)
         app.dependency_overrides.clear()
+
+
+async def _wait_until(predicate, timeout: float = 3.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("condition not met within timeout")
+
+
+@pytest.fixture
+def fake_streamers(monkeypatch):
+    """Replace the Upstox streamer factory and record every connection created."""
+    import api.paper.live_stream as mod
+
+    created = []
+
+    class FakeStreamer:
+        def __init__(self):
+            self.handlers = {}
+            self.subscribed = []
+            self.disconnected = threading.Event()
+            created.append(self)
+
+        def on(self, event, callback):
+            self.handlers[event] = callback
+            return self
+
+        def connect(self):
+            self.handlers["open"]()
+
+        def subscribe(self, keys, mode):
+            self.subscribed.append((list(keys), mode))
+
+        def disconnect(self):
+            self.disconnected.set()
+
+        def emit(self, feeds, current_ts="1"):
+            self.handlers["message"]({"feeds": feeds, "currentTs": current_ts})
+
+    monkeypatch.setattr(mod, "_make_streamer", lambda token: FakeStreamer())
+    yield created
+    for streamer in created:
+        streamer.disconnected.set()
+
+
+class TestSubscriberRegistryConcurrency:
+    """C4: the registry is mutated by SSE threads while the Upstox callback
+    thread broadcasts; that must never lose a tick or kill the feed."""
+
+    KEYS = ["NSE_EQ|INE002A01018"]
+    MAPPING = {"RELIANCE": "NSE_EQ|INE002A01018"}
+
+    async def test_concurrent_subscribe_unsubscribe_during_broadcast_loses_nothing(
+        self,
+    ):
+        import api.paper.live_stream as mod
+
+        loop = asyncio.get_running_loop()
+        feed = mod._Feed(tuple(self.KEYS), "tok", {})
+        stable = mod._Subscriber(loop, maxsize=10_000)
+        assert feed.add_subscriber(stable)
+
+        stop = threading.Event()
+        errors = []
+
+        def churn():
+            try:
+                while not stop.is_set():
+                    sub = mod._Subscriber(loop, maxsize=8)
+                    if feed.add_subscriber(sub):
+                        feed.remove_subscriber(sub)
+            except BaseException as exc:  # noqa: BLE001 - asserted below
+                errors.append(exc)
+
+        churn_thread = threading.Thread(target=churn)
+        churn_thread.start()
+        total = 500
+        try:
+            for i in range(total):
+                feed.broadcast({"type": "price", "i": i})
+        finally:
+            stop.set()
+            churn_thread.join(10)
+
+        assert not errors
+        assert not churn_thread.is_alive()
+        await _wait_until(lambda: stable.queue.qsize() == total)
+        received = [stable.queue.get_nowait()["i"] for _ in range(total)]
+        assert received == list(range(total))
+        assert stable.dropped == 0
+
+    async def test_dead_feed_is_replaced_instead_of_reused(self, fake_streamers):
+        import api.paper.live_stream as mod
+
+        hub = mod._LiveFeedHub()
+        loop = asyncio.get_running_loop()
+        first = hub.subscribe(self.KEYS, self.MAPPING, "tok", loop)
+        try:
+            await _wait_until(lambda: fake_streamers and fake_streamers[0].subscribed)
+            dead_feed = first.feed
+            dead_feed.stop()  # what a streamer exception does to the thread
+            await asyncio.to_thread(dead_feed.thread.join, 3)
+            assert not dead_feed.thread.is_alive()
+
+            second = hub.subscribe(self.KEYS, self.MAPPING, "tok", loop)
+            try:
+                # A dead handle must never be handed out again: a fresh
+                # upstream connection is started for the new subscriber.
+                await _wait_until(lambda: len(fake_streamers) == 2)
+                assert second.feed is not dead_feed
+            finally:
+                hub.unsubscribe(second)
+        finally:
+            hub.unsubscribe(first)
+
+
+class TestSharedUpstreamFanOut:
+    """One upstream feed per key-set, fanned out to every SSE subscriber."""
+
+    KEYS = ["NSE_EQ|INE002A01018"]
+    MAPPING = {"RELIANCE": "NSE_EQ|INE002A01018"}
+
+    async def test_twenty_subscribers_share_one_upstream_connection(
+        self, fake_streamers
+    ):
+        import api.paper.live_stream as mod
+
+        hub = mod._LiveFeedHub()
+        loop = asyncio.get_running_loop()
+        subs = [
+            hub.subscribe(self.KEYS, self.MAPPING, "tok", loop) for _ in range(20)
+        ]
+        try:
+            await _wait_until(lambda: len(fake_streamers) == 1)
+            await _wait_until(lambda: fake_streamers[0].subscribed)
+            # 20 clients, exactly one upstream WebSocket + one subscription.
+            assert len(fake_streamers) == 1
+            assert fake_streamers[0].subscribed == [(self.KEYS, "ltpc")]
+            assert hub.subscriber_count(self.KEYS) == 20
+        finally:
+            for sub in subs:
+                hub.unsubscribe(sub)
+
+    async def test_one_upstream_tick_fans_out_to_every_subscriber(
+        self, fake_streamers
+    ):
+        import api.paper.live_stream as mod
+
+        hub = mod._LiveFeedHub()
+        loop = asyncio.get_running_loop()
+        subs = [
+            hub.subscribe(self.KEYS, self.MAPPING, "tok", loop) for _ in range(20)
+        ]
+        try:
+            await _wait_until(lambda: fake_streamers and fake_streamers[0].subscribed)
+            fake_streamers[0].emit(
+                {self.KEYS[0]: {"ltpc": {"ltp": 1417.4, "ltt": "1777449588319"}}}
+            )
+            for sub in subs:
+                event = await asyncio.wait_for(sub.subscriber.queue.get(), timeout=1)
+                assert event["type"] == "price"
+                assert event["symbol"] == "RELIANCE"
+                assert event["ltp"] == 1417.4
+            # One upstream message handled -> 20 deliveries, not 20 upstream reads.
+            assert len(fake_streamers) == 1
+        finally:
+            for sub in subs:
+                hub.unsubscribe(sub)
+
+    async def test_slow_subscriber_is_bounded_and_drops_oldest(
+        self, fake_streamers
+    ):
+        import api.paper.live_stream as mod
+
+        hub = mod._LiveFeedHub()
+        loop = asyncio.get_running_loop()
+        sub = hub.subscribe(self.KEYS, self.MAPPING, "tok", loop, maxsize=2)
+        try:
+            await _wait_until(lambda: fake_streamers and fake_streamers[0].subscribed)
+            for i in range(5):
+                fake_streamers[0].emit(
+                    {self.KEYS[0]: {"ltpc": {"ltp": float(i), "ltt": str(i)}}}
+                )
+            await asyncio.sleep(0.05)  # let the queued deliveries run
+
+            assert sub.subscriber.queue.qsize() == 2  # bounded, never 5
+            kept = [sub.subscriber.queue.get_nowait() for _ in range(2)]
+            assert [event["ltp"] for event in kept] == [3.0, 4.0]  # newest kept
+            assert sub.subscriber.dropped == 3
+        finally:
+            hub.unsubscribe(sub)
+
+    async def test_disconnect_cleanup_stops_upstream_only_at_last_subscriber(
+        self, fake_streamers
+    ):
+        import api.paper.live_stream as mod
+
+        hub = mod._LiveFeedHub()
+        loop = asyncio.get_running_loop()
+        first = hub.subscribe(self.KEYS, self.MAPPING, "tok", loop)
+        second = hub.subscribe(self.KEYS, self.MAPPING, "tok", loop)
+        try:
+            await _wait_until(lambda: fake_streamers and fake_streamers[0].subscribed)
+            streamer = fake_streamers[0]
+            feed = second.feed
+
+            hub.unsubscribe(first)
+            assert hub.subscriber_count(self.KEYS) == 1
+            assert not streamer.disconnected.is_set()  # one client still needs it
+
+            hub.unsubscribe(second)
+            assert hub.subscriber_count(self.KEYS) == 0
+            await _wait_until(lambda: streamer.disconnected.is_set())
+            await asyncio.to_thread(feed.thread.join, 3)
+            assert not feed.thread.is_alive()
+        finally:
+            hub.unsubscribe(first)
+            hub.unsubscribe(second)

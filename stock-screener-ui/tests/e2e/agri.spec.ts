@@ -69,11 +69,21 @@ async function chooseMode(page: Page, mode: string, width: number) {
   await expect(page.getByTestId(`agri-mode-${mode}`)).toHaveClass(/font-semibold/);
 }
 
+/**
+ * The ECharts canvas renderer can stack several canvases inside one chart
+ * (one per zlevel plus a hover layer once the element count crosses
+ * `hoverLayerThreshold`), so a bare `canvas` locator is not strict-mode safe.
+ * The first canvas is the main zlevel layer that draws the chart.
+ */
+function agriCanvas(page: Page) {
+  return page.locator('[data-testid="agri-chart"] canvas').first();
+}
+
 async function openAgri(page: Page, query = "") {
   await page.goto(`/agri${query}`);
   await expect(page.getByTestId("agri-page")).toBeVisible();
   await expect(page.getByTestId("agri-chart")).toBeVisible();
-  await expect(page.locator('[data-testid="agri-chart"] canvas')).toBeVisible();
+  await expect(agriCanvas(page)).toBeVisible();
 }
 
 /** Quotes live in the on-demand Data view, not the default Overview. */
@@ -94,18 +104,24 @@ async function expectEdaSummary(page: Page, params: Record<string, string> = {})
   const series = agriPricesPayload(params).series as AgriEdaPoint[];
   const summary = summariseEda(series);
   // The six-card EDA wall was folded into the chart caption; the caption is
-  // now the single statement of trend, modal CV and session count.
+  // now the single statement of legend, trend, modal CV and session count.
   const caption = page.getByTestId("agri-chart-panel");
-  await expect(caption).toContainText("How to read: bold = modal ₹/quintal");
+  await expect(caption).toContainText("Bold = selected · thin = peers · ₹/quintal");
   if (summary.trendPct != null) {
     await expect(caption).toContainText(`${formatChangePct(summary.trendPct)} window`);
   }
   if (summary.volatilityPct != null) {
-    await expect(caption).toContainText(`modal CV ${summary.volatilityPct.toFixed(1)}%`);
+    await expect(caption).toContainText(`CV ${summary.volatilityPct.toFixed(1)}%`);
   }
-  await expect(caption).toContainText(new RegExp(`n=\\d+ sessions`));
+  await expect(caption).toContainText(new RegExp(`n=\\d+ ·`));
   await expect(page.getByTestId("agri-eda-summary")).toHaveCount(0);
 }
+
+// This file drives many ECharts canvases; running its tests across the global
+// 6 workers has crashed Chromium pages under the shared memory budget. Keep
+// them in one worker (same pattern as multi-strategy.spec.ts) instead of
+// raising timeouts: 'default' preserves failure independence, unlike 'serial'.
+test.describe.configure({ mode: "default" });
 
 test("agri fixture keeps the 173-day hole, null MSP and source strata", () => {
   const payload = agriPricesPayload({ commodity: "onion", range: "max" });
@@ -139,13 +155,13 @@ test.describe("Agri prices redesign", () => {
   }) => {
     await openAgri(page);
 
-    await expect(page.getByTestId("agri-chart-panel")).toContainText("Price focus — Onion");
+    await expect(page.getByTestId("agri-chart-panel")).toContainText("Price · Onion");
     await expect(page.getByTestId("agri-freshness")).toContainText("42 mandis");
     await expect(page.getByTestId("agri-kpi-head")).toContainText("Mandi snapshot");
     await expect(page.getByTestId("agri-kpi-head")).toContainText("₹/quintal");
 
     const kpis = agriPricesPayload({ commodity: "onion", range: "6m" }).kpis;
-    await expect(page.getByTestId("agri-kpis")).toContainText("₹/quintal");
+    // The unit lives once on the strip head (asserted above), not per tile.
     await expect(page.getByTestId("agri-kpi-modal")).toContainText(formatAgriPrice(kpis.modal));
     await expect(page.getByTestId("agri-kpi-range")).toContainText(
       `${formatAgriPrice(kpis.min)}–${formatAgriPrice(kpis.max)}`,
@@ -227,7 +243,7 @@ test.describe("Agri prices redesign", () => {
       commodity: "wheat",
     });
     await expect(page).toHaveURL(/[?&]group=cereals/);
-    await expect(page.getByTestId("agri-chart-panel")).toContainText("Price focus — Wheat");
+    await expect(page.getByTestId("agri-chart-panel")).toContainText("Price · Wheat");
   });
 
   test("range presets 1M and 6M drive the request and the active button", async ({ page }) => {
@@ -253,7 +269,7 @@ test.describe("Agri prices redesign", () => {
       if (mode === "seasonality") {
         await expect(page.getByTestId("agri-seasonality-weak")).toBeVisible();
       } else {
-        await expect(page.locator('[data-testid="agri-chart"] canvas')).toBeVisible();
+        await expect(agriCanvas(page)).toBeVisible();
       }
       if (mode === "compare") {
         await expect(page.getByTestId("agri-compare-strip")).toBeVisible();
@@ -269,7 +285,7 @@ test.describe("Agri prices redesign", () => {
 
     await expect(page.getByTestId("agri-mode-band")).toHaveClass(/font-semibold/);
     await expect(page.getByTestId("agri-mode-ohlc")).toHaveCount(0);
-    await expect(page.locator('[data-testid="agri-chart"] canvas')).toBeVisible();
+    await expect(agriCanvas(page)).toBeVisible();
   });
 
   test("normalises the legacy ?mode=arrivals URL to supplyDemand", async ({ page }) => {
@@ -277,7 +293,7 @@ test.describe("Agri prices redesign", () => {
 
     await expect(page.getByTestId("agri-mode-supplyDemand")).toHaveClass(/font-semibold/);
     await expect(page.getByTestId("agri-mode-arrivals")).toHaveCount(0);
-    await expect(page.locator('[data-testid="agri-chart"] canvas')).toBeVisible();
+    await expect(agriCanvas(page)).toBeVisible();
   });
 
   test("cascades state → district → market and echoes the selection", async ({ page }) => {
@@ -357,7 +373,7 @@ test.describe("Agri prices redesign", () => {
     await expect(page.getByTestId("agri-commodity-select").locator("select")).toHaveValue("wheat");
     await expect(page.getByTestId("agri-range-1m")).toHaveClass(/font-semibold/);
     await expect(page.getByTestId("agri-mode-supplyDemand")).toHaveClass(/font-semibold/);
-    await expect(page.getByTestId("agri-chart-panel")).toContainText("Price focus — Wheat");
+    await expect(page.getByTestId("agri-chart-panel")).toContainText("Price · Wheat");
     await expect.poll(() => handle.pricesCalls.at(-1)?.params).toMatchObject({
       commodity: "wheat",
       range: "1m",
@@ -433,7 +449,7 @@ for (const viewport of [
       if (mode === "seasonality") {
         await expect(page.getByTestId("agri-seasonality-weak")).toBeVisible();
       } else {
-        await expect(page.locator('[data-testid="agri-chart"] canvas')).toBeVisible();
+        await expect(agriCanvas(page)).toBeVisible();
       }
       const file = resolve(REPORT_DIR, `agri-${viewport.label}-${mode}.png`);
       await page.screenshot({ path: file });

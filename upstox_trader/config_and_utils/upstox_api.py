@@ -45,6 +45,23 @@ class RateLimitExceeded(Exception):
     response = None
 
 
+# One local request queue per process. Each UpstoxAPI instance used to build
+# its own QueuedRateLimiter (a 20-worker thread pool that is never shut down),
+# so a backtest that creates a client per symbol leaked worker threads for the
+# rest of the process lifetime. The Redis limiter behind it is global anyway,
+# so the queue's correct scope is the process.
+_SHARED_QUEUED_RL = None
+_SHARED_QUEUED_RL_LOCK = threading.Lock()
+
+
+def _shared_queued_rl():
+    global _SHARED_QUEUED_RL
+    with _SHARED_QUEUED_RL_LOCK:
+        if _SHARED_QUEUED_RL is None:
+            _SHARED_QUEUED_RL = QueuedRateLimiter()
+        return _SHARED_QUEUED_RL
+
+
 class UpstoxAPI(BaseAPIClient):
     """
     Enhanced Upstox API client with real-time streaming capabilities.
@@ -91,7 +108,7 @@ class UpstoxAPI(BaseAPIClient):
 
     def _init_queued_rl(self):
         if self.queued_rl is None:
-            self.queued_rl = QueuedRateLimiter()
+            self.queued_rl = _shared_queued_rl()
 
     def _request(self, method: str, url: str, **kwargs) -> requests.Response:
         """Make an HTTP request with distributed rate limiting.

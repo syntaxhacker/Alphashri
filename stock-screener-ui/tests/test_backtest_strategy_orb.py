@@ -15,17 +15,14 @@ Tests cover:
 import pytest
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import Mock, MagicMock, patch
-from dataclasses import asdict
 
 import pandas as pd
 
 from backtest.strategies.orb import (
     ORBStrategy,
-    ORBConfig,
-    ORBNautilusStrategy,
-    get_ist_time,
     run_single_stock_backtest,
 )
+from backtest.strategies.base import get_ist_time
 from backtest.adapters.orb import OrbCandleAdapter
 from backtest.candle_engine import CandleData
 from backtest.strategies.base import StrategyParam
@@ -434,214 +431,6 @@ class TestORBStrategyDefaultParams:
             assert defaults[param.key] == param.default
 
 
-class TestORBConfig:
-    """Tests for ORBConfig configuration class."""
-
-    def _create_mock_instrument_id(self):
-        """Create a mock InstrumentId for testing."""
-        mock = MagicMock()
-        mock.__str__ = Mock(return_value="TEST.SIMULATED")
-        return mock
-
-    def _create_mock_bar_type(self):
-        """Create a mock BarType for testing."""
-        mock = MagicMock()
-        mock.__str__ = Mock(return_value="TEST.SIMULATED-5-MINUTE-LAST-EXTERNAL")
-        return mock
-
-    def test_config_default_values(self):
-        """Test: Config has correct default values."""
-        mock_instrument_id = self._create_mock_instrument_id()
-        mock_bar_type = self._create_mock_bar_type()
-
-        config = ORBConfig(
-            instrument_id=mock_instrument_id,
-            bar_type=mock_bar_type,
-        )
-
-        assert config.or_minutes == 45
-        assert config.sl_pct == 1.0
-        assert config.tp_pct == 1.2
-        assert config.trade_size == 100
-        assert config.enable_shorts is False
-        assert config.cooldown_bars == 3
-        assert config.breakout_buffer_pct == 0.3
-
-    def test_config_custom_values(self):
-        """Test: Config accepts custom values."""
-        mock_instrument_id = self._create_mock_instrument_id()
-        mock_bar_type = self._create_mock_bar_type()
-
-        config = ORBConfig(
-            instrument_id=mock_instrument_id,
-            bar_type=mock_bar_type,
-            or_minutes=30,
-            sl_pct=0.5,
-            tp_pct=1.5,
-            trade_size=200,
-            enable_shorts=True,
-            cooldown_bars=5,
-        )
-
-        assert config.or_minutes == 30
-        assert config.sl_pct == 0.5
-        assert config.tp_pct == 1.5
-        assert config.trade_size == 200
-        assert config.enable_shorts is True
-        assert config.cooldown_bars == 5
-
-    def test_config_required_fields(self):
-        """Test: Config requires instrument_id and bar_type."""
-        with pytest.raises(TypeError):
-            ORBConfig()
-
-    def test_config_instrument_id_stored(self):
-        """Test: Config stores instrument_id."""
-        mock_instrument_id = self._create_mock_instrument_id()
-        mock_bar_type = self._create_mock_bar_type()
-
-        config = ORBConfig(
-            instrument_id=mock_instrument_id,
-            bar_type=mock_bar_type,
-        )
-
-        assert config.instrument_id == mock_instrument_id
-
-    def test_config_bar_type_stored(self):
-        """Test: Config stores bar_type."""
-        mock_instrument_id = self._create_mock_instrument_id()
-        mock_bar_type = self._create_mock_bar_type()
-
-        config = ORBConfig(
-            instrument_id=mock_instrument_id,
-            bar_type=mock_bar_type,
-        )
-
-        assert config.bar_type == mock_bar_type
-
-
-class TestORBNautilusStrategyInit:
-    """Tests for ORBNautilusStrategy initialization."""
-
-    def _create_config(self, **kwargs):
-        """Create a test config with defaults."""
-        mock_instrument_id = MagicMock()
-        mock_bar_type = MagicMock()
-        defaults = {
-            'instrument_id': mock_instrument_id,
-            'bar_type': mock_bar_type,
-            'or_minutes': 45,
-            'sl_pct': 0.4,
-            'tp_pct': 1.2,
-            'trade_size': 100,
-            'enable_shorts': False,
-            'cooldown_bars': 3,
-        }
-        defaults.update(kwargs)
-        return ORBConfig(**defaults)
-
-    def test_init_stores_config_values(self):
-        """Test: Strategy stores config values correctly."""
-        config = self._create_config(
-            or_minutes=30,
-            sl_pct=0.5,
-            tp_pct=1.5,
-            trade_size=200,
-            enable_shorts=True,
-            cooldown_bars=5,
-        )
-        strategy = ORBNautilusStrategy(config=config)
-
-        assert strategy._or_minutes == 30
-        assert strategy._sl_pct == 0.5
-        assert strategy._tp_pct == 1.5
-        assert strategy._trade_size == 200
-        assert strategy._enable_shorts is True
-        assert strategy._cooldown_bars == 5
-        assert strategy._breakout_buffer_pct == 0.3
-
-    def test_init_initializes_trades_list(self):
-        """Test: Strategy initializes empty trades list."""
-        config = self._create_config()
-        strategy = ORBNautilusStrategy(config=config)
-        assert strategy.trades == []
-
-    def test_init_initializes_state_variables(self):
-        """Test: Strategy initializes state variables to None/0."""
-        config = self._create_config()
-        strategy = ORBNautilusStrategy(config=config)
-
-        assert strategy._current_date is None
-        assert strategy._or_levels is None
-        assert strategy._or_candles == []
-        assert strategy._or_defined is False
-        assert strategy._entry_price is None
-        assert strategy._position_side is None
-        assert strategy._last_exit_bar is None
-        assert strategy._bar_number == 0
-        assert strategy._current_entry_time is None
-        assert strategy._position_peak is None
-        assert strategy._position_low is None
-
-
-class TestORBNautilusStrategyOnReset:
-    """Tests for ORBNautilusStrategy on_reset method."""
-
-    def _create_strategy(self):
-        """Create a strategy instance for testing."""
-        mock_instrument_id = MagicMock()
-        mock_bar_type = MagicMock()
-        config = ORBConfig(
-            instrument_id=mock_instrument_id,
-            bar_type=mock_bar_type,
-        )
-        return ORBNautilusStrategy(config=config)
-
-    def test_on_reset_clears_state(self):
-        """Test: on_reset clears all state variables."""
-        strategy = self._create_strategy()
-        strategy._current_date = "2024-01-15"
-        strategy._or_levels = {'or_high': 100.0, 'or_low': 95.0}
-        strategy._or_candles = [{'time': '2024-01-15T09:15:00', 'open': 99, 'high': 100, 'low': 95, 'close': 98}]
-        strategy._or_defined = True
-        strategy._position_side = "LONG"
-        strategy._entry_price = 100.0
-
-        strategy.on_reset()
-
-        assert strategy._current_date is None
-        assert strategy._or_levels is None
-        assert strategy._or_candles == []
-        assert strategy._or_defined is False
-        assert strategy._position_side is None
-        assert strategy._entry_price is None
-
-
-class TestORBNautilusStrategyStateManagement:
-    """Tests for ORBNautilusStrategy state management."""
-
-    def _create_strategy(self):
-        """Create a strategy instance for testing."""
-        mock_instrument_id = MagicMock()
-        mock_bar_type = MagicMock()
-        config = ORBConfig(
-            instrument_id=mock_instrument_id,
-            bar_type=mock_bar_type,
-        )
-        return ORBNautilusStrategy(config=config)
-
-    def test_bar_number_increments(self):
-        """Test: Bar number increments correctly."""
-        strategy = self._create_strategy()
-        assert strategy._bar_number == 0
-
-    def test_position_peak_low_tracking(self):
-        """Test: Position peak and low are tracked."""
-        strategy = self._create_strategy()
-        assert strategy._position_peak is None
-        assert strategy._position_low is None
-
-
 class TestRunSingleStockBacktest:
     """Tests for run_single_stock_backtest function."""
 
@@ -711,49 +500,6 @@ class TestRunSingleStockBacktest:
         assert cooldown_bars == 5
 
 
-class TestORBNautilusEntryORSnapshot:
-    """Entry-day opening range must survive a session-boundary recalculation."""
-
-    def _create_strategy(self):
-        from nautilus_trader.model import BarType, InstrumentId, Venue
-
-        venue = Venue("SIMULATED")
-        instrument_id = InstrumentId.from_str(f"TEST.{venue}")
-        bar_type = BarType.from_str(f"{instrument_id}-5-MINUTE-LAST-EXTERNAL")
-        return ORBNautilusStrategy(ORBConfig(instrument_id=instrument_id, bar_type=bar_type))
-
-    def test_exit_records_entry_day_or_after_new_session(self):
-        from types import SimpleNamespace
-
-        strategy = self._create_strategy()
-        strategy._or_levels = {'or_high': 100.5, 'or_low': 99.5}
-        strategy._submit_market_entry = lambda is_long=True: None
-        strategy._check_entry(101.0, datetime(2026, 10, 28, 9, 30))
-
-        # Day 2 recalculates the opening range before exit handling.
-        strategy._or_levels = {'or_high': 110.5, 'or_low': 109.5}
-        strategy._exit(
-            SimpleNamespace(close=110.2),
-            SimpleNamespace(quantity=100),
-            "EOD",
-            datetime(2026, 10, 29, 15, 15),
-        )
-
-        trade = strategy.trades[-1]
-        assert trade['date'] == '2026-10-28'
-        assert (trade['or_high'], trade['or_low']) == (100.5, 99.5)
-
-    def test_on_reset_clears_entry_or_snapshot(self):
-        strategy = self._create_strategy()
-        strategy._entry_or_high = 100.5
-        strategy._entry_or_low = 99.5
-
-        strategy.on_reset()
-
-        assert strategy._entry_or_high is None
-        assert strategy._entry_or_low is None
-
-
 class TestORBStrategyIntegration:
     """Integration tests for ORBStrategy."""
 
@@ -761,16 +507,6 @@ class TestORBStrategyIntegration:
         """Test: ORBStrategy inherits from BaseStrategy."""
         from backtest.strategies.base import BaseStrategy
         assert issubclass(ORBStrategy, BaseStrategy)
-
-    def test_config_inherits_from_strategy_config(self):
-        """Test: ORBConfig inherits from StrategyConfig."""
-        from nautilus_trader.config import StrategyConfig
-        assert issubclass(ORBConfig, StrategyConfig)
-
-    def test_nautilus_strategy_inherits_from_strategy(self):
-        """Test: ORBNautilusStrategy inherits from nautilus Strategy."""
-        from nautilus_trader.trading.strategy import Strategy
-        assert issubclass(ORBNautilusStrategy, Strategy)
 
 
 class TestOpeningRangeCalculation:
@@ -962,73 +698,8 @@ class TestStopLossTakeProfit:
         assert gross_pnl_pct == 2.0
 
 
-class TestCooldownLogic:
-    """Tests for cooldown bar logic."""
-
-    def _create_strategy(self, cooldown_bars=3):
-        """Create a strategy instance for testing."""
-        mock_instrument_id = MagicMock()
-        mock_bar_type = MagicMock()
-        config = ORBConfig(
-            instrument_id=mock_instrument_id,
-            bar_type=mock_bar_type,
-            cooldown_bars=cooldown_bars,
-        )
-        return ORBNautilusStrategy(config=config)
-
-    def test_cooldown_prevents_immediate_reentry(self):
-        """Test: Cooldown prevents immediate re-entry."""
-        strategy = self._create_strategy(cooldown_bars=3)
-        strategy._bar_number = 10
-        strategy._last_exit_bar = 10
-
-        assert (strategy._bar_number - strategy._last_exit_bar) < strategy._cooldown_bars
-
-    def test_cooldown_allows_entry_after_bars(self):
-        """Test: Entry allowed after cooldown period."""
-        strategy = self._create_strategy(cooldown_bars=3)
-        strategy._bar_number = 14
-        strategy._last_exit_bar = 10
-
-        assert (strategy._bar_number - strategy._last_exit_bar) >= strategy._cooldown_bars
-
-    def test_zero_cooldown_allows_immediate_reentry(self):
-        """Test: Zero cooldown allows immediate re-entry."""
-        strategy = self._create_strategy(cooldown_bars=0)
-        strategy._bar_number = 10
-        strategy._last_exit_bar = 10
-
-        if strategy._cooldown_bars > 0:
-            assert (strategy._bar_number - strategy._last_exit_bar) >= strategy._cooldown_bars
-        else:
-            pass
-
-    def test_cooldown_at_boundary(self):
-        """Test: Cooldown at exact boundary."""
-        strategy = self._create_strategy(cooldown_bars=3)
-        strategy._bar_number = 13
-        strategy._last_exit_bar = 10
-
-        assert (strategy._bar_number - strategy._last_exit_bar) >= strategy._cooldown_bars
-
-
 class TestTradeRecording:
-    """Tests for trade recording in ORBNautilusStrategy."""
-
-    def _create_strategy(self):
-        """Create a strategy instance for testing."""
-        mock_instrument_id = MagicMock()
-        mock_bar_type = MagicMock()
-        config = ORBConfig(
-            instrument_id=mock_instrument_id,
-            bar_type=mock_bar_type,
-        )
-        return ORBNautilusStrategy(config=config)
-
-    def test_trades_list_initially_empty(self):
-        """Test: Trades list is initially empty."""
-        strategy = self._create_strategy()
-        assert strategy.trades == []
+    """Tests for the ORB trade record shape."""
 
     def test_trade_record_structure(self):
         """Test: Expected trade record fields."""

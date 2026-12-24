@@ -495,19 +495,31 @@ describe("PatternTfColumnsMatrix", () => {
       const dot = chip.querySelector(`[data-freshness="${c.bucket}"]`);
       expect(dot, `${c.symbol} dot`).not.toBeNull();
       expect(dot!.querySelector("span[aria-hidden='true']")).not.toBeNull();
-      // Canonical status label rides the title.
+      // Canonical status label rides the title, status data attr, and sr-only text.
       expect(chip).toHaveAttribute("title", `${c.name} — ${c.statusLabel}`);
+      expect(chip).toHaveAttribute("data-status", c.overrides.status);
+      expect([...chip.querySelectorAll(".sr-only")].map((el) => el.textContent)).toContain(
+        c.statusLabel,
+      );
       if (c.failed) {
         expect(chip).toHaveAttribute("data-failed", "true");
-        // Failed bucket dot is the muted grey (TEXT_MUTED #9B9B9B), and the
-        // chip border is the error-token dashed cue, distinct from stale.
+        // Failed bucket dot is the themed muted ink, and the chip border is
+        // the error-token dashed cue, distinct from stale.
         const dotStyle = dot!.querySelector("span[aria-hidden='true']")!.getAttribute("style") ?? "";
-        expect(dotStyle).toMatch(/155,\s*155,\s*155|#9b9b9b/i);
+        expect(dotStyle).toContain("var(--color-fin-text-muted)");
+        expect(dotStyle).not.toContain("#9b9b9b");
         const chipStyle = chip.getAttribute("style") ?? "";
         expect(chipStyle).toMatch(/dashed/);
+        expect(chipStyle).toContain("var(--ui-badge-negative-wash)");
+        expect(chipStyle).toContain("var(--ui-badge-negative-main)");
+      } else if (c.overrides.status === "forming") {
+        expect(chip).not.toHaveAttribute("data-failed");
+        expect(chip.getAttribute("style") ?? "").not.toMatch(/dashed/);
+        expect(chip.getAttribute("style") ?? "").toContain("var(--ui-badge-info-wash)");
       } else {
         expect(chip).not.toHaveAttribute("data-failed");
         expect(chip.getAttribute("style") ?? "").not.toMatch(/dashed/);
+        expect(chip.getAttribute("style") ?? "").toContain("var(--ui-badge-positive-wash)");
       }
     }
   });
@@ -750,11 +762,18 @@ describe("PatternTfColumnsMatrix", () => {
     expect(activeRow).toHaveAttribute("data-active", "true");
     const activeStyle = activeRow.getAttribute("style") ?? "";
     expect(activeStyle).toMatch(/background/);
-    expect(activeStyle).toMatch(/217,\s*144,\s*42/);
-    expect(activeStyle).toMatch(/0\.12/);
+    expect(activeStyle).toContain("var(--color-fin-state-selected-subtle)");
+    // The pinned symbol cell is opaque, so it paints the page surface under
+    // the same themed wash instead of staying surface-grey while the row highlights.
+    const pinnedSymbol = activeRow.querySelector("td")!;
+    const pinnedStyle = pinnedSymbol.getAttribute("style") ?? "";
+    expect(pinnedStyle).toContain("var(--color-fin-bg)");
+    expect(pinnedStyle).toContain(
+      "linear-gradient(var(--color-fin-state-selected-subtle), var(--color-fin-state-selected-subtle))",
+    );
     const inactiveRow = screen.getByTestId("patterns-tfcol-row-AAA");
     expect(inactiveRow).not.toHaveAttribute("data-active");
-    expect(inactiveRow.getAttribute("style") ?? "").not.toMatch(/217,\s*144,\s*42/);
+    expect(inactiveRow.getAttribute("style") ?? "").not.toContain("state-selected-subtle");
     unmount();
 
     render(() => <PatternTfColumnsMatrix sections={sections} onSelect={vi.fn()} activeSymbol={null} />);
@@ -835,6 +854,12 @@ describe("PatternTfColumnsMatrix", () => {
     // the single populated TF column cannot stretch to the table width.
     expect(headers[0].className).toContain("min-w-32");
     expect(headers[1]).toHaveAttribute("data-testid", "patterns-tfcol-1D");
+    // Every TF column is capped to the same 10rem band (header and cells), so
+    // an 11-TF matrix reads as an even grid instead of content-ragged columns.
+    for (const header of headers.slice(1, -1)) {
+      expect(header.className).toContain("min-w-40");
+      expect(header.className).toContain("max-w-40");
+    }
     const spacer = table.querySelector('thead th[aria-hidden="true"]');
     expect(spacer).not.toBeNull();
     expect(spacer!.className).toContain("w-full");
@@ -843,6 +868,10 @@ describe("PatternTfColumnsMatrix", () => {
     // column in both, and the TF header lines up with its body cell.
     const row = screen.getByTestId("patterns-tfcol-row-AAA");
     const cells = [...row.children];
+    for (const cell of cells.slice(1, -1)) {
+      expect(cell.className).toContain("min-w-40");
+      expect(cell.className).toContain("max-w-40");
+    }
     expect(cells[cells.length - 1]).toHaveAttribute("aria-hidden", "true");
     expect(cells).toHaveLength(headers.length + 1);
     expect(cells.indexOf(screen.getByTestId("patterns-tfcell-AAA-1D"))).toBe(

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createRoot } from "solid-js";
+import { createMemo, createRoot } from "solid-js";
 
 const { mockFetch } = vi.hoisted(() => ({ mockFetch: vi.fn() }));
 
@@ -151,6 +151,35 @@ describe("useCatalystToday", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(store.market()).toBe("america");
     expect(mockFetch.mock.calls.at(-1)?.[2]).toBe("america");
+  });
+
+  it("does not re-run data subscribers when the poll returns the same payload", async () => {
+    // Fresh equal objects, not the same reference: the poll parses a new JSON body.
+    mockFetch.mockImplementation(async () => structuredClone(PAYLOAD));
+    let runs = 0;
+    let read!: () => unknown;
+    const dispose = createRoot((root) => {
+      const store = useCatalystToday();
+      const seen = createMemo(() => {
+        runs += 1;
+        return store.data();
+      });
+      read = seen;
+      return root;
+    });
+    try {
+      read();
+      await vi.advanceTimersByTimeAsync(0);
+      read();
+      expect(runs).toBe(2);
+
+      await vi.advanceTimersByTimeAsync(CATALYST_POLL_MS);
+      read();
+      // The 30s poll re-delivered identical content: no second recompute.
+      expect(runs).toBe(2);
+    } finally {
+      dispose();
+    }
   });
 
   it("does not let a late india response overwrite a switched america payload", async () => {

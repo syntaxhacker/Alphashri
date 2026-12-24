@@ -5,6 +5,7 @@ import { defineConfig, loadEnv } from 'vite';
 import solid from 'vite-plugin-solid';
 import tailwindcss from '@tailwindcss/vite';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
+import { DEV_CSP } from './src/config/csp';
 
 type EmittedChunk = { type: string; fileName: string; code?: string };
 type ChunkStat = { file: string; bytes: number; kB: number };
@@ -113,58 +114,35 @@ export default defineConfig(({ mode }) => {
       sourcemap: sentryEnabled,
       rollupOptions: {
         output: {
-          // Vite 8 bundles with Rolldown, which migrates `manualChunks` into a
-          // single dynamic-name code-splitting group. Groups capture their
-          // dependencies recursively by default, and module order reaches
-          // echarts before zrender, so the echarts groups were created first
-          // and absorbed zrender as a dependency: the `echarts-zrender` name
-          // never produced a chunk. An explicit high-priority zrender group
-          // converts first, so the echarts groups below cannot capture it.
+          // Vite 8 bundles with Rolldown, whose code-splitting groups replace
+          // `manualChunks`. Groups capture their dependencies recursively by
+          // default, so only the groups that must stay pure are declared; the
+          // rest falls to automatic chunking, which splits by real entry usage.
           codeSplitting: {
             groups: [
               {
+                // The renderer plus tslib, which is imported only by zrender
+                // and echarts modules. Keeping tslib here (a group with
+                // recursive capture off) means every tslib consumer already
+                // loads this chunk, and zrender no longer imports an echarts
+                // chunk just to get tslib -- that edge made zrender <-> echarts
+                // a circular chunk pair and forced every echarts variant to
+                // load the full engine.
                 name: 'echarts-zrender',
-                test: /node_modules[\\/]zrender[\\/]/,
+                test: /node_modules[\\/](zrender|tslib)[\\/]/,
                 priority: 10,
-                // Keep the chunk purely zrender. Recursive capture would pull
-                // its tslib dependency in here and make every tslib consumer
-                // depend on this lazily-loaded chunk.
                 includeDependenciesRecursively: false,
               },
               {
                 name(id: string) {
                   if (id.includes("node_modules/solid-js") || id.includes("node_modules/@solidjs")) return "vendor";
-                  // Keep the chart engine out of the shared chunk so the entry shell
-                  // does not statically pull it in (chart pages import it lazily).
-                  // Scope to the package itself: a bare `echarts` match also caught
-                  // src/pages/report/echartsSolid.ts, which dragged loadEcharts.ts
-                  // into this chunk and turned the dynamic import into a static one.
-                  // Split by subpackage so no emitted chart chunk trips the 500 kB
-                  // warning. zrender and the chart/component trees do not import each
-                  // other, so none of these groups can form a circular chunk. All of
-                  // them still load only through the loadEcharts() dynamic import.
-                  const echartsId = id.includes("node_modules/echarts") ? id.split("\\").join("/") : null;
-                  if (echartsId) {
-                    // Minimal registry (echartsRegistrationMini): its chart/component
-                    // trees plus the shared helper/axis trees they import. Grouping
-                    // mini charts+components in one chunk keeps their cross-imports
-                    // intra-chunk; full-only modules only ever import from it
-                    // (one-way), so no circular chunk forms. Without this split the
-                    // broad chunks below would bundle full-only charts/components
-                    // into the files a mini-only load downloads.
-                    const miniChart = /node_modules\/echarts\/lib\/chart\/(line|scatter|candlestick|helper)(\/|\.js$)/.test(echartsId);
-                    const miniComponent = /node_modules\/echarts\/lib\/component\/(grid|tooltip|axisPointer|axis|marker|dataZoom|toolbox|legend|title|helper)(\/|\.js$)/.test(echartsId)
-                      || /node_modules\/echarts\/lib\/component\/(grid|gridSimple|tooltip|axisPointer|markLine|dataZoom|dataZoomInside|dataZoomSlider|toolbox|legend|legendPlain|legendScroll|title)\.js$/.test(echartsId);
-                    if (miniChart || miniComponent) return "echarts-minis";
-                  }
-                  if (id.includes("node_modules/echarts/lib/chart/")) {
-                    // candlestick and helper are already captured by miniChart
-                    // above, so they must not be repeated here.
-                    const advanced = /lib[\\/]chart[\\/](graph|tree|treemap|sankey|sunburst|radar|parallel|lines|custom|map|themeRiver|chord|heatmap|gauge|funnel|boxplot|effectScatter|pie)[\\/]/.test(id);
-                    return advanced ? "echarts-charts-advanced" : "echarts-charts";
-                  }
-                  if (id.includes("node_modules/echarts/lib/component/")) return "echarts-components";
-                  if (id.includes("node_modules/echarts")) return "echarts-core";
+                  // ECharts is deliberately not grouped. The old category
+                  // groups (charts/components/minis/core) cross-imported, so
+                  // every variant loaded all six chunks (841 kB) and the "mini"
+                  // registration saved nothing. Automatic chunking splits by
+                  // actual entry usage: mini 653 kB, full 835 kB, total JS
+                  // 6.7 kB smaller. Chart pages still reach it only through
+                  // loadEcharts()'s dynamic import.
                   return null;
                 },
               },
@@ -175,6 +153,16 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       host: true,
+      // Codespaces / GitHub port forwarding proxies the dev server under a
+      // *.app.github.dev host; Vite's host check would 403 it without this.
+      allowedHosts: ['.app.github.dev'],
+      // CSP for the SPA document in development (the API middleware only
+      // covers API responses). The production policy ships in public/_headers;
+      // both are defined in src/config/csp.ts. It is a header, not a meta tag,
+      // so frame-ancestors works and the policy can differ from production.
+      headers: {
+        'Content-Security-Policy': DEV_CSP,
+      },
       watch: {
         // Only source/config should trigger HMR. The repo writes thousands of
         // files into experiments/, reports/, logs/ and backups/ (caches, charts,

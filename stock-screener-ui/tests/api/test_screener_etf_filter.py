@@ -6,7 +6,6 @@ ETFs/liquid funds (LIQUIDBEES, *ETF, *BEES, ...) must not appear in
 """
 
 import sys
-import types
 from pathlib import Path
 from unittest.mock import patch
 
@@ -15,12 +14,12 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-# Setup stub for tradingview_screener before importing screener modules
-if 'tradingview_screener' not in sys.modules:
-    stub = types.ModuleType('tradingview_screener')
-    stub.Query = object
-    stub.Column = object
-    sys.modules['tradingview_screener'] = stub
+# One consistent stub across the suite (see tests/tv_stub.py) before
+# importing screener modules; a bare `object` stub used to poison whichever
+# test module imported next.
+from tests.tv_stub import install as _install_tv_stub
+
+_install_tv_stub()
 
 from api.screener_api.screener_52w import fetch_52w_high_data
 from api.screener_api.screener_models import (

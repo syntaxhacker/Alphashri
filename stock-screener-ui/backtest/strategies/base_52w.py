@@ -29,37 +29,6 @@ import config
 
 IST = config.IST
 
-# Both strategies bind their Nautilus base classes at import time; the sim shim
-# installs the nautilus_trader modules before either strategy is imported.
-try:
-    from nautilus_trader.model import BarType, InstrumentId
-    from nautilus_trader.trading.strategy import Strategy
-    from nautilus_trader.config import StrategyConfig
-    _NAUTILUS_AVAILABLE = True
-except ImportError:
-    Strategy = object  # type: ignore
-    StrategyConfig = object  # type: ignore
-    BarType = None  # type: ignore
-    InstrumentId = None  # type: ignore
-    _NAUTILUS_AVAILABLE = False
-
-# An importable nautilus_trader whose StrategyConfig rejects kw_only
-# subclassing (e.g. a partial test stub) must count as unavailable:
-# otherwise the guarded *Config classes below fail module import.
-if _NAUTILUS_AVAILABLE:
-    try:
-        class _StrategyConfigKwOnlyProbe(StrategyConfig, kw_only=True):
-            pass
-    except TypeError:
-        _NAUTILUS_AVAILABLE = False
-        StrategyConfig = object  # type: ignore
-    else:
-        del _StrategyConfigKwOnlyProbe
-
-if not _NAUTILUS_AVAILABLE:
-    class _SafeNautilusBase: pass
-    Strategy = _SafeNautilusBase
-
 
 def get_broker_access_token() -> Optional[str]:
     """Resolve the single Upstox analytics token; import stays lazy for patches."""

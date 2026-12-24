@@ -213,11 +213,21 @@ export async function getOptionChain(
   underlying: string,
   expiryDate: string,
 ): Promise<OptionChainResponse> {
-  const res = await fetchWithAuth(
-    `${API_BASE}/api/options/chain/${underlying}?expiry=${expiryDate}`,
+  // Dock and workspace chain consumers can load the same (underlying, expiry)
+  // at the same time; the store's generation guard keeps the newest result,
+  // this keeps the duplicate request from being sent at all.
+  const result = await dedupeInFlight(
+    `option-chain\u0000${underlying}\u0000${expiryDate}`,
+    async () => {
+      const res = await fetchWithAuth(
+        `${API_BASE}/api/options/chain/${underlying}?expiry=${expiryDate}`,
+      );
+      if (!res.ok) throw await apiErrorFromResponse(res, "Failed to fetch option chain");
+      return (await res.json()) as OptionChainResponse;
+    },
   );
-  if (!res.ok) throw await apiErrorFromResponse(res, "Failed to fetch option chain");
-  return res.json();
+  if (result === null) throw new Error("Option chain request cancelled");
+  return result;
 }
 
 export async function getFyersSymbol(

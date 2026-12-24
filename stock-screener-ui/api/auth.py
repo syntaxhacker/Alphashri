@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+import logging
 import math
 import os
 import secrets
@@ -22,12 +23,15 @@ import weakref
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, EmailStr
-from sqlalchemy import or_, update
+from sqlalchemy import func, or_, update
 from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 import config
 
 from db.database import get_db
+
+logger = logging.getLogger(__name__)
 
 # Configuration
 # Use centralized config for security settings
@@ -42,10 +46,12 @@ REFRESH_TOKEN_EXPIRE_DAYS = config.REFRESH_TOKEN_EXPIRE_DAYS
 MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_BYTES = 72
 
-# Login throttling: a sliding window of failures per client IP and per account.
-# Both counters are incremented by one failure and either one can lock the
-# attempt, so rotating the email does not bypass the IP limit and rotating the
-# IP does not bypass the account limit.
+# Auth throttling: one sliding-window counter per key, shared by every auth
+# endpoint that can be made to spend real CPU. Login counts failures per client
+# IP and per account, and caps concurrent in-flight attempts against the same
+# window; register and refresh reserve a slot per request under their own
+# scopes. Same window, lock and 429 + Retry-After shape everywhere, so
+# exhausting one endpoint never locks the others.
 def _env_int(name: str, default: int) -> int:
     try:
         return max(1, int(os.getenv(name, "") or default))
@@ -181,7 +187,7 @@ def invalidate_user_cache(user_id: Optional[int] = None, db: Optional[Session] =
                     bucket.pop(key, None)
 
 
-# --- Login throttling --------------------------------------------------------
+# --- Auth throttling ---------------------------------------------------------
 _login_failures: dict[tuple[str, str], list[float]] = {}
 _login_lock = threading.Lock()
 _LOGIN_FAILURES_MAX_KEYS = 10_000
@@ -249,34 +255,104 @@ def _recent_failures(key: tuple[str, str], now: float) -> list[float]:
     return fresh
 
 
-def _login_retry_after(ip: str, email: str) -> int:
-    """Seconds until a locked IP/account may retry, or 0 when not locked."""
-    now = time.monotonic()
-    with _login_lock:
-        retry = 0.0
-        for key in (("ip", ip), ("account", email)):
-            entries = _recent_failures(key, now)
-            if len(entries) >= LOGIN_MAX_ATTEMPTS:
-                retry = max(retry, entries[0] + LOGIN_ATTEMPT_WINDOW_SECONDS - now)
-        return max(0, math.ceil(retry))
+def _prune_failures(now: float) -> None:
+    """Bound the counter dict; call with ``_login_lock`` held."""
+    if len(_login_failures) <= _LOGIN_FAILURES_MAX_KEYS:
+        return
+    for key in [
+        k for k, v in _login_failures.items()
+        if not v or now - v[-1] >= LOGIN_ATTEMPT_WINDOW_SECONDS
+    ]:
+        _login_failures.pop(key, None)
+    if len(_login_failures) > _LOGIN_FAILURES_MAX_KEYS:
+        _login_failures.clear()
 
 
-def _record_login_failure(ip: str, email: str) -> None:
+def _locked_retry_after(now: float, keys: tuple[tuple[str, str], ...]) -> int:
+    """Seconds until any of ``keys`` may retry, 0 when none is locked."""
+    retry = 0.0
+    for key in keys:
+        entries = _recent_failures(key, now)
+        if len(entries) >= LOGIN_MAX_ATTEMPTS:
+            retry = max(retry, entries[0] + LOGIN_ATTEMPT_WINDOW_SECONDS - now)
+    return max(0, math.ceil(retry))
+
+
+def _admit(*keys: tuple[str, str]) -> int:
+    """Reserve one slot for an expensive auth request, atomically.
+
+    Returns the Retry-After seconds (>= 1) when any key is already at the
+    limit, so the caller rejects with 429 before spending bcrypt; returns 0
+    after recording the attempt. Check and record share one lock hold, so
+    simultaneous requests cannot all pass a limit none of them has hit yet.
+    """
     now = time.monotonic()
     with _login_lock:
-        for key in (("ip", ip), ("account", email)):
+        retry = _locked_retry_after(now, keys)
+        if retry:
+            return retry
+        for key in keys:
             entries = _recent_failures(key, now)
             entries.append(now)
             _login_failures[key] = entries
-        # Credential stuffing with random emails must not grow this forever.
-        if len(_login_failures) > _LOGIN_FAILURES_MAX_KEYS:
-            for key in [
-                k for k, v in _login_failures.items()
-                if not v or now - v[-1] >= LOGIN_ATTEMPT_WINDOW_SECONDS
-            ]:
-                _login_failures.pop(key, None)
-            if len(_login_failures) > _LOGIN_FAILURES_MAX_KEYS:
-                _login_failures.clear()
+        _prune_failures(now)
+        return 0
+
+
+def _too_many_attempts(retry_after: int, detail: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail=detail,
+        headers={"Retry-After": str(retry_after)},
+    )
+
+
+#: Concurrent login attempts holding a slot, per throttle key. Counted with
+#: the failures so a parallel burst cannot all pass the pre-check before any
+#: of them records its failure (the same guarantee ``_admit`` gives register
+#: and refresh), without counting successful logins as failures.
+_login_inflight: dict[tuple[str, str], int] = {}
+
+
+def _login_reserve(ip: str, email: str) -> int:
+    """Atomically reserve a slot for one login attempt.
+
+    Returns the Retry-After seconds (>= 1) when the IP or account already has
+    ``LOGIN_MAX_ATTEMPTS`` failures plus in-flight attempts; otherwise records
+    the reservation and returns 0. Check and reserve share one lock hold, so
+    simultaneous requests cannot all pass a limit none of them has hit yet.
+    """
+    keys = (("ip", ip), ("account", email))
+    now = time.monotonic()
+    with _login_lock:
+        retry = _locked_retry_after(now, keys)
+        if retry:
+            return retry
+        for key in keys:
+            used = len(_recent_failures(key, now)) + _login_inflight.get(key, 0)
+            if used >= LOGIN_MAX_ATTEMPTS:
+                return 1
+        for key in keys:
+            _login_inflight[key] = _login_inflight.get(key, 0) + 1
+        return 0
+
+
+def _login_release(ip: str, email: str, *, failed: bool) -> None:
+    """Release a reserved login slot, recording it as a failure when asked."""
+    keys = (("ip", ip), ("account", email))
+    now = time.monotonic()
+    with _login_lock:
+        for key in keys:
+            remaining = _login_inflight.get(key, 0) - 1
+            if remaining > 0:
+                _login_inflight[key] = remaining
+            else:
+                _login_inflight.pop(key, None)
+            if failed:
+                entries = _recent_failures(key, now)
+                entries.append(now)
+                _login_failures[key] = entries
+        _prune_failures(now)
 
 
 def _clear_login_failures(email: str) -> None:
@@ -285,9 +361,10 @@ def _clear_login_failures(email: str) -> None:
 
 
 def reset_login_throttle() -> None:
-    """Drop every counter (tests, or an operator after fixing a lockout)."""
+    """Drop every auth throttle counter (tests, or an operator after a lockout)."""
     with _login_lock:
         _login_failures.clear()
+        _login_inflight.clear()
 
 
 # --- Access-token deny list --------------------------------------------------
@@ -365,6 +442,26 @@ def _session_is_active(db: Session, session_id: str) -> bool:
             session.close()
 
 
+def session_is_active(session_id: str) -> bool:
+    """Check a token's ``sid`` against ``UserSession`` outside a request.
+
+    The WebSocket handshake has no ``Depends(get_db)``; it opens its own
+    short-lived session on the app engine. Fails closed (False) when the
+    database is unavailable rather than admitting a possibly revoked token.
+    """
+    from db.database import SessionLocal
+
+    db = None
+    try:
+        db = SessionLocal()
+        return _session_is_active(db, session_id)
+    except Exception:  # noqa: BLE001 - auth check fails closed
+        return False
+    finally:
+        if db is not None:
+            db.close()
+
+
 def _revoke_session(db: Session, jti: str, user_id: Optional[int] = None) -> int:
     """Atomically revoke one session row; returns the number of rows changed."""
     from db.models import UserSession as _UserSession
@@ -390,6 +487,31 @@ def _revoke_all_sessions(db: Session, user_id: int) -> int:
     db.commit()
     invalidate_user_cache(user_id)
     return int(result.rowcount or 0)
+
+
+def _prune_expired_sessions(db: Session) -> None:
+    """Delete expired session rows opportunistically; never break the caller.
+
+    Revoked-but-unexpired rows are deliberately kept: replay detection in
+    ``refresh_token`` needs to find them. Only rows past their expiry (already
+    unusable) are removed, so the table cannot grow without bound.
+    """
+    from db.models import UserSession as _UserSession
+
+    try:
+        removed = (
+            db.query(_UserSession)
+            .filter(_UserSession.expires_at < datetime.utcnow())
+            .delete(synchronize_session=False)
+        )
+        if removed:
+            logger.info("pruned %d expired auth session(s)", removed)
+    except Exception as exc:
+        logger.warning("auth session prune failed: %s", exc)
+        try:
+            db.rollback()
+        except Exception:
+            pass
 
 
 def _rotate_refresh_session(db: Session, jti: str, user_id: int) -> Optional[str]:
@@ -569,6 +691,7 @@ def create_refresh_token(user_id: int, db: Session) -> str:
     token = _refresh_token_jwt(user_id, jti, expire)
 
     # Store session in database
+    _prune_expired_sessions(db)
     session = _UserSession(
         id=jti,
         user_id=user_id,
@@ -701,6 +824,7 @@ def require_admin(user=Depends(get_current_user)):
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 def register(
     user_data: UserRegister,
+    request: Request,
     db: Session = Depends(get_db)
 ):
     """Register a new user."""
@@ -708,7 +832,19 @@ def register(
 
     _validate_password(user_data.password)
 
-    existing_user = db.query(_User).filter(_User.email == user_data.email).first()
+    # Both branches below spend bcrypt (insert, or duplicate check): reserve a
+    # slot first, keyed like login on client IP + account, so a burst is a 429
+    # instead of unbounded hashing. The reservation is per request because
+    # every admitted call costs the same CPU whether or not it succeeds.
+    ip = _client_ip(request)
+    email = user_data.email.lower()
+    retry_after = _admit(("register-ip", ip), ("register-account", email))
+    if retry_after:
+        raise _too_many_attempts(
+            retry_after, "Too many registration attempts. Try again later."
+        )
+
+    existing_user = db.query(_User).filter(func.lower(_User.email) == email).first()
     if existing_user:
         # One bcrypt comparison for the duplicate too, so the response time
         # matches a real insert, and the detail names neither the email nor
@@ -722,13 +858,30 @@ def register(
     hashed_password = hash_password(user_data.password)
 
     user = _User(
-        email=user_data.email,
+        email=email,
         hashed_password=hashed_password,
-        display_name=user_data.display_name or user_data.email.split('@')[0],
+        display_name=user_data.display_name or email.split('@')[0],
     )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
+
+    def _insert_user():
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+    # The single SQLite writer can be held by a recorder/backup at this
+    # instant; retry the transient lock like login does instead of a 500.
+    from db.database import retry_on_sqlite_lock
+
+    try:
+        retry_on_sqlite_lock(_insert_user, session=db)
+    except IntegrityError:
+        # Concurrent register won the unique-email insert after both passed
+        # the check above: same 400 as the sequential duplicate, not a 500.
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Registration failed",
+        )
 
     # Create tokens
     refresh_token = create_refresh_token(user.id, db)
@@ -753,18 +906,16 @@ def login(
     email = credentials.email.lower()
     ip = _client_ip(request)
 
-    retry_after = _login_retry_after(ip, email)
+    retry_after = _login_reserve(ip, email)
     if retry_after:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many login attempts. Try again later.",
-            headers={"Retry-After": str(retry_after)},
+        raise _too_many_attempts(
+            retry_after, "Too many login attempts. Try again later."
         )
 
     def _login_once():
         from db.models import User as _User
 
-        user = db.query(_User).filter(_User.email == credentials.email).first()
+        user = db.query(_User).filter(func.lower(_User.email) == email).first()
 
         if user is None:
             # Same bcrypt cost as the real check below: a missing account must
@@ -787,12 +938,14 @@ def login(
 
     # A background writer can hold SQLite's single write lock while the
     # session row is inserted; retry the transient lock instead of a 500.
+    failed = False
     try:
         access_token, refresh_token = retry_on_sqlite_lock(_login_once, session=db)
     except HTTPException as exc:
-        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
-            _record_login_failure(ip, email)
+        failed = exc.status_code == status.HTTP_401_UNAUTHORIZED
         raise
+    finally:
+        _login_release(ip, email, failed=failed)
     _clear_login_failures(email)
 
     return TokenResponse(
@@ -805,6 +958,7 @@ def login(
 @router.post("/refresh", response_model=TokenResponse)
 def refresh_token(
     refresh_data: RefreshRequest,
+    request: Request,
     db: Session = Depends(get_db)
 ):
     """Refresh access token using refresh token.
@@ -814,6 +968,14 @@ def refresh_token(
     means the token leaked (or the client raced itself) and none of them can
     be trusted.
     """
+    # Every call decodes a JWT and most do a DB rotation: same per-IP window as
+    # login, in its own scope, before any of that work.
+    retry_after = _admit(("refresh-ip", _client_ip(request)))
+    if retry_after:
+        raise _too_many_attempts(
+            retry_after, "Too many refresh attempts. Try again later."
+        )
+
     payload = decode_token(refresh_data.refresh_token)
 
     if payload is None or payload.get("type") != "refresh":

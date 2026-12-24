@@ -189,6 +189,47 @@ describe("PatternListView", () => {
     expect(onSelect).toHaveBeenNthCalledWith(2, hit);
   });
 
+  test("reclaims focus on a surviving row when a live update removes the focused row", async () => {
+    const a = makeHit({ id: 1, symbol: "AAA", confidence: 90 });
+    const b = makeHit({ id: 2, symbol: "BBB", confidence: 80 });
+    const c = makeHit({ id: 3, symbol: "CCC", confidence: 70 });
+    const [hits, setHits] = createSignal([a, b, c]);
+    render(() => <PatternListView hits={hits()} onSelect={vi.fn()} />);
+    const rows = () =>
+      within(screen.getByTestId("patterns-list")).getAllByTestId(/^patterns-list-row-/);
+
+    rows()[1].focus();
+    expect(document.activeElement).toBe(rows()[1]);
+    setHits([a, c]);
+    await waitFor(() => expect(document.activeElement).toHaveTextContent("CCC"));
+    expect(rows()[1]).toHaveFocus();
+
+    setHits([a]);
+    await waitFor(() => expect(document.activeElement).toHaveTextContent("AAA"));
+    expect(rows()[0]).toHaveFocus();
+  });
+
+  test("a live update never steals focus the user moved outside the table", async () => {
+    const a = makeHit({ id: 1, symbol: "AAA", confidence: 90 });
+    const b = makeHit({ id: 2, symbol: "BBB", confidence: 80 });
+    const [hits, setHits] = createSignal([a, b]);
+    render(() => (
+      <>
+        <button type="button" data-testid="outside">
+          outside
+        </button>
+        <PatternListView hits={hits()} onSelect={vi.fn()} />
+      </>
+    ));
+    const row = screen.getByTestId("patterns-list-row-BBB-falling_wedge-2");
+    row.focus();
+    const outside = screen.getByTestId("outside");
+    outside.focus();
+    setHits([a]);
+    await Promise.resolve();
+    expect(outside).toHaveFocus();
+  });
+
   test("windows a 500-hit result: 80 mounted rows, full aria row count", async () => {
     const hits = Array.from({ length: 500 }, (_, i) =>
       makeHit({ id: i + 1, symbol: `SYM${i}`, confidence: 100 - i }),
@@ -476,7 +517,7 @@ describe("PatternListView", () => {
       "cell",
     );
     const numeric: Array<[string, string]> = [
-      ["Score", "78.4"],
+      ["Score", "78.4%"],
       ["52W gap %", "13.4%"],
       ["Pos %", "88%"],
       ["Age", "just formed · 2d"],
@@ -735,7 +776,7 @@ describe("PatternListView", () => {
     expect(tf).toHaveTextContent("15m");
     expect(tf).toHaveAttribute("title", "15m");
     expect(within(row).getByText("Consolidation")).toBeInTheDocument();
-    expect(within(row).getByText("87.3")).toBeInTheDocument();
+    expect(within(row).getByText("87.3%")).toBeInTheDocument();
     expect(within(row).getByText("91.2")).toBeInTheDocument();
     expect(row.textContent).toContain("▼");
     expect(row.textContent).toContain("Bearish");
@@ -813,6 +854,21 @@ describe("PatternListView", () => {
     const formingOldRow = screen.getByTestId("patterns-list-row-FORMINGOLD-falling_wedge-5");
     expect(within(formingOldRow).getByText("forming · 42 bars ago")).toBeInTheDocument();
     expect(formingOldRow.textContent).not.toContain("formed 42 bars ago");
+  });
+
+  test("list row anatomy matches the shared card spec (status, % confidence, price/change, fixed numeric cells)", () => {
+    render(() => <PatternListView hits={[makeHit()]} onSelect={vi.fn()} />);
+    const row = screen.getByTestId("patterns-list-row-IRCON-falling_wedge-1");
+    expect(within(row).getByText("CONFIRMED")).toBeInTheDocument();
+    expect(within(row).getByText("78.4%")).toBeInTheDocument();
+    expect(within(row).getByText("₹115.20")).toBeInTheDocument();
+    expect(within(row).getByText("+2.50%")).toBeInTheDocument();
+    for (const text of ["78.4%", "₹115.20", "+2.50%"]) {
+      const cell = within(row).getByText(text);
+      expect(cell.className).toContain("tabular-nums");
+      expect(cell.className).toContain("whitespace-nowrap");
+      expect(cell.className).toContain("text-right");
+    }
   });
 
   test("a null bars_ago row renders an unknown age, never fresh", () => {

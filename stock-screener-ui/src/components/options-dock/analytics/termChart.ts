@@ -8,6 +8,7 @@ import { typeSize } from "@/ui";
  */
 
 import * as palette from "@/ui/palette";
+import { escapeHtml } from "@/utils/html";
 import type { AnalyticsExpiry, OptionsAnalytics } from "@/api/optionsAnalytics";
 import { termPoints, termSlope, type TermPoint } from "@/utils/optionsAnalyticsMath";
 
@@ -72,7 +73,7 @@ export function expiryLabel(iso: string | null | undefined): string {
 }
 
 export function termTooltip(point: TermPointVM): string {
-  return `${point.label} · ${point.dte} DTE · IV ${point.iv.toFixed(1)}%`;
+  return `${escapeHtml(point.label)} · ${point.dte} DTE · IV ${point.iv.toFixed(1)}%`;
 }
 
 function enrich(points: readonly TermPoint[], data: OptionsAnalytics): TermPointVM[] {

@@ -72,6 +72,19 @@ export async function mockBacktestRun(page: Page, body?: object) {
       ),
     });
   });
+
+  // While a run is in flight the page polls GET /api/backtest/progress. Left
+  // unmocked it reaches the real backend, whose 401 with a Bearer challenge
+  // ends the mocked session and bounces the page to /login mid-test. An idle
+  // frame (running: false) is ignored by the poller, so the mocked run's own
+  // response still drives the UI.
+  await page.route(apiRoute("backtest/progress"), async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ current: 0, total: 0, message: "", running: false }),
+    });
+  });
 }
 
 export async function mockBacktestChart(page: Page, body?: object) {
@@ -195,16 +208,27 @@ export async function setupFullBacktestMocks(page: Page) {
 }
 
 export async function gotoBacktest(page: Page) {
+  // One navigation per call. The old goto + reload (and callers that also
+  // called gotoBacktest before runBacktest/clickFirstTradeRow, which navigate
+  // themselves) loaded the lazy /backtest route chunk up to four times. On a
+  // cold or contended shared dev server that left the route on its Suspense
+  // spinner and the stage strip (`panel-toggle-results`) never mounted inside
+  // the test timeout. Wait for the strip itself, not just the page shell.
   await page.goto("/backtest");
-  await page.waitForSelector('[data-testid="backtest-view"]', { timeout: 10000 });
-  await page.reload();
-  await page.waitForSelector('[data-testid="backtest-view"]', { timeout: 10000 });
+  await page.waitForSelector('[data-testid="backtest-view"]', { timeout: 30000 });
+  await page.waitForSelector('[data-testid="stage-tabs"]', { timeout: 30000 });
 }
 
 export async function selectSymbolAndRun(page: Page, symbol: string = "RELIANCE") {
-  await page.waitForLoadState("networkidle");
-
+  // Do not wait for load-state "networkidle": the app shell keeps SSE streams
+  // and background pollers open, so the page can stay non-idle forever even
+  // though it is fully usable (CI proved it: networkidle timed out after 30s
+  // with the Backtest form rendered). Wait for the real state the next step
+  // needs - the symbol input present and editable - and let Playwright's
+  // actionability checks cover the rest.
   const searchInput = page.locator('[data-testid="symbol-multiselect"] input');
+  await expect(searchInput).toBeVisible();
+  await expect(searchInput).toBeEditable();
   await searchInput.click();
   await expect(page.locator('[data-part="multiselect-listbox"]')).toBeVisible({ timeout: 5000 });
 

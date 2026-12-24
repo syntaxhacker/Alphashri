@@ -3,7 +3,8 @@ import { Box, Text, ToolbarRow, UnstyledButton } from "@/ui";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { StatusBadge } from "./StatusBadge";
 import { displayStatusForHit } from "./patternDisplayStatus";
-import { formatScore, PATTERNS_EMPTY_COPY, patternAgeLabel, patternAgeTooltip } from "./patternFormat";
+import { PATTERNS_EMPTY_COPY, patternAgeLabel, patternAgeTooltip } from "./patternFormat";
+import { formatConfidence } from "./patternAnatomy";
 import { newestHit, sortHitsNewest } from "./selectLastN";
 
 // One newest-first comparator for the fullscreen list and the selection
@@ -58,8 +59,8 @@ export function FullscreenPatternList(props: FullscreenPatternListProps) {
           {(hit, i) => {
             const key = () => fullscreenHitKey(hit);
             const active = () => props.activeKey != null && key() === props.activeKey;
-            // Confidence policy: `formatScore` (one decimal), `%` appended here.
-            const score = () => formatScore(hit.confidence);
+            // Confidence policy: one decimal + "%" via the shared anatomy helper.
+            const score = () => formatConfidence(hit.confidence);
             return (
               <UnstyledButton
                 onClick={() => props.onSelect(hit)}
@@ -95,7 +96,7 @@ export function FullscreenPatternList(props: FullscreenPatternListProps) {
                     className="shrink-0 font-mono tabular-nums text-ui-micro"
                     data-testid="patterns-fullscreen-list-confidence"
                   >
-                    {score() === "—" ? "—" : `${score()}%`}
+                    {score()}
                   </Text>
                 </ToolbarRow>
               </UnstyledButton>

@@ -9,6 +9,7 @@ fresh interpreter because the cycle only shows on a cold import order.
 
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,34 @@ pytestmark = pytest.mark.unit
 
 _UI_DIR = Path(__file__).resolve().parents[1]
 
+# A cold import of the app package is CPU-heavy (chart_patterns.scan alone is
+# ~2s of CPU when idle) and a CI shard running `-n4` can stretch it well past
+# 15s of wall time (42s measured under `-n4` on a loaded 4-vCPU host). A fixed
+# 15s cap flaked there, so derive the child's timeout from the same import
+# measured in this process: 10x the parent's cost, with a 60s floor for when
+# the module is already cached (measurement ~0). The check itself is unchanged
+# - a real import cycle still raises ImportError in the child immediately; the
+# timeout only guards against a hung import.
+_IMPORT_TIMEOUT_FLOOR = 60.0
+_IMPORT_TIMEOUT_FACTOR = 10
+
+
+def _parent_import_seconds(script: str) -> float:
+    """Time running ``script`` in this process (cold the first time it runs)."""
+    start = time.perf_counter()
+    try:
+        exec(compile(script, "<import-cost>", "exec"), {})
+    except Exception:  # a genuinely broken import is the child's job to report
+        pass
+    return time.perf_counter() - start
+
+
+def _timeout_for(script: str) -> float:
+    return max(
+        _IMPORT_TIMEOUT_FLOOR,
+        _IMPORT_TIMEOUT_FACTOR * _parent_import_seconds(script),
+    )
+
 
 def _run_python(script: str) -> subprocess.CompletedProcess:
     return subprocess.run(
@@ -24,7 +53,7 @@ def _run_python(script: str) -> subprocess.CompletedProcess:
         cwd=str(_UI_DIR),
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=_timeout_for(script),
     )
 
 

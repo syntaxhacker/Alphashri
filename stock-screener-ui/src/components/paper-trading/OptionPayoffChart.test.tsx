@@ -67,6 +67,23 @@ describe("OptionPayoffCard", () => {
     expect(markLines.some((m: any) => m.xAxis === 23020.5)).toBe(true);
   });
 
+  test("escapes the underlying in the tooltip", async () => {
+    const payload = `<img src=x onerror="alert(1)">`;
+    render(() => (
+      <OptionPayoffChart
+        series={[{ underlying: 100, pnl: 10 }]}
+        strike={100}
+        breakeven={null}
+        underlying={payload}
+      />
+    ));
+    await vi.waitFor(() => expect(mocks.mockSetOption).toHaveBeenCalled());
+    const opt = mocks.mockSetOption.mock.calls[0][0] as any;
+    const html = opt.tooltip.formatter([{ value: [100, 10] }]);
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
+  });
+
   test("renders SHORT badge for SELL side", () => {
     render(() => <OptionPayoffCard trade={optionTrade({ side: "SELL" })} />);
     expect(screen.getByText("SHORT CE")).toBeInTheDocument();

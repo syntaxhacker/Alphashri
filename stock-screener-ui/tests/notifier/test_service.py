@@ -162,6 +162,28 @@ def test_inmemory_detector_state_store_expiry():
     assert store.get("k") is None
 
 
+def test_stream_rows_applies_yield_per_window_and_consumes_all():
+    class _FakeQuery:
+        def __init__(self, rows):
+            self.rows = rows
+            self.options = {}
+
+        def execution_options(self, **kwargs):
+            self.options.update(kwargs)
+            return self
+
+        def __iter__(self):
+            return iter(self.rows)
+
+    query = _FakeQuery(list(range(7)))
+    assert list(notifier_service._stream_rows(query, batch_size=3)) == list(range(7))
+    assert query.options == {"yield_per": 3}  # bounded fetch, no truncation
+
+
+def test_stream_rows_falls_back_for_plain_iterables():
+    assert list(notifier_service._stream_rows([1, 2, 3])) == [1, 2, 3]
+
+
 def test_db_reloaded_naive_ist_expiry_expires_at_intended_instant(session):
     # V620 B1: expires_at is written aware-IST (see _session_state_expires_at)
     # but SQLite strips tzinfo on storage, so a reloaded row carries naive
@@ -346,6 +368,50 @@ def test_tick_snapshot_stale_envelope_skipped(session):
     assert summary["skipped"] is True
     assert summary["reason"] == "stale_snapshot"
     assert db_count(session) == 0
+
+
+def test_tick_snapshot_tv_cookies_warn_once_backoff_and_no_traceback(
+    session, caplog, monkeypatch
+):
+    from api.tv.client import TvCookiesUnavailable
+
+    monkeypatch.setattr(notifier_service, "_TV_COOKIES_WARNED_UNIVERSES", set())
+    monkeypatch.setattr(notifier_service, "_TV_COOKIES_BACKOFF", {})
+    calls = []
+
+    def _raise_cookies(_universe, _limit=None):
+        calls.append(_universe)
+        raise TvCookiesUnavailable("TradingView cookies unavailable")
+
+    with caplog.at_level(logging.DEBUG, logger="api.notifier.service"):
+        first = tick_snapshot_detectors(
+            session, now=at_et(10, 5), universe="us",
+            snapshot_fn=_raise_cookies, session_open=True,
+        )
+        second = tick_snapshot_detectors(
+            session, now=at_et(10, 6), universe="us",
+            snapshot_fn=_raise_cookies, session_open=True,
+        )
+
+    for summary in (first, second):
+        assert summary["skipped"] is True
+        assert summary["reason"] == "tv_cookies_unavailable"
+    assert calls == ["us"]  # second tick is inside the backoff window: no work
+    warnings = [
+        record
+        for record in caplog.records
+        if record.levelno >= logging.WARNING
+        and "cookies unavailable" in record.getMessage()
+    ]
+    assert len(warnings) == 1  # one warning per failure episode, not per tick
+    assert warnings[0].exc_info is None  # no operator-facing traceback
+    debug_detail = [
+        record
+        for record in caplog.records
+        if record.levelno == logging.DEBUG and "TV cookies detail" in record.getMessage()
+    ]
+    assert len(debug_detail) == 1
+    assert debug_detail[0].exc_info is not None  # traceback kept at debug
 
 
 def test_tick_snapshot_warmup_seed_then_move_and_52w_emit_once(session):
@@ -3523,6 +3589,30 @@ def test_watch_loader_admits_usa_grouped_by_market(session):
     assert grouped[("india", "AAA")][0]["market"] == "india"
     assert [e["user_id"] for e in grouped[("usa", "AAA")]] == [uid_us]
     assert grouped[("usa", "AAA")][0]["market"] == "usa"
+
+
+def test_watch_loader_streams_every_row_across_read_windows(session, monkeypatch):
+    # One-row windows force the loader through several bounded fetches; all
+    # users must still be seen (windowing bounds memory, never truncates).
+    monkeypatch.setattr(notifier_service, "_READ_WINDOW", 1)
+    for idx, symbol in enumerate(("AAA", "BBB", "CCC")):
+        uid = _watch_user(session, f"watch-window-{idx}@test.com")
+        _seed_watchlist(
+            session,
+            uid,
+            _watch_items(
+                f"item-{idx}",
+                symbol,
+                [
+                    _watch_alert(
+                        f"a{idx}", "price_above", {"threshold": 10.0, "hysteresis_pct": 0.0}
+                    )
+                ],
+            ),
+        )
+    notifier_service.bust_watch_cache()
+    grouped = notifier_service.load_watch_items(session)
+    assert {symbol for _market, symbol in grouped} == {"AAA", "BBB", "CCC"}
 
 
 def test_watch_normalise_entry_admits_usa_alias_rejects_eu():

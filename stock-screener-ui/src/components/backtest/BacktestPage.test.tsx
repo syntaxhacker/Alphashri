@@ -87,6 +87,14 @@ vi.mock("./index", async () => {
       el.setAttribute("data-active", props.active ? "true" : "false");
       return el;
     },
+  };
+});
+
+// The ledger is lazy in the page now, so it is mocked at its own module path
+// (a barrel mock no longer intercepts the dynamic import).
+vi.mock("./TradeHistoryTable", async () => {
+  const { createEffect } = await import("solid-js");
+  return {
     TradeHistoryTable: (props: {
       sortColumn: string;
       sortDirection: string;
@@ -452,6 +460,17 @@ describe("BacktestPage error surfacing", () => {
     expect(alert).toHaveTextContent("Invalid parameters: min_touches must be >= 1");
     expect(screen.queryByTestId("backtest-error-retry")).not.toBeInTheDocument();
   });
+
+  it("offers a 429 Retry that stays disabled until its wait elapses", async () => {
+    setError("Too many backtests are already running (2 at a time). Try again in 10s.", 10_000);
+    mountPage(false);
+
+    const alert = await screen.findByTestId("backtest-error");
+    expect(alert).toHaveTextContent("Too many backtests are already running (2 at a time).");
+    const retry = screen.getByTestId("backtest-error-retry");
+    expect(retry).toBeDisabled();
+    expect(retry).toHaveTextContent("Retry in 10s");
+  });
 });
 
 describe("BacktestPage progress polling", () => {
@@ -513,7 +532,9 @@ describe("BacktestPage edge stats wiring", () => {
     mountPage(false);
     openStage("edge");
     // Seeded trade is 09:30Z = 15:00 IST, so client buckets say 15–16 pre-run.
-    await waitFor(() => expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("15–16"));
+    // The edge panel is lazy now: the first open compiles its chunk, so give
+    // the first assertion a longer window than the default 1s.
+    await waitFor(() => expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("15–16"), { timeout: 10_000 });
 
     fireEvent.click(screen.getByTestId("toolbar-run-btn"));
 
@@ -1454,8 +1475,9 @@ describe("BacktestPage Monte Carlo panel", () => {
 
     fireEvent.click(screen.getByTestId("panel-toggle-montecarlo"));
     // No pooled trades in this mount: the section says what it needs instead
-    // of simulating.
-    expect(await screen.findByTestId("mc-section-empty")).toHaveTextContent(
+    // of simulating. The section is lazy (non-default surface), so the first
+    // open also pays for compiling its chunk.
+    expect(await screen.findByTestId("mc-section-empty", {}, { timeout: 10_000 })).toHaveTextContent(
       "Run a backtest with trades",
     );
     // The stage owns sizing, so the body carries no inline height cap - but

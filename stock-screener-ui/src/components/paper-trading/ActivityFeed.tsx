@@ -3,7 +3,7 @@ import { usePolling } from "@/hooks/usePolling";
 import { Text, Badge, Loader, ActionIcon, CopyButton, Box } from "@/ui";
 import { IconCheck, IconCopy, IconRefresh } from "@/components/common/Icons";
 import { useStoreSnapshot } from "./storeSnapshot";
-import { getPaperTradingState, subscribe } from "../../state/paperTrading";
+import { getPaperTradingState, subscribeToFields } from "../../state/paperTrading";
 import { fetchActivityFeed } from "../../api/paperTrading";
 import { formatTimeOnly } from "../../utils/ui-helpers";
 import type { ActivityEvent } from "../../types/paperTrading";
@@ -13,7 +13,12 @@ import { displayOptionSymbol } from "./optionTradeUtils";
 import * as palette from "@/ui/palette";
 
 export function ActivityFeed() {
-  const state = useStoreSnapshot(subscribe, getPaperTradingState);
+  // Only the activity slice feeds this panel; a live price tick changes
+  // `positions`, which must not re-run the table's snapshot at all.
+  const state = useStoreSnapshot(
+    (callback) => subscribeToFields(["activityEvents", "activityLoading"], callback),
+    getPaperTradingState,
+  );
 
   usePolling(() => {
     void fetchActivityFeed();

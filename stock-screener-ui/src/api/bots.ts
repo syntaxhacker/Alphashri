@@ -55,10 +55,18 @@ export async function startAllBots(): Promise<{ message: string; started: { id: 
 }
 
 export async function getBotStatus(botId: string): Promise<BotStatus> {
-  const raw = await apiGet<BotStatus & { status_unknown?: boolean }>(`${BOT_BASE}/${botId}/status`);
+  const raw = await apiGet<BotStatus & { status_unknown?: boolean; crashed?: boolean }>(
+    `${BOT_BASE}/${botId}/status`,
+  );
   return {
     ...raw,
-    status: raw.status_unknown ? "unknown" : raw.running ? "running" : "stopped",
+    status: raw.crashed
+      ? "crashed"
+      : raw.status_unknown
+        ? "unknown"
+        : raw.running
+          ? "running"
+          : "stopped",
   };
 }
 

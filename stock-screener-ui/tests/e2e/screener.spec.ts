@@ -192,9 +192,27 @@ test.describe("Screener - Error Handling", () => {
       expect(count).toBeGreaterThan(0);
     }
   });
-  test.skip("reason: complex route handling conflicts between mock and retry logic", async () => {
-    // Test is complex due to route handling conflicts - skipped for now
-    // Can be reimplemented with proper mock setup if needed
+  test("should retry screener load after a failed request", async ({ page }) => {
+    // The old skip blamed a route conflict: a page.route on apiRoute("screener")
+    // also catches /api/screeners (and /api/screeners/stream). Scope the override
+    // to the data call (the "?" query) and hand every later request back to the
+    // shared mocks from setupScreenerApp via fallback().
+    await setupScreenerApp(page);
+    let failing = true;
+    await page.route(/\/api\/screener\?/, async (route) => {
+      if (failing) {
+        await route.abort("failed");
+        return;
+      }
+      await route.fallback();
+    });
+    await page.goto("/?tab=screener");
+    await expect(page.getByTestId("screener-error-container")).toBeVisible({ timeout: 15000 });
+    failing = false;
+    await page.getByTestId("screener-retry-btn").click();
+    await expect(page.locator('[data-testid="screener-table"] tbody tr').first()).toBeVisible({
+      timeout: 15000,
+    });
   });
 });
 test.describe("Screener - Config Tab", () => {
@@ -306,22 +324,15 @@ test.describe("Screener - Config Tab", () => {
     await page.waitForLoadState("networkidle");
     await expect(page.locator('[data-testid="confirm-create-btn"]')).toBeDisabled();
   });
-  test.skip("should enable Create when columns selected", async ({ page }) => {
-    // Skipped - needs more investigation on checkbox interaction
-    // The Create button needs both name AND columns to be enabled
-    await page.goto("/?tab=screener");
-    await page.waitForSelector('[data-testid="tab-config"]', {
-      timeout: 10000,
-    });
-    await openConfigTab(page);
-    await page.click('[data-testid="create-screener-btn"]');
-    await page.waitForLoadState("networkidle");
+  test("should enable Create once a name is entered (columns are pre-seeded)", async ({ page }) => {
+    // The old skip claimed Create needs name AND columns. Opening the form now
+    // seeds the default column set (ScreenerConfigView "+ Create" handler), so
+    // there is no column picker to exercise: the name is the only requirement.
+    await openCreateModal(page);
+    const confirmCreate = page.locator('[data-testid="confirm-create-btn"]');
+    await expect(confirmCreate).toBeDisabled();
     await page.fill('[data-testid="screener-name-input"]', "Test");
-    const firstCol = page
-      .locator('[data-testid="inline-form"] label')
-      .first();
-    await firstCol.click();
-    await expect(page.locator('[data-testid="confirm-create-btn"]')).toBeEnabled();
+    await expect(confirmCreate).toBeEnabled();
   });
   test("should display live preview in create modal", async ({ page }) => {
     await page.goto("/?tab=screener");

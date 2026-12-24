@@ -771,9 +771,10 @@ describe("usePatternFullscreen (page) timeframe switch integrity", () => {
     expect(api.fullscreen()?.timeframe).toBe("5m");
     expect(api.fullscreen()?.hit).toBeNull();
     expect(api.fullscreen()?.hits).toEqual([]);
-    // The 1D candles stay painted until the 5m series lands; only the hit is
-    // dropped because it cannot be mapped onto the new timeframe.
-    expect(api.fullscreen()?.candles).toHaveLength(1);
+    // Honest loading: the old 1D series must not sit under the new 5m label.
+    // The hit is dropped for the same reason and the skeleton owns the chart.
+    expect(api.fullscreen()?.candles).toEqual([]);
+    expect(api.fullscreen()?.loading).toBe(true);
 
     // Phase 1 echoes the old daily hit: the candles-only patch must not adopt it.
     phase1.resolve({
@@ -850,7 +851,7 @@ describe("usePatternFullscreen (page) timeframe switch integrity", () => {
     expect(api.fullscreen()?.candles).toEqual([]);
   });
 
-  test("switching timeframe drops the previous frame's indicators and zones while the candles stay", async () => {
+  test("switching timeframe drops the previous frame's candles, indicators and zones", async () => {
     const daily = {
       ...chartPayload([makeHit(1, "2026-11-13")]),
       indicators: INDICATORS,
@@ -875,9 +876,9 @@ describe("usePatternFullscreen (page) timeframe switch integrity", () => {
       .mockImplementationOnce(() => phase2.promise);
 
     api.changeFullscreenTimeframe("5m");
-    // The old daily candles stay painted, but every 1D indicator payload must
-    // drop: a stale SMA over a 5m series would be labelled as current.
-    expect(api.fullscreen()?.candles).toHaveLength(1);
+    // The old daily series and every 1D indicator payload must drop: neither a
+    // stale 1D candle nor a stale SMA may be labelled as the 5m frame.
+    expect(api.fullscreen()?.candles).toEqual([]);
     expect(api.fullscreen()?.indicators).toBeNull();
     expect(api.fullscreen()?.srZones).toEqual([]);
     expect(api.fullscreen()?.loading).toBe(true);
@@ -1138,7 +1139,7 @@ describe("usePatternFullscreen (page) first-paint without a skeleton", () => {
     expect(api.fullscreen()?.candles).toHaveLength(5);
   });
 
-  test("switching to an uncached timeframe keeps the previous chart painted", async () => {
+  test("switching to an uncached timeframe clears the previous chart to an honest skeleton", async () => {
     vi.mocked(fetchSymbolChart).mockImplementation(async () => ({
       ...chartPayload([makeHit(1, "2026-11-13")]),
       candles: candleSeries(5),
@@ -1156,10 +1157,10 @@ describe("usePatternFullscreen (page) first-paint without a skeleton", () => {
     api.changeFullscreenTimeframe("15m");
     expect(api.fullscreen()?.timeframe).toBe("15m");
     expect(api.fullscreen()?.loading).toBe(true);
-    // The old frame's hit cannot be shown on 15m, but its candles stay until
-    // the new series lands so the chart area does not blank.
+    // No cached 15m frame exists, so the old frame's hit *and* its candles
+    // must clear instead of painting 1D data under the 15m label.
     expect(api.fullscreen()?.hit).toBeNull();
-    expect(api.fullscreen()?.candles).toHaveLength(5);
+    expect(api.fullscreen()?.candles).toEqual([]);
 
     pending.reject(new Error("timeout"));
     await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
@@ -1707,6 +1708,211 @@ describe("usePatternFullscreen (page) rapid reselection and phase-2 failure", ()
     expect(api.fullscreen()?.patternsLoading).toBe(false);
     expect(api.fullscreen()?.chartError ?? null).toBeNull();
     expect(api.fullscreen()?.hit).toBeNull();
+  });
+});
+
+describe("usePatternFullscreen (page) dock timeframe UX", () => {
+  beforeEach(() => {
+    marketClock.isMarketOpenNow.mockReturnValue(true);
+    vi.mocked(fetchPatternHit).mockResolvedValue(null as never);
+    vi.mocked(fetchQuotes).mockResolvedValue([{ symbol: "KAYNES", close: 100, change: 1 }]);
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  const tfPayload = (tf: string, price: number, hits: PatternHitDTO[] = []): ChartPayload => ({
+    ...chartPayload(hits),
+    timeframe: tf,
+    candles: candleSeries(2, price),
+  });
+
+  const oneDHit = (): PatternHitDTO => ({ ...makeHit(1, "2026-11-13"), timeframe: "1D" });
+
+  test("fast tab switching keeps the frame label and chart consistent (no stale candles)", async () => {
+    const slow1m = deferred<ChartPayload>();
+    const slow5m = deferred<ChartPayload>();
+    const hit1m = { ...makeHit(4, "2026-11-21"), timeframe: "1m" };
+    const hit5m = { ...makeHit(5, "2026-11-20"), timeframe: "5m" };
+    vi.mocked(fetchSymbolChart).mockImplementation((_symbol, tf) => {
+      if (tf === "1D") return Promise.resolve(tfPayload("1D", 111, [oneDHit()]));
+      if (tf === "1m") return slow1m.promise;
+      return slow5m.promise;
+    });
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromCard(oneDHit());
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+    expect(api.fullscreen()?.candles[0].c).toBe(111);
+
+    api.changeFullscreenTimeframe("1m");
+    expect(api.fullscreen()?.timeframe).toBe("1m");
+    expect(api.fullscreen()?.loading).toBe(true);
+    // The new label must never sit over the old 1D series.
+    expect(api.fullscreen()?.candles).toEqual([]);
+    expect(api.fullscreen()?.hit).toBeNull();
+
+    api.changeFullscreenTimeframe("5m");
+    expect(api.fullscreen()?.timeframe).toBe("5m");
+    expect(api.fullscreen()?.loading).toBe(true);
+    expect(api.fullscreen()?.candles).toEqual([]);
+
+    slow5m.resolve(tfPayload("5m", 555, [hit5m]));
+    await settled(api);
+    expect(api.fullscreen()?.timeframe).toBe("5m");
+    expect(api.fullscreen()?.loading).toBe(false);
+    expect(api.fullscreen()?.candles[0].c).toBe(555);
+    expect(api.fullscreen()?.hit?.id).toBe(hit5m.id);
+
+    // The superseded 1m response lands last and must stay dropped.
+    slow1m.resolve(tfPayload("1m", 222, [hit1m]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(api.fullscreen()?.timeframe).toBe("5m");
+    expect(api.fullscreen()?.loading).toBe(false);
+    expect(api.fullscreen()?.candles[0].c).toBe(555);
+    expect(api.fullscreen()?.hit?.id).toBe(hit5m.id);
+  });
+
+  test("a slower response for a superseded tab cannot overwrite the newer selection", async () => {
+    const slow1m = deferred<ChartPayload>();
+    const fast5m = deferred<ChartPayload>();
+    const hit1m = { ...makeHit(4, "2026-11-21"), timeframe: "1m" };
+    const hit5m = { ...makeHit(5, "2026-11-20"), timeframe: "5m" };
+    vi.mocked(fetchSymbolChart).mockImplementation((_symbol, tf) => {
+      if (tf === "1D") return Promise.resolve(tfPayload("1D", 111, [oneDHit()]));
+      if (tf === "1m") return slow1m.promise;
+      return fast5m.promise;
+    });
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromCard(oneDHit());
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+
+    api.changeFullscreenTimeframe("1m");
+    const oneMinSignal = (
+      vi.mocked(fetchSymbolChart).mock.calls.at(-1)?.[2] as { signal?: AbortSignal } | undefined
+    )?.signal;
+    api.changeFullscreenTimeframe("5m");
+    expect(oneMinSignal?.aborted).toBe(true);
+
+    fast5m.resolve(tfPayload("5m", 555, [hit5m]));
+    await settled(api);
+    expect(api.fullscreen()?.timeframe).toBe("5m");
+    expect(api.fullscreen()?.candles[0].c).toBe(555);
+    expect(api.fullscreen()?.hit?.id).toBe(hit5m.id);
+
+    slow1m.resolve(tfPayload("1m", 222, [hit1m]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(api.fullscreen()?.timeframe).toBe("5m");
+    expect(api.fullscreen()?.candles[0].c).toBe(555);
+    expect(api.fullscreen()?.hit?.id).toBe(hit5m.id);
+    expect(api.fullscreen()?.loading).toBe(false);
+
+    const fast5mSignal = (
+      vi.mocked(fetchSymbolChart).mock.calls.at(-1)?.[2] as { signal?: AbortSignal } | undefined
+    )?.signal;
+    expect(fast5mSignal?.aborted).toBe(false);
+  });
+
+  test("revisiting a cached tab paints instantly and does not refetch", async () => {
+    const hit1m = { ...makeHit(4, "2026-11-21"), timeframe: "1m" };
+    vi.mocked(fetchSymbolChart).mockImplementation(async (_symbol, tf) => {
+      if (tf === "1m") return tfPayload("1m", 222, [hit1m]);
+      return tfPayload("1D", 111, [oneDHit()]);
+    });
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromCard(oneDHit());
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+
+    api.changeFullscreenTimeframe("1m");
+    await settled(api);
+    expect(api.fullscreen()?.timeframe).toBe("1m");
+    expect(api.fullscreen()?.candles[0].c).toBe(222);
+    expect(api.fullscreen()?.hit?.id).toBe(hit1m.id);
+    const callsAfterWarm = vi.mocked(fetchSymbolChart).mock.calls.length;
+
+    // Revisit 1D (card-opened, candle phase cached only) — instant, no fetch.
+    api.changeFullscreenTimeframe("1D");
+    expect(api.fullscreen()?.timeframe).toBe("1D");
+    expect(api.fullscreen()?.loading).toBe(false);
+    expect(api.fullscreen()?.candles[0].c).toBe(111);
+    expect(api.fullscreen()?.hit?.id).toBe(oneDHit().id);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(callsAfterWarm);
+
+    // Revisit 1m (both phases cached) — also instant, no fetch.
+    api.changeFullscreenTimeframe("1m");
+    expect(api.fullscreen()?.timeframe).toBe("1m");
+    expect(api.fullscreen()?.loading).toBe(false);
+    expect(api.fullscreen()?.candles[0].c).toBe(222);
+    expect(api.fullscreen()?.hit?.id).toBe(hit1m.id);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(callsAfterWarm);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(callsAfterWarm);
+  });
+
+  test("a failed tab switch surfaces a retryable error and refresh recovers", async () => {
+    let fail5m = true;
+    const hit5m = { ...makeHit(5, "2026-11-20"), timeframe: "5m" };
+    vi.mocked(fetchSymbolChart).mockImplementation(async (_symbol, tf) => {
+      if (tf === "5m" && fail5m) throw new Error("candles down");
+      if (tf === "5m") return tfPayload("5m", 555, [hit5m]);
+      return tfPayload("1D", 111, [oneDHit()]);
+    });
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromCard(oneDHit());
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+
+    api.changeFullscreenTimeframe("5m");
+    await vi.waitFor(() => expect(api.fullscreen()?.chartError).toBe("request_failed"));
+    expect(api.fullscreen()?.chartNote).toBe("Could not load candles for KAYNES 5m.");
+    expect(api.fullscreen()?.candles).toEqual([]);
+    expect(api.fullscreen()?.hit).toBeNull();
+    expect(api.fullscreen()?.loading).toBe(false);
+
+    fail5m = false;
+    api.refreshSymbolChart();
+    await settled(api);
+    expect(api.fullscreen()?.timeframe).toBe("5m");
+    expect(api.fullscreen()?.chartError ?? null).toBeNull();
+    expect(api.fullscreen()?.candles[0].c).toBe(555);
+    expect(api.fullscreen()?.hit?.id).toBe(hit5m.id);
+  });
+
+  test("closing while a tab fetch is loading aborts it and a late response cannot paint", async () => {
+    const pending5m = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockImplementation((_symbol, tf) => {
+      if (tf === "1D") return Promise.resolve(tfPayload("1D", 111, [oneDHit()]));
+      return pending5m.promise;
+    });
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromCard(oneDHit());
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+
+    api.changeFullscreenTimeframe("5m");
+    const signal = (
+      vi.mocked(fetchSymbolChart).mock.calls.at(-1)?.[2] as { signal?: AbortSignal } | undefined
+    )?.signal;
+    expect(signal?.aborted).toBe(false);
+
+    api.closeFullscreen();
+    expect(api.fullscreen()).toBeNull();
+    expect(signal?.aborted).toBe(true);
+
+    pending5m.resolve(tfPayload("5m", 555, [{ ...makeHit(5, "2026-11-20"), timeframe: "5m" }]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(api.fullscreen()).toBeNull();
+    expect(getCachedSymbolChart("KAYNES", { timeframe: "5m" })).toBeNull();
   });
 });
 

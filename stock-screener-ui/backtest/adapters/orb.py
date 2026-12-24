@@ -1,10 +1,11 @@
 """ORB candle-engine adapter.
 
-Faithful array translation of ``ORBNautilusStrategy.on_bar`` /
-``_check_entry`` / ``_manage`` / ``_exit`` (backtest/strategies/orb.py)
-over :class:`backtest.candle_engine.CandleData` arrays. Fills are at the
-signal bar's close for entries and for SL/TP/EOD exits alike (the legacy
-``_exit`` always used ``float(bar.close)``), exactly as the old engine did.
+Faithful array translation of the legacy ``on_bar`` /
+``_check_entry`` / ``_manage`` / ``_exit`` logic that used to live in
+``backtest/strategies/orb.py`` over :class:`backtest.candle_engine.CandleData`
+arrays. Fills are at the signal bar's close for entries and for SL/TP/EOD
+exits alike (the legacy ``_exit`` always used ``float(bar.close)``), exactly
+as the old engine did.
 
 The optional ``days`` window only gates entries: the full frame is always
 simulated (opening ranges and position state keep their normal warm-up), and
@@ -17,7 +18,7 @@ from datetime import datetime, timedelta
 
 from trading.orb_utils import calculate_or_levels as utils_calculate_or_levels
 
-from backtest.candle_engine import build_trade_record
+from backtest.candle_engine import build_trade_record, is_daily_bar_frame
 
 
 def _normalise_days(value):
@@ -49,8 +50,8 @@ def orb_entry_window(days, first_session, last_session, today=None):
     Normally ``[today - days, today]``. A frame whose last session is before
     the window start (a replay of historical data) is evaluated over its own
     trailing ``days`` instead, so an old frame still tests the requested span
-    rather than silently trading nothing. Shared by the candle adapter, the
-    legacy nautilus strategy and the chart payload so all three agree.
+    rather than silently trading nothing. Shared by the candle adapter and the
+    chart payload so both agree.
     """
     days = _normalise_days(days)
     if days is None:
@@ -96,6 +97,14 @@ class OrbCandleAdapter:
         enable_shorts = bool(params.get("enable_shorts", False))
         cooldown_bars = int(params.get("cooldown_bars", 3))
         breakout_buffer_pct = float(params.get("breakout_buffer_pct", 0.3))
+
+        # Intraday-only: a daily bar never fills an opening range, so return
+        # the empty result explicitly rather than skipping every bar silently.
+        if is_daily_bar_frame(candles):
+            return []
+
+        mkt_open = 9 * 60 + 15
+        or_end = mkt_open + or_minutes
 
         trades: list[dict] = []
 
@@ -207,15 +216,14 @@ class OrbCandleAdapter:
                 or_defined = False
                 last_exit_bar = None
 
-            mkt_open = 9 * 60 + 15
-            or_end = mkt_open + or_minutes
-
             if cur_min < or_end:
-                # ist_datetime builds a pandas Timestamp + tz_convert per call,
-                # so compute it lazily only where read (here, entries); most bars discard it.
+                # Naive IST wall time: exactly what calculate_or_levels derives
+                # from the old tz-aware isoformat string (pre-open bars are
+                # appended as before and filtered out inside it), without
+                # building a pandas Timestamp per opening-range bar.
                 or_candles.append(
                     {
-                        "time": candles.ist_datetime(i).isoformat(),
+                        "time": datetime(date.year, date.month, date.day, hours[i], minutes[i]),
                         "open": opens[i],
                         "high": highs[i],
                         "low": lows[i],

@@ -336,7 +336,7 @@ async def compute_correlation(body: CorrelationRequest, user=Depends(get_current
         raise HTTPException(status_code=400, detail="period must be a positive number")
 
     cache_key = _make_cache_key(symbols, timeframe, int(period), period_unit)
-    cached = _read_cache(cache_key)
+    cached = await asyncio.to_thread(_read_cache, cache_key)
     if cached is not None:
         reordered = _reorder_cached_payload(cached, symbols, timeframe)
         if reordered is not None:
@@ -385,6 +385,6 @@ async def compute_correlation(body: CorrelationRequest, user=Depends(get_current
         meta=meta or {},
     )
 
-    _write_cache(cache_key, response.model_dump())
+    await asyncio.to_thread(_write_cache, cache_key, response.model_dump())
 
     return response

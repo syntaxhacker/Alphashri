@@ -224,9 +224,13 @@ async def test_concurrent_calls_share_cache_and_log_once(monkeypatch, caplog):
     assert after["source"] == "v2"
     assert options_module.spot_v3_unavailable() is True
     # Every in-flight call may race the first 404, but only one warning is
-    # logged and later polls skip v3 entirely.
+    # logged and later polls skip v3 entirely. The v3 attempt count is
+    # therefore bounded, not exact: a call that resolves its instrument key
+    # after the negative cache is armed skips v3. At least one call must have
+    # tried it (the cache starts empty); every call falls back to exactly one
+    # v2 read either way.
     v3_calls_after_gather = calls.count(options_module.UPSTOX_BASE_V3)
-    assert v3_calls_after_gather == 16
+    assert 1 <= v3_calls_after_gather <= 16
     assert len(_v3_warning_messages(caplog)) == 1
     assert calls.count(options_module.UPSTOX_BASE) == 17
 

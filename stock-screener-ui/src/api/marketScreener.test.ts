@@ -1236,6 +1236,19 @@ describe("fetchQuotes", () => {
     await expect(fetchQuotes(["A"])).rejects.toThrow("at most 20");
   });
 
+  test("unwraps a structured {code, message} detail instead of rendering an object", async () => {
+    mockFetchWithAuth.mockResolvedValueOnce(
+      mockResponse(
+        false,
+        { detail: { code: "too_many_symbols", message: "symbols accepts at most 20 symbols" } },
+        400,
+      ),
+    );
+    const error = await fetchQuotes(["A"]).catch((e: unknown) => e);
+    expect((error as Error).message).toBe("symbols accepts at most 20 symbols");
+    expect((error as Error).message).not.toContain("[object Object]");
+  });
+
   test("one failed batch does not reject the whole set; returns the partial set", async () => {
     const batch1 = Array.from({ length: MARKET_SYMBOL_CAP }, (_, i) => `SYM${i + 1}`);
     mockFetchWithAuth

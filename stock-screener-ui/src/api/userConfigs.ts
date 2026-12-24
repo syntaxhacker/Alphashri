@@ -8,6 +8,7 @@
 
 import { fetchWithAuth } from "../state/auth";
 import { API_BASE } from "@/api/config";
+import { parseErrorBody } from "./apiError";
 
 const USER_CONFIGS_API = `${API_BASE}/api/user-configs`;
 
@@ -43,14 +44,14 @@ export class UserConfigError extends Error {
 }
 
 async function failure(response: Response, fallback: string): Promise<UserConfigError> {
-  const body = (await response.json().catch(() => null)) as
-    | { detail?: unknown }
-    | null;
-  const detail = body && typeof body.detail === "string" ? body.detail : null;
+  const body = (await response.json().catch(() => null)) as unknown;
+  // `detail` may be prose or the global `{code, message}` envelope; keep the
+  // server code when it is there so 422/409 handling stays code-driven.
+  const { code: serverCode, detail } = parseErrorBody(body);
   return new UserConfigError(
-    detail ?? `${fallback} (HTTP ${response.status})`,
+    detail || `${fallback} (HTTP ${response.status})`,
     response.status,
-    detail ?? `http_${response.status}`,
+    serverCode ?? (detail || `http_${response.status}`),
     body,
   );
 }

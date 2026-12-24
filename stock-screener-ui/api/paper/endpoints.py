@@ -919,9 +919,13 @@ def get_paper_chart(
                         except ValueError:
                             _pk = None
                         if _pk is not None:
-                            _t = _db.query(TradeModel).filter(TradeModel.id == _pk).first()
+                            _t = _db.query(TradeModel).filter(
+                                TradeModel.id == _pk, TradeModel.user_id == uid
+                            ).first()
                     else:
-                        _t = _db.query(TradeModel).filter(TradeModel.uuid == str(trade_id)).first()
+                        _t = _db.query(TradeModel).filter(
+                            TradeModel.uuid == str(trade_id), TradeModel.user_id == uid
+                        ).first()
                 if _t is not None:
                     _row = _t.to_dict() if hasattr(_t, "to_dict") else _trade_to_dict(_t)
                     _row = _resolve_trade_bot_ids([_row])[0]

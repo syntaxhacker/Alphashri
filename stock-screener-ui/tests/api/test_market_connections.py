@@ -455,6 +455,36 @@ def test_prebuild_bg_failure_logged_not_raised(monkeypatch, caplog):
     assert "prebuild-secret" not in caplog.text
 
 
+def test_prebuild_is_opt_in_and_first_request_builds_lazily(auth_client, mock_loaders, monkeypatch):
+    """Default boot schedules no prebuild; the first request builds the graph."""
+    monkeypatch.delenv("MARKET_CONNECTIONS_PREBUILD", raising=False)
+    assert mc._maybe_prebuild_connections() is False
+    assert mock_loaders["snapshot"] == 0
+
+    resp = auth_client.get("/api/market/connections")
+    assert resp.status_code == 200, resp.text
+    assert mock_loaders["snapshot"] == 1
+
+
+def test_prebuild_warm_path_serves_same_payload_without_rebuild(
+    auth_client, mock_loaders, monkeypatch
+):
+    """When the prebuild is opted in, its consumer gets the cached graph back."""
+    monkeypatch.setenv("MARKET_CONNECTIONS_PREBUILD", "1")
+    mc._prebuild_connections_bg()  # exactly what the prebuild thread runs
+    assert mock_loaders["snapshot"] == 1
+    with mc._cache_lock:
+        warmed = mc._cache["payload"]
+
+    resp = auth_client.get("/api/market/connections")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert mock_loaders["snapshot"] == 1
+    assert body["meta"]["generated_at"] == warmed["meta"]["generated_at"]
+    assert body["nodes"] == warmed["nodes"]
+    assert body["edges"] == warmed["edges"]
+
+
 def test_disk_seed_served_stale_on_cold_and_rebuild_triggered(auth_client, mock_loaders, monkeypatch, tmp_path):
     path = _enable_disk(monkeypatch, tmp_path)
     first = auth_client.get("/api/market/connections").json()

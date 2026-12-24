@@ -71,6 +71,9 @@ _IDENTITY_ALIASES = {
 _lock = threading.Lock()
 _records: Optional[list[dict]] = None
 _index: Optional[dict[str, dict]] = None
+#: Set while one caller is downloading/parsing; the others wait on it instead
+#: of queueing behind the same network call under ``_lock``.
+_inflight: Optional[threading.Event] = None
 
 
 def _normalise(value: object) -> str:
@@ -191,16 +194,30 @@ def load_global_instruments() -> list[dict]:
     download falls back to the local cached copy. If neither is available the
     result is ``[]`` and nothing is latched, so a later call can retry instead
     of being stuck empty for the process lifetime.
+
+    The download, parse and disk-cache write all run outside ``_lock``: one
+    caller owns a load and publishes the finished records atomically, while
+    concurrent callers wait on that load instead of serialising under the lock.
     """
-    global _records, _index
+    global _records, _index, _inflight
 
     if _records is not None:
         return list(_records)
 
-    with _lock:
-        if _records is not None:
-            return list(_records)
+    while True:
+        with _lock:
+            if _records is not None:
+                return list(_records)
+            inflight = _inflight
+            if inflight is None:
+                inflight = threading.Event()
+                _inflight = inflight
+                break
+        inflight.wait()
+        # The owner published records or gave up; a failure latches nothing so
+        # the next call may retry.
 
+    try:
         try:
             records = _download_global_instruments()
         except Exception as exc:  # network/parse failure: use the local copy
@@ -219,9 +236,15 @@ def load_global_instruments() -> list[dict]:
             if records:
                 _write_cache(records)
 
-        _records = records
-        _index = _build_index(records)
+        with _lock:
+            _records = records
+            _index = _build_index(records)
         return list(records)
+    finally:
+        with _lock:
+            if _inflight is inflight:
+                _inflight = None
+        inflight.set()
 
 
 def global_instrument(name: str) -> Optional[dict]:

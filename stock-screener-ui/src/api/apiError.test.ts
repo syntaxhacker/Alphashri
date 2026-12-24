@@ -2,9 +2,12 @@ import { describe, expect, test } from "vitest";
 import {
   ApiError,
   CREDENTIAL_MISSING_MESSAGE,
+  apiErrorFromCode,
   apiErrorFromResponse,
   asApiError,
+  errorMessageFromBody,
   formatErrorDetail,
+  formatRetryWait,
   humanMessageForApiCode,
   isAbortError,
   kindFromStatus,
@@ -53,6 +56,63 @@ describe("apiErrorFromResponse", () => {
     expect(err.status).toBe(429);
     expect(err.kind).toBe("rate_limited");
     expect(err.retryAfterMs).toBe(12_000);
+  });
+
+  test("carries Retry-After on a structured 503 too", async () => {
+    const response = new Response(
+      JSON.stringify({
+        detail: {
+          code: "database_unavailable",
+          message: "The database is unavailable right now.",
+          retryable: true,
+        },
+      }),
+      { status: 503, headers: { "Retry-After": "5" } },
+    );
+    const err = await apiErrorFromResponse(response, "Request failed");
+    expect(err.status).toBe(503);
+    expect(err.code).toBe("database_unavailable");
+    expect(err.retryAfterMs).toBe(5_000);
+    expect(err.message).toBe("Database unavailable right now — retry shortly");
+    expect(err.message).not.toContain("database_unavailable");
+  });
+
+  test("maps tradingview_unavailable to plain words and an upstream kind", async () => {
+    const response = new Response(
+      JSON.stringify({
+        detail: {
+          code: "tradingview_unavailable",
+          message: "TradingView data source is unavailable.",
+          hint: "Retry shortly; if it persists, reconnect TradingView.",
+          retryable: true,
+        },
+      }),
+      { status: 503, headers: { "Retry-After": "60" } },
+    );
+    const err = await apiErrorFromResponse(response, "Request failed");
+    expect(err.code).toBe("tradingview_unavailable");
+    expect(err.kind).toBe("upstream");
+    expect(err.retryAfterMs).toBe(60_000);
+    expect(err.message).toBe("TradingView data source unavailable — retry shortly");
+    expect(err.message).not.toContain("{");
+  });
+
+  test("apiErrorFromCode keeps an SSE frame's code and maps its copy", () => {
+    const err = apiErrorFromCode(
+      "upstox_credential_missing",
+      "Upstox credential not configured.",
+      "Stream failed",
+    );
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.status).toBeNull();
+    expect(err.code).toBe("upstox_credential_missing");
+    expect(err.kind).toBe("credential_missing");
+    expect(err.message).toBe(CREDENTIAL_MISSING_MESSAGE);
+
+    const unknown = apiErrorFromCode("weird_code", "Upstream fell over", "Stream failed");
+    expect(unknown.message).toBe("Upstream fell over");
+    expect(unknown.kind).toBe("server");
+    expect(unknown.message).not.toContain("weird_code");
   });
 
   test("falls back to the default message on an unparseable body", async () => {
@@ -230,6 +290,117 @@ describe("dict-shaped error payloads", () => {
   });
 });
 
+describe("structured 429s", () => {
+  const CASES = [
+    {
+      name: "login throttle (no code, Retry-After)",
+      body: { detail: "Too many login attempts. Try again later." },
+      retryAfter: "30",
+      message: "Too many login attempts. Try again in 30s.",
+      code: null,
+      maxInFlight: null,
+    },
+    {
+      name: "backtest too_many_runs",
+      body: {
+        detail: {
+          code: "too_many_runs",
+          detail: "Too many backtests are already running for this account. Wait for one to finish and retry.",
+          max_in_flight: 2,
+        },
+      },
+      retryAfter: "10",
+      message: "Too many backtests are already running (2 at a time). Try again in 10s.",
+      code: "too_many_runs",
+      maxInFlight: 2,
+    },
+    {
+      name: "scan per-user limit",
+      body: {
+        detail: "too many concurrent chart-pattern scans for this user",
+        code: "user_scan_limit",
+        in_flight: 3,
+        max_in_flight: 3,
+      },
+      retryAfter: "10",
+      message: "Too many pattern scans are already running (3 at a time). Try again in 10s.",
+      code: "user_scan_limit",
+      maxInFlight: 3,
+    },
+    {
+      name: "/detect limit",
+      body: {
+        detail: "too many synchronous pattern checks for this user",
+        code: "too_many_detects",
+        in_flight: 2,
+        max_in_flight: 2,
+      },
+      retryAfter: "5",
+      message: "Too many pattern checks are already running (2 at a time). Try again in 5s.",
+      code: "too_many_detects",
+      maxInFlight: 2,
+    },
+    {
+      name: "replay limit",
+      body: {
+        detail: {
+          code: "replay_in_progress",
+          detail: "A replay is already running for this account.",
+          max_in_flight: 1,
+        },
+      },
+      retryAfter: "10",
+      message: "A replay is already running (1 at a time). Try again in 10s.",
+      code: "replay_in_progress",
+      maxInFlight: 1,
+    },
+  ] as const;
+
+  for (const c of CASES) {
+    test(`${c.name}: calm message, wait and metadata`, async () => {
+      const response = new Response(JSON.stringify(c.body), {
+        status: 429,
+        headers: { "Retry-After": c.retryAfter },
+      });
+      const err = await apiErrorFromResponse(response, "Request failed");
+      expect(err.status).toBe(429);
+      expect(err.kind).toBe("rate_limited");
+      expect(err.message).toBe(c.message);
+      expect(err.message).not.toContain("[object Object]");
+      expect(err.message).not.toContain("{");
+      expect(err.retryAfterMs).toBe(Number(c.retryAfter) * 1000);
+      expect(err.code).toBe(c.code);
+      expect(err.maxInFlight).toBe(c.maxInFlight);
+    });
+  }
+
+  test("without Retry-After the message carries no invented wait", async () => {
+    const response = new Response(JSON.stringify({ detail: "Too many login attempts." }), {
+      status: 429,
+    });
+    const err = await apiErrorFromResponse(response, "Request failed");
+    expect(err.retryAfterMs).toBeNull();
+    expect(err.message).toBe("Too many login attempts.");
+    expect(err.message).not.toContain("Try again in");
+  });
+
+  test("a 500 keeps the pre-429 contract (server detail, no rate-limit copy)", async () => {
+    const response = new Response(JSON.stringify({ detail: "database is locked" }), {
+      status: 500,
+    });
+    const err = await apiErrorFromResponse(response, "Request failed");
+    expect(err.message).toBe("database is locked");
+    expect(err.retryAfterMs).toBeNull();
+    expect(err.kind).toBe("server");
+  });
+
+  test("formatRetryWait is human at both scales", () => {
+    expect(formatRetryWait(5_000)).toBe("5s");
+    expect(formatRetryWait(65_000)).toBe("1m 5s");
+    expect(formatRetryWait(120_000)).toBe("2m");
+  });
+});
+
 describe("isAbortError / asApiError", () => {
   test("recognises AbortError from both DOMException and Error", () => {
     expect(isAbortError(new DOMException("Aborted", "AbortError"))).toBe(true);
@@ -283,6 +454,53 @@ describe("formatErrorDetail", () => {
     expect(formatErrorDetail("")).toBeNull();
     expect(formatErrorDetail(422)).toBe("422");
     expect(formatErrorDetail(null)).toBeNull();
+  });
+});
+
+describe("errorMessageFromBody", () => {
+  test("reads a plain string detail", () => {
+    expect(errorMessageFromBody({ detail: "unknown scope" }, "fallback")).toBe("unknown scope");
+  });
+
+  test("unwraps the global {code, message} envelope", () => {
+    expect(
+      errorMessageFromBody(
+        { detail: { code: "too_many_symbols", message: "symbols accepts at most 20 symbols" } },
+        "fallback",
+      ),
+    ).toBe("symbols accepts at most 20 symbols");
+  });
+
+  test("unwraps a legacy {code, detail} envelope", () => {
+    expect(
+      errorMessageFromBody({ detail: { code: "invalid_format", detail: "bad format" } }, "fallback"),
+    ).toBe("bad format");
+  });
+
+  test("renders validation arrays as field sentences", () => {
+    expect(
+      errorMessageFromBody(
+        { detail: [{ loc: ["body", "symbols"], msg: "List should have at most 500 items" }] },
+        "fallback",
+      ),
+    ).toBe("symbols: List should have at most 500 items");
+  });
+
+  test("falls back to a top-level error code body", () => {
+    expect(errorMessageFromBody({ error: "us_no_data", symbol: "AAPL" }, "fallback")).toBe(
+      "us_no_data",
+    );
+  });
+
+  test("never renders an object as [object Object]", () => {
+    const text = errorMessageFromBody({ detail: { code: "x", hint: "retry" } }, "fallback");
+    expect(text).toBe("fallback");
+    expect(text).not.toContain("[object Object]");
+  });
+
+  test("uses the fallback for an empty or unreadable body", () => {
+    expect(errorMessageFromBody(null, "fallback")).toBe("fallback");
+    expect(errorMessageFromBody({}, "fallback")).toBe("fallback");
   });
 });
 

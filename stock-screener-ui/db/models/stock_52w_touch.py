@@ -27,7 +27,6 @@ class Stock52WeekTouch(Base):
 
     __table_args__ = (
         UniqueConstraint('symbol', 'touched_date', name='uq_symbol_touched_date'),
-        Index('ix_stock_52week_touches_symbol_touched_date', 'symbol', 'touched_date'),
         # Screener recent-high lookup filters symbol IN (...) + is_high and
         # ranges on touched_date; is_high before the date keeps the range tight.
         Index('ix_stock52_touches_symbol_high_date', 'symbol', 'is_high', 'touched_date'),

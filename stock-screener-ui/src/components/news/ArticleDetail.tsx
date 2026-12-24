@@ -27,6 +27,7 @@ import {
 import * as palette from "@/ui/palette";
 import type { ArticleResponse, NewsItem, NewsSymbol } from "./news-types";
 import { formatTimeAgo } from "../../utils/ui-helpers";
+import { safeExternalUrl } from "../../utils/safeUrl";
 import { SentimentBadge } from "./SentimentBadge";
 import { ImpactScore } from "./ImpactScore";
 import { TradeIdeaCard } from "./TradeIdeaCard";
@@ -444,10 +445,10 @@ export function ArticleDetail(props: ArticleDetailProps) {
                         Retry
                       </Button>
                     </Show>
-                    <Show when={selected().sourceUrl}>
+                    <Show when={safeExternalUrl(selected().sourceUrl)}>
                       <Box className="ml-auto">
                         <Anchor
-                          href={selected().sourceUrl!}
+                          href={safeExternalUrl(selected().sourceUrl)!}
                           target="_blank"
                           rel="noopener noreferrer"
                           size="sm"

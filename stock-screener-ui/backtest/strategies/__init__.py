@@ -11,34 +11,18 @@ Available strategies:
 - Trendline + FVG Break: Trendline break confirmed by a fair-value gap
 """
 
-import importlib.util
 import os
 
-# The engine must be chosen before any strategy module is imported: the sim shim
-# injects nautilus_trader stand-ins into sys.modules, and each strategy binds its
-# base classes at import time. candle is the default and needs no external package;
-# nautilus is kept as an opt-in for A/B against the real engine.
-# This import-time RuntimeError is the canonical guard for a bogus
-# BACKTEST_ENGINE at process start. backtest.adapters.get_engine_name
-# re-reads the env dynamically and raises ValueError (same message) for
-# values changed after import; the two layers are intentionally distinct.
+# BACKTEST_ENGINE is retired: candle is the only engine. The env var is still
+# read so an explicit BACKTEST_ENGINE=candle keeps working for one release;
+# any other value fails loudly instead of silently running candle.
+# This import-time RuntimeError is the canonical guard at process start;
+# backtest.adapters.get_engine_name re-reads the env dynamically and raises
+# ValueError (same message) for values changed after import.
 _ENGINE = os.environ.get("BACKTEST_ENGINE", "candle")
-if _ENGINE not in ("nautilus", "sim", "candle"):
+if _ENGINE != "candle":
     raise RuntimeError(
-        f"BACKTEST_ENGINE must be 'nautilus' or 'sim' or 'candle', got {_ENGINE!r}"
-    )
-# "candle" is the default per-strategy adapter path and must NOT install the
-# sim shim. sim (explicit only) installs the shim as legacy fallback (and the
-# compat shim for on_bar-poking tests during migration). The nautilus branch
-# below is unchanged.
-if _ENGINE == "sim":
-    from backtest.sim import install as _install_sim
-
-    _install_sim()
-elif _ENGINE == "nautilus" and importlib.util.find_spec("nautilus_trader") is None:
-    raise RuntimeError(
-        "BACKTEST_ENGINE=nautilus requires nautilus_trader, which is not installed. "
-        "Use the default candle engine, or reinstall the package to A/B against it."
+        f"BACKTEST_ENGINE must be 'candle' (the only engine), got {_ENGINE!r}"
     )
 
 from .base import BaseStrategy, StrategyParam
@@ -66,7 +50,7 @@ class _LazyStrategy:
         return self._resolve()(*args, **kwargs)
 
 
-# Strategy registry — lazy-loaded to avoid importing nautilus_trader at import time
+# Strategy registry — lazy-loaded so strategy modules import after the engine choice
 STRATEGIES = {
     'orb': _LazyStrategy('orb', 'ORBStrategy'),
     'sr_breakout': _LazyStrategy('sr_breakout', 'SRBreakoutStrategy'),
@@ -76,7 +60,7 @@ STRATEGIES = {
     'smc': _LazyStrategy('smc', 'SMCStrategy'),
     'pattern_trade': _LazyStrategy('pattern_trade', 'PatternTradeStrategy'),
     'trendline_fvg': _LazyStrategy('trendline_fvg', 'TrendlineFvgStrategy'),
-    # Week-42 new-pattern research variants (pure-pandas daily, no nautilus).
+    # Week-42 new-pattern research variants (pure-pandas daily).
     'accum_breakout': _LazyStrategy('new_patterns_week42', 'AccumBreakoutStrategy'),
     'accum_adx_gated': _LazyStrategy('new_patterns_week42', 'AccumAdxGatedStrategy'),
     'gap_and_go': _LazyStrategy('new_patterns_week42', 'GapAndGoStrategy'),
@@ -100,9 +84,9 @@ def get_strategy(strategy_id: str):
 def list_strategies():
     """List all available strategies with their metadata.
 
-    A single strategy whose module fails to import (e.g. optional Nautilus deps
-    missing, or a test stubbing ``nautilus_trader``) is skipped instead of taking
-    down the whole listing endpoint.
+    A single strategy whose module fails to import (e.g. a test stubbing
+    ``nautilus_trader``) is skipped instead of taking down the whole listing
+    endpoint.
     """
     out = []
     for strategy_id, strategy_class in STRATEGIES.items():

@@ -1476,6 +1476,10 @@ _LEVEL_EXIT_CASES = [
     ("SHORT", 100.0, 101.0, 89.0, 105.0, 90.0, ("TP", 90.0)),
     ("LONG", 100.0, 111.0, 94.0, 95.0, 110.0, ("SL", 95.0)),  # both: stop first
     ("SHORT", 100.0, 106.0, 89.0, 105.0, 90.0, ("SL", 105.0)),
+    # Open gaps through the target: that fill happens first at the open, so a
+    # later intrabar stop touch must not override it.
+    ("LONG", 111.0, 112.0, 94.0, 95.0, 110.0, ("TP", 111.0)),
+    ("SHORT", 89.0, 106.0, 88.0, 105.0, 90.0, ("TP", 89.0)),
 ]
 
 

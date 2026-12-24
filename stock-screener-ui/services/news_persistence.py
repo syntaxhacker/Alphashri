@@ -18,6 +18,23 @@ from db.database import SessionLocal
 from db.models import NewsArticle, NewsSymbolMention
 from services.news_instrument_mapper import get_mapper, MappingResult
 
+#: Hard ceiling for a caller-supplied page size. The news tables grow with
+#: every fetched article, and ``.limit(None)`` is a no-op in SQLAlchemy, so an
+#: explicit bound here keeps a paged read paged no matter who calls the service
+#: (API routes already cap themselves at 50-100).
+MAX_PAGE_SIZE = 500
+
+
+def _bounded_limit(limit: Optional[int], default: int) -> int:
+    """Clamp a page size to ``[1, MAX_PAGE_SIZE]``; ``None``/invalid -> default."""
+    if limit is None:
+        return default
+    try:
+        value = int(limit)
+    except (TypeError, ValueError):
+        return default
+    return min(max(value, 1), MAX_PAGE_SIZE)
+
 
 class NewsPersistenceService:
     """Service for persisting and retrieving news articles."""
@@ -129,6 +146,7 @@ class NewsPersistenceService:
         """Get all articles mentioning a specific instrument."""
         db = SessionLocal()
         try:
+            limit = _bounded_limit(limit, 10)
             mentions = db.query(NewsSymbolMention).filter(
                 NewsSymbolMention.instrument_key == instrument_key
             ).order_by(NewsSymbolMention.article_id.desc()).offset(offset).limit(limit).all()
@@ -154,6 +172,7 @@ class NewsPersistenceService:
         """Get articles mentioning a symbol (by trading_symbol or code)."""
         db = SessionLocal()
         try:
+            limit = _bounded_limit(limit, 10)
             symbol_upper = symbol.upper()
             mentions = db.query(NewsSymbolMention).filter(
                 (NewsSymbolMention.trading_symbol == symbol_upper) |
@@ -181,6 +200,7 @@ class NewsPersistenceService:
         """Get recent articles within specified hours, sorted by publish date."""
         db = SessionLocal()
         try:
+            limit = _bounded_limit(limit, 50)
             since = datetime.now(timezone.utc) - timedelta(hours=hours)
             query = db.query(NewsArticle).filter(NewsArticle.fetched_at >= since)
             
@@ -232,6 +252,7 @@ class NewsPersistenceService:
         """Search articles by headline or content."""
         db = SessionLocal()
         try:
+            limit = _bounded_limit(limit, 20)
             articles = db.query(NewsArticle).filter(
                 (NewsArticle.headline.ilike(f'%{query}%')) |
                 (NewsArticle.content.ilike(f'%{query}%'))

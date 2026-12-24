@@ -695,3 +695,41 @@ def test_placeholder_rows_are_capped(api_env, monkeypatch):
         assert failed <= 3
     finally:
         db.close()
+
+
+def test_placeholder_prune_deletes_symbol_mappings_in_one_pass(api_env, monkeypatch):
+    """A pruned logo row must not leave its symbol mapping behind (404 image)."""
+    from api import logo_store
+    from db.models import StockSymbolLogo
+
+    factory = api_env["factory"]
+    monkeypatch.setattr("api.logo_store.SessionLocal", factory)
+    monkeypatch.setattr(logo_store, "PLACEHOLDER_MAX_ROWS", 2, raising=False)
+
+    for i in range(4):
+        db = factory()
+        try:
+            db.add(StockLogo(
+                logoid=f"old-{i}", content_type="image/svg+xml",
+                bytes=b"x", status="failed",
+            ))
+            db.add(StockSymbolLogo(symbol=f"SYM{i}", logoid=f"old-{i}"))
+            db.commit()
+        finally:
+            db.close()
+
+    db = factory()
+    try:
+        logo_store._prune_placeholder_rows(db)
+        db.commit()
+    finally:
+        db.close()
+
+    db = factory()
+    try:
+        remaining = {logoid for (logoid,) in db.query(StockLogo.logoid).all()}
+        mapped = {logoid for (logoid,) in db.query(StockSymbolLogo.logoid).all()}
+        assert db.query(StockLogo).count() == 2
+        assert mapped <= remaining
+    finally:
+        db.close()

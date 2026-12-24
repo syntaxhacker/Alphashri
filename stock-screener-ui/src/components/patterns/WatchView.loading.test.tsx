@@ -193,6 +193,48 @@ describe("WatchView loading states", () => {
     expect(alerts[0]).toHaveTextContent("watch exploded");
   });
 
+  test("the watch error offers Retry and recovers the panel", async () => {
+    let call = 0;
+    mockStreamWatch.mockImplementation(async (_query: unknown, handlers: any) => {
+      call += 1;
+      if (call === 1) {
+        handlers.onError?.(new Error("stream broke"));
+        return;
+      }
+      handlers.onMeta?.({ setup: "breakout", min_rel_volume: 0.7, updated_at: UPDATED_AT });
+      handlers.onItem?.(makeRow("RELIANCE", 1, "armed"));
+      handlers.onDone?.();
+    });
+    mockFetchWatch
+      .mockRejectedValueOnce(new Error("rest broke"))
+      .mockResolvedValue({
+        setup: "breakout",
+        min_rel_volume: 0.7,
+        updated_at: UPDATED_AT,
+        items: [makeRow("RELIANCE", 1, "armed")],
+      });
+
+    render(() => <WatchView universe="nifty500" timeframe="1D" />);
+    await waitFor(() => expect(screen.getByTestId("watch-error")).toHaveTextContent("rest broke"));
+    // No setup failure: the alert's action belongs to the watch load.
+    expect(screen.queryByTestId("watch-setups-error")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("watch-error-retry"));
+
+    await waitFor(() => expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument());
+    expect(screen.queryByTestId("watch-error")).not.toBeInTheDocument();
+  });
+
+  test("a setups-only failure has no watch Retry action to click", async () => {
+    mockFetchWatchSetups.mockRejectedValue(new Error("setups unavailable"));
+
+    render(() => <WatchView universe="nifty500" timeframe="1D" />);
+    await waitFor(() =>
+      expect(screen.getByTestId("watch-setups-error")).toHaveTextContent("setups unavailable"),
+    );
+    expect(screen.queryByTestId("watch-error-retry")).not.toBeInTheDocument();
+  });
+
   test("the loading panel is a single polite status", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {

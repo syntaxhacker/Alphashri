@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import type { PatternHitDTO, PatternSummary } from "@/types/chartPatterns";
-import { For, Show } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "solid-js";
 import { PatternsPage, type PatternsPageProps } from "./PatternsPage";
 
@@ -39,6 +39,12 @@ vi.mock("@/api/patternImages", () => ({
   fetchPatternImages: (...args: unknown[]) => fetchPatternImages(...args),
 }));
 
+// The watch toolbar polls live-loop health; unit tests keep it offline.
+vi.mock("@/components/patterns/useLiveStatus", () => ({
+  LIVE_STATUS_POLL_MS: 60000,
+  useLiveStatus: () => () => null,
+}));
+
 vi.mock("@/components/patterns/PatternGrid", () => ({
   PatternGrid: (props: any) => (
     <div data-testid="patterns-grid">
@@ -70,6 +76,13 @@ vi.mock("@/components/patterns/PatternFullscreenView", () => ({
     </Show>
   ),
 }));
+
+// Warm the lazy WatchPanel chunk before any timed interaction. A cold dynamic
+// import can outlast waitFor's poll window under load, failing the Watch-tab
+// click on import latency rather than a missing view.
+beforeAll(async () => {
+  await import("./page/WatchPanel");
+});
 
 function makeHit(overrides: Partial<PatternHitDTO> = {}): PatternHitDTO {
   return {
@@ -248,7 +261,45 @@ describe("PatternsPage watch tab", () => {
   test("controlled tab=watch renders the WatchView directly", async () => {
     r(() => <PatternsPage {...makeProps({ tab: "watch" })} />);
     await waitFor(() => expect(screen.getByTestId("watch-view")).toBeInTheDocument());
-    expect(screen.queryByTestId("patterns-grid")).not.toBeInTheDocument();
+    // The scan panel stays mounted (hidden) so switching back keeps its scroll.
+    expect(screen.getByTestId("patterns-panel-scan")).toHaveAttribute("hidden");
+    expect(screen.getByTestId("patterns-panel-watch")).not.toHaveAttribute("hidden");
+  });
+
+  test("keeps the scan panel mounted across tabs so its scroll survives the round trip", async () => {
+    const [tab, setTab] = createSignal<"scan" | "watch">("scan");
+    r(() => <PatternsPage {...makeProps({ tab: tab(), setTab })} />);
+    const scanPanel = await screen.findByTestId("patterns-panel-scan");
+    fireEvent.click(screen.getByTestId("patterns-tab-watch"));
+    await waitFor(() => expect(screen.getByTestId("watch-view")).toBeInTheDocument());
+    // Same DOM node, hidden - not a remount that would reset the table's scroll.
+    expect(screen.getByTestId("patterns-panel-scan")).toBe(scanPanel);
+    expect(scanPanel).toHaveAttribute("hidden");
+    fireEvent.click(screen.getByTestId("patterns-tab-scan"));
+    expect(screen.getByTestId("patterns-panel-scan")).toBe(scanPanel);
+    expect(scanPanel).not.toHaveAttribute("hidden");
+  });
+
+  test("keeps the watch panel mounted after the first visit so search and scroll survive", async () => {
+    const [tab, setTab] = createSignal<"scan" | "watch">("scan");
+    r(() => <PatternsPage {...makeProps({ tab: tab(), setTab })} />);
+    // Never visited: the lazy mount rule still holds (no watch work on load).
+    expect(screen.queryByTestId("watch-view")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("patterns-tab-watch"));
+    await waitFor(() => expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument());
+    const watchView = screen.getByTestId("watch-view");
+    fireEvent.input(screen.getByTestId("watch-search"), { target: { value: "REL" } });
+    await waitFor(() =>
+      expect(screen.getByTestId("watch-search")).toHaveValue("REL"),
+    );
+
+    fireEvent.click(screen.getByTestId("patterns-tab-scan"));
+    fireEvent.click(screen.getByTestId("patterns-tab-watch"));
+
+    // Same node, same typed filter - not a rebuild that would reset both.
+    expect(screen.getByTestId("watch-view")).toBe(watchView);
+    expect(screen.getByTestId("watch-search")).toHaveValue("REL");
   });
 
   test("watch tab exposes universe and timeframe controls wired to the page scope", async () => {
@@ -291,7 +342,9 @@ describe("PatternsPage watch tab", () => {
     expect(screen.queryByTestId("patterns-filter-modal")).not.toBeInTheDocument();
     fireEvent.keyDown(document.body, { key: "/" });
     const search = document.querySelector('[data-testid="patterns-results-search"]');
-    expect(document.activeElement).not.toBe(search);
+    // The scan panel stays mounted for scroll retention but is hidden on
+    // Watch, so its search box is unreachable there.
+    expect(search).not.toBeVisible();
   });
 
   test("controlled tab change calls setTab", async () => {

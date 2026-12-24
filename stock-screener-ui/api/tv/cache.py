@@ -416,7 +416,9 @@ def scan_frame_cached(
     """Return the frame for ``descriptor``, scanning at most once per TTL window.
 
     ``force`` bypasses the freshness check (not the singleflight, so concurrent
-    forces still share one scan). Exceptions are propagated to every waiter
+    forces still share one scan, and not the failure backoff: a forced call
+    during an upstream outage raises the stored error instead of adding one
+    more scan to a retry storm). Exceptions are propagated to every waiter
     but never stored in the cache; repeated failures arm a short per-descriptor
     backoff marker to prevent retry storms. The returned DataFrame is
     cache-owned and must be treated as read-only.
@@ -428,9 +430,9 @@ def scan_frame_cached(
             entry = _cache.get(key)
         if entry is not None and _fresh(entry, ttl_seconds, now):
             return entry.frame
-        marker = _active_failure(key, now)
-        if marker is not None:
-            raise marker.error
+    marker = _active_failure(key, now)
+    if marker is not None:
+        raise marker.error
 
     inf, am_winner = _claim(key)
     if not am_winner:
@@ -478,3 +480,13 @@ def clear() -> None:
     with _failure_lock:
         _failures.clear()
         _failure_streak.clear()
+
+
+def cache_stats() -> dict:
+    """Retained entries/bytes/rows of the frame cache (read by the memory valve)."""
+    with _cache_lock:
+        return {
+            "entries": len(_cache),
+            "bytes": int(_cache.nbytes),
+            "rows": int(_cache.nrows),
+        }

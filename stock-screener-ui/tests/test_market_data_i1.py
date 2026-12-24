@@ -98,7 +98,7 @@ def sdk(monkeypatch):
         def __init__(self, client):
             self.client = client
 
-        def get_market_quote_ohlc(self, interval=None, instrument_key=None):
+        def get_market_quote_ohlc(self, interval=None, instrument_key=None, **kwargs):
             with records["_lock"]:
                 records["active"] += 1
                 records["max_active"] = max(

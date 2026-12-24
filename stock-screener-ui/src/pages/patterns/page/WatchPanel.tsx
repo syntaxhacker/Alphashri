@@ -1,6 +1,7 @@
 import { Show } from "solid-js";
 import { Box, Tabs, Text } from "@/ui";
 import { WatchView } from "@/components/patterns/WatchView";
+import { useLiveStatus } from "@/components/patterns/useLiveStatus";
 import { PATTERNS_WATCH_INDIA_ONLY_GUIDANCE, type PatternsPageModel } from "./usePatternsPage";
 
 export type WatchPanelModel = Pick<
@@ -26,12 +27,17 @@ export type WatchPanelModel = Pick<
  */
 export function WatchPanel(props: { model: WatchPanelModel }) {
   const m = props.model;
+  // The watch toolbar reports a paused seed loop with its reason and time.
+  // The panel only exists after the Watch tab is opened, so this poll is
+  // bounded to sessions that actually visited Watch.
+  const liveStatus = useLiveStatus(() => true);
   // `usMarketActive` is the precise signal; doubles that only know the old
   // USA guard still get the (equally true) India-only notice from it.
   const indiaOnly = () => m.usMarketActive?.() ?? m.usaUnavailable?.() ?? false;
   return (
     <Tabs.Panel
       value="watch"
+      keepMounted
       data-testid="patterns-panel-watch"
       className="flex flex-1 min-h-0 flex-col overflow-hidden"
       style={{ "padding-top": 0, "padding-bottom": 0 }}
@@ -59,6 +65,7 @@ export function WatchPanel(props: { model: WatchPanelModel }) {
           minBaseDays={m.filters().min_base_days}
           onOpenSymbol={m.openFromSymbol}
           onChartPrefetch={m.prefetchSymbolChart}
+          liveStatus={liveStatus}
         />
       </Show>
     </Tabs.Panel>

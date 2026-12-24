@@ -169,6 +169,25 @@ async function installMocks(context, fixtures) {
       body: JSON.stringify({ detail: "refresh disabled in perf harness" }),
     }),
   );
+  // The catch-all `{}` above is not a LevelBook: the chart page reads
+  // `levelBook().levels`, so a shapeless body crashes the route before the
+  // chart mounts. Serve a valid empty book (no levels) like the backend does
+  // for a symbol with no fused levels.
+  await context.route("**/api/levels/**", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        schema_version: 1,
+        symbol: fixtures.symbol,
+        timeframe: DEFAULT_TF,
+        as_of: fixtures.as_of,
+        spot: null,
+        sources: [],
+        levels: [],
+      }),
+    }),
+  );
   await context.route("**/api/chart-patterns/timeframes**", (route) =>
     route.fulfill({
       status: 200,

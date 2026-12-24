@@ -45,6 +45,22 @@ Without both the user's approval **and** the `MAIN-AGENT EXCEPTION:` label, no e
 
 Everything below in this file describes the work; it does not grant the main agent a licence to perform it.
 
+## 🔁 Parallel lanes - checking and refilling
+
+How a multi-lane wave runs and how to keep it healthy.
+
+**Layout.** One sparse git worktree per lane: `/workspaces/perf-lanes/lane-NN`, branch `perf/lane-NN`, sharing the main checkout's `.venv`/`node_modules` through symlinks (never reinstall dependencies per lane).
+
+**Check a lane** - never trust a lane report alone, especially after a restart (a killed run can leave uncommitted work behind):
+- `git -C /workspaces/perf-lanes/lane-NN status --porcelain` - clean, or leftovers from a killed run
+- `git -C /workspaces/perf-lanes/lane-NN log --oneline -3` - did it really commit?
+- `git -C /workspaces/perf-lanes/lane-NN rev-parse --abbrev-ref HEAD` - is it on `perf/lane-NN`?
+- Count in-flight lanes from the subagent session list (idle flag), not by polling logs - never poll a running lane.
+
+**Refill one lane.** Exactly one task per lane. The brief must contain: repo + worktree path + branch; a start from the current integration branch (`git fetch origin && git reset --hard origin/<integration-branch>` - whatever branch the main agent is assembling, e.g. `perf/next-wave` during a wave; a lane branch is scratch and gets cherry-picked); "read AGENTS.md"; file ownership (only your files, never other worktrees or the main checkout); native tools; targeted tests only; commit on the lane branch and **never push/rebase/switch**; delete scratch DBs/`__pycache__`; and the <=10-line report (finding, fix, before/after numbers, tests+totals, risk, commit sha). The shared dev app (`:8765` API / `:5173` UI) is **read-only** for lanes - never restart it; anything that needs its own server uses private ports. Prefer independent areas per lane so cherry-picks stay conflict-free.
+
+**Integrate a lane.** Review the report against its diff (`git show <sha>`), then cherry-pick into the integration branch in the main checkout. On a conflict, combine both sides (never drop either intent), run the affected tests, then `git cherry-pick --continue`. Keep only structural wins or measured gains; otherwise report NOT-REPRODUCED. Pushes cancel the in-flight CI run, so push after a run finishes or batch several commits. Keep ~10 lanes in flight; pause refilling when the user asks or while a long CI run must finish.
+
 ## Start here
 
 - **[`docs/AGENT_QUICKSTART.md`](./docs/AGENT_QUICKSTART.md)** — commands, folder map, unit/E2E/backend recipes, fixtures. Read this before exploring the tree.
@@ -78,7 +94,7 @@ Everything below in this file describes the work; it does not grant the main age
 1. Branch from the latest `develop`; never commit on `develop`/`main`.
 2. Pre-PR gate: `bun run lint`, `bun run build`, `bun run typecheck`, targeted unit + E2E for the touched areas, `bun run audit:evidence` whenever `src/api/**` changed (every frozen manifest head must not predate the change — refresh via `--fix` in a clean worktree if the main tree's `src/api` is dirty; see fast-path item 10), exact screenshot-bypass marker check when bypassing (`<!-- screenshot-gate: skip -->` + Reason — free-text `BYPASS-SCREENSHOT` markers fail the gate, verified #581), the unconditional filesystem-scanning guards, and the test/perf/evidence audits in `## Integration & audit gates` when the change is a data path or UI work.
 3. `git push -u origin <branch>`, then `gh pr create --base develop`. The body lists areas changed, behaviour changes (auth, migrations), verification commands/counts, and a test plan.
-4. Wait for checks. PR-to-`develop` runs **E2E Smoke (22)** + frontend unit on changed test files only/lint + the **11,975-test Python fast tier across 6 shards** (`unit and not slow`) + GitGuardian; **E2E Full (16 shards) never runs on PR-to-develop**. Push to `main` / the 02:00 nightly schedule instead run the full **15,685-test exclusion sweep** (`not (slow or slow_testcontainers or integration or contract or e2e or testcontainers or postgres)`) across the same 6 shards — that is the debt alarm, not a PR gate (the full suite carries a known ~230-failure debt and is not a gate until green). Frontend unit on PR-to-develop gates only changed test files; the full 4-shard Vitest suite runs on PR-to-main/nightly. Full E2E is deliberately main-only: it runs on push to `main`, on PR-to-`main`, and on the 02:00 nightly schedule, because 16 shards are slow and the smoke set is the accepted gate for feature branches. There is **no `workflow_dispatch` trigger** in `test.yml`, so a branch cannot request the full suite — treat smoke plus the touched test files as the gate, and let the release PR to `main` run the rest.
+4. Wait for checks. PR-to-`develop` runs **E2E Smoke** (`@smoke`, develop only) + frontend unit on changed test files (plus co-located siblings of changed sources)/lint + the **11,975-test Python fast tier across 6 shards** (`unit and not slow`) + GitGuardian; **E2E Full (16 shards) never runs on PR-to-develop**. Push to `main` / the 02:00 nightly schedule instead run the full **15,685-test exclusion sweep** (`not (slow or slow_testcontainers or integration or contract or e2e or testcontainers or postgres)`) across the same 6 shards — that is the debt alarm, not a PR gate (the full suite carries a known ~230-failure debt and is not a gate until green). Frontend unit on PR-to-develop gates only changed test files; the full 4-shard Vitest suite runs on PR-to-main/nightly. Full E2E is deliberately main-only: it runs on push to `main`, on PR-to-`main`, and on the 02:00 nightly schedule, because 16 shards are slow and the smoke set is the accepted gate for feature branches. There is **no `workflow_dispatch` trigger** in `test.yml`, so a branch cannot request the full suite — treat smoke plus the touched test files as the gate, and let the release PR to `main` run the rest.
 5. **UI evidence and visual gate.** For user-visible UI changes, the implementer captures **1600×1000** screenshots (390 legacy/optional per the desktop-only standing rule below) for every changed mode/selector and loaded/loading/error/empty state, commits them under `docs/screenshots/<feature>/` with a manifest, and embeds the raw URLs in the PR body. An independent verifier grades the actual PNGs + running UI and fixes every defect it finds in the same session (recapture + regrade); the main agent records A+ as approver and is the sole git actor. **No `git commit`, `git push`, or PR before A+**; only A+ ships and a user rejection voids it. Superseded evidence is removed in the same commit, with PR body/comments naming only current files and the 200/404/folder-match checks passing. Capture/naming/manifest/replacement **and PR-body raw-URL table format**: `docs/SCREENSHOT_EVIDENCE.md`; gate: `UI_RULES.md` §7; evidence data authenticity: [`UI_RULES.md` §7.7](./UI_RULES.md#77-evidence-data-authenticity). **Every UI change also carries before/after evidence:** the PR body has a `state | before | after` table for each changed state at **1600×1000 night theme**, both images embedded as openable raw URLs (never a local path). "Before" is captured from the PR's base commit (for an uncommitted work-in-progress branch: from the branch tip before the change). If the main app server already serves the new code, run the base commit from a separate worktree on a second port and capture there — never `git checkout` the working tree. Stills are required; videos are optional. This adds to the A+ gate above; it does not replace the independent verifier.
 6. Merge with `gh pr merge <n> --merge` (preserves commit messages/measurements; do not squash a multi-commit bundle unless the user asks). Never `--admin`/bypass.
 7. `git switch develop && git pull --ff-only`; verify the merge commit and that the key files/fields actually landed.
@@ -147,7 +163,7 @@ Storybook is live and checked in via its config (`.storybook/main.ts`, `.storybo
 - **Package manager**: `uv` (faster than pip) — install deps with `uv pip install -r <requirements.txt>`
 - **Dependencies**: `../requirements.txt` (root) + `api/requirements.txt` (API-specific)
 - **`preciz` is skippable if unavailable** (verified 2026-12-05): `api/requirements.txt` pins `preciz @ git+https://github.com/syntaxhacker/preciz-agent.git@cli-sdk`, but the upstream `cli-sdk` ref no longer exists, so a full install fails at the fetch step (`couldn't find remote ref refs/tags/cli-sdk`). Nothing imports it — `grep -rn 'import preciz\|from preciz' api/ *.py` returns 0 hits. Skip it for local envs by installing from a filtered copy (`grep -v '^preciz' api/requirements.txt`); leave the line in `api/requirements.txt` untouched. Revisit only if something starts importing `preciz`.
-- **Note**: `nautilus-trader` is **no longer a dependency** (removed 2026-11-22). Backtests default to the candle engine (`backtest/candle_engine.py` + `backtest/adapters/`; see Backtest Engine § below) — `BACKTEST_ENGINE=sim` rollback is explicit and needs a restart, and `BACKTEST_ENGINE=nautilus` is opt-in A/B requiring a reinstall of the package.
+- **Note**: `nautilus-trader` is **no longer a dependency** (removed 2026-11-22); the local sim shim was deleted and `BACKTEST_ENGINE` retired on 2026-12-23. Backtests run the candle engine (`backtest/candle_engine.py` + `backtest/adapters/`; see Backtest Engine § below).
 - **`start.sh`**: auto-activates `.venv` before starting uvicorn; always use `./start.sh` to run both services. Logs saved to `logs/alphashri.log`.
 - **Test login**: email `qa@test.com` / password `qa123`
 - **Get token for curl**:
@@ -311,40 +327,30 @@ src/
 - **Trading costs**: `backtest/costs.py:calculate_trading_costs()` is the single source of truth. Both `runner_signals.py` and `paper_portfolio.py` use it — never use flat `trade_value * 0.0006`.
 - **Background screener tasks**: the prewarm task is started in the lifespan and gated to market hours. The scheduled 52W range batch was removed — data arrives via the release-sync watcher or an admin-triggered hard refresh — see the dedicated 52W section.
 
-## Backtest Engine (`backtest/candle_engine` + `backtest/adapters`; `backtest/sim` legacy)
+## Backtest Engine (`backtest/candle_engine` + `backtest/adapters`)
 
-- **Default engine is `candle` (post-flip)**: with `BACKTEST_ENGINE` unset,
+- **Single engine: `candle`**: with `BACKTEST_ENGINE` unset,
   backtests run the array adapters (`backtest/candle_engine.py`) for every
   strategy that has one — measured faster than legacy on large intraday
   frames (small/daily frames are noise-scale; the week42 delegating adapter
   claims no speedup — see its bullet below); results are identical to legacy
   (see parity guarantee below), and apart from the two deliberate logging
-  changes noted below only the execution path/speed changes. `BACKTEST_ENGINE=sim` forces the legacy
-  path and is the rollback (restart the server after changing the env —
-  there is no reload). `nautilus` remains opt-in A/B only and requires
-  reinstalling the package — a `nautilus` request without it raises a
-  named `RuntimeError` at import instead of silently leaving strategies
-  unavailable. `nautilus-trader` remains **no longer a dependency**;
-  `backtest/candle_engine.py` imports neither the shim nor any external
-  trading package (NumPy/pandas/`backtest/costs.py` only).
+  changes noted below only the execution path/speed changes. `BACKTEST_ENGINE`
+  is retired: unset or explicit `candle` both run candle (the explicit value
+  stays accepted for one release), and any other value fails loudly.
+  `backtest/candle_engine.py` imports no external trading package
+  (NumPy/pandas/`backtest/costs.py` only).
 - **Pool stays off in production**: the `/run` path runs sequentially
   (`PROCESS_POOL_ENABLED=False` for the run) and the pooled runner remains an
   env-gated draft, default-off pending a Redis-up soak — pooling stays off
   while the Redis-down limiter fail-opens.
-- **Env selection has two readers**: `backtest/strategies/__init__.py` reads
-  `BACKTEST_ENGINE` **once at import** (validates `sim|candle|nautilus`,
-  default `candle` (post-flip), and installs the `backtest/sim/` shim
-  **only for explicit `sim`** (post-flip); the real package is used only
-  for `nautilus`), while `backtest/adapters/__init__.py:get_engine_name()`
-  **re-reads the env on every call** (default `candle` (post-flip),
-  `ValueError` on a bogus value) and each strategy's dispatch checks it
-  per run — so tests toggle the path in-process with
-  `monkeypatch.setenv`, except that the import-time shim binding itself
-  cannot be retrofitted in-process (post-flip, a candle-start process has
-  no shim bound, so explicit-`sim` legs must run in a fresh
-  `BACKTEST_ENGINE=sim` subprocess). Bogus values fail loudly in both
-  layers (post-flip): `RuntimeError` at import, `ValueError` from
-  `get_engine_name()` (the ema/chaser helpers propagate it).
+- **Env validation has two readers**: `backtest/strategies/__init__.py` reads
+  `BACKTEST_ENGINE` **once at import** (default `candle`; only `candle` is
+  accepted), while `backtest/adapters/__init__.py:get_engine_name()`
+  **re-reads the env on every call** (`ValueError` on a non-candle value) and
+  each strategy's dispatch checks it per run. Bogus values fail loudly in
+  both layers: `RuntimeError` at import, `ValueError` from
+  `get_engine_name()`.
 - **CandleData semantics** (`backtest/candle_engine.py:CandleData.from_frame`):
   flat `float64` OHLCV arrays (volume zeros if the column is absent), aligned
   UTC `DatetimeIndex`, and precomputed `ist_hour`/`ist_minute`/`ist_date`.
@@ -435,20 +441,12 @@ src/
   cross-symbol `_last_adx` detail leak). `lookback_min` gating stays with
   the caller (`run()` skips short frames before dispatch) and exceptions
   propagate to dispatch's per-symbol `skipped_stocks` handling.
-- **Dispatch**: Core six (post-flip form, Commit-1 normalization landed)
+- **Dispatch**: Core six
   (`backtest/strategies/{orb,sr_breakout,ema_cross,smc,week52_chaser,week52_target}.py:run_single_stock_*`):
-  `get_engine_name() == "candle"` →
-  `get_adapter(id).run_on_candles(CandleData.from_frame(df_copy), resolved_params, symbol)`;
-  otherwise `_legacy_trades_on_frame(...)` — the legacy sim/nautilus engine
-  block extracted verbatim from each `run_single_stock_*`; the smc
-  nautilus-availability guard gates only this legacy branch, and the chaser
-  fallback candle classes are gone (direct `backtest.candle_engine` imports).
-  Week42 (`new_patterns_week42.py:_DailyBreakoutBase.run`): candle →
-  `get_adapter(self.strategy_id).run_symbol_result(CandleData.from_frame(df), params, sym)`;
-  otherwise the same `_run_symbol` directly on the fetched frame.
-  `nautilus` also falls through to the legacy blocks (the import-time
-  choice in `backtest/strategies/__init__.py` decides which
-  `nautilus_trader` they bind).
+  `get_adapter(id).run_on_candles(CandleData.from_frame(df_copy), resolved_params, symbol)`
+  with `validate_trades` at the boundary.
+  Week42 (`new_patterns_week42.py:_DailyBreakoutBase.run`):
+  `get_adapter(self.strategy_id).run_symbol_result(CandleData.from_frame(df), params, sym)`.
 - **Parity guarantee**: on the same frame + params, candle `trade_list` ==
   legacy `trade_list` field-for-field (exact floats, times, costs, hold
   duration, and strategy extras such as `pp`/`or_high`/`ema_*`/`52w_high`/`note`)
@@ -456,11 +454,9 @@ src/
   (CandleData semantics incl. NaT fail-fast, builder vs mixin, registry,
   fresh-interpreter no-nautilus import), the seven
   `tests/test_{orb,sr_breakout,ema_cross,smc,week52_chaser,week52_target,week42}_candle_parity.py`
-  (post-flip the six core files assert embedded legacy goldens on the
-  candle leg; week42 still toggles sim↔candle in-process because its
-  legacy path is pure-pandas and needs no shim binding), retained
-  `tests/test_backtest_shim_parity.py` (explicit-`sim` vs real nautilus in
-  separate subprocesses; real leg skips when the package is absent), and
+  (candle-only now: the six core files assert embedded legacy goldens on the
+  candle leg; week42 pins `candle` explicitly since its delegating adapter
+  needs no shim binding), and
   `tests/test_backtest_engine_switch.py` (subprocess env selection).
 - **Logging note**: the candle path accepts two deliberate logging changes
   vs legacy. `week52_target`'s legacy inner class `print`s (started /
@@ -470,36 +466,15 @@ src/
   `week52_chaser` filter-veto reasons are **retained** in the candle
   adapter as `logger.debug` on the legacy logger name (`backtest.strategies.week52_chaser`:
   indicators-not-precalculated / no-bar / ADX-NaN / RSI-NaN / volume-NaN);
-  threshold vetoes (ADX/RSI/volume) stay silent in both engines.
+  threshold vetoes (ADX/RSI/volume) stay silent in the adapter.
   Lookup-error handling is also retained fail-closed: the adapter's
   `filters_pass` try/except logs `logger.exception` ("lookup error
   (fail closed)") and returns false, mirroring legacy.
-- **Legacy fallback / rollback**: explicit `BACKTEST_ENGINE=sim` forces
-  the legacy path for the six core strategies (and the direct
-  `_run_symbol` path for week42) — that is the rollback, no code change
-  needed beyond restarting the server with the env set. The shim and
-  legacy blocks are **retained for rollback through wave 3**; their
-  removal is the wave-4 cleanup tracked in the shim inventory
-  (`backtest/sim/` deletion only together with the legacy excision steps
-  that stop importing it — never while explicit-`sim` rollback is needed).
-- **Still legacy (compat — do not delete yet)**: the inner
-  `*NautilusStrategy`/`*Config` classes and `NautilusBacktestMixin` /
-  `Week52NautilusMixin` (`backtest/strategies/{base,orb,sr_breakout,ema_cross,smc,week52_chaser,week52_target}.py`,
-  bound at import through the shim in explicit-`sim` processes (post-flip a
-  default/`candle` process binds no shim) and still poked by on_bar tests); the
-  `backtest/sim/` shim (installed only for explicit `sim` (post-flip));
-  and the nautilus helpers in `backtest/utils.py`
-  (`build_nautilus_equity_instrument`, `create_daily_bar_type`,
-  `wrangle_bars`, `make_backtest_engine`, `setup_venue_and_instrument`,
-  `add_bars_and_strategy` — used by the week52 legacy blocks; the intraday
-  legacy blocks inline the equivalent setup).
-- **Cleanup TODO (wave 4, only after the flip + soak)**: delete the
-  `_legacy_trades_on_frame` blocks, the inner classes/configs/mixins, and
-  the `backtest/utils.py` nautilus helpers; then delete `backtest/sim/`
-  with its shim tests; decide whether to keep or delete the
-  `BACKTEST_ENGINE` env itself; rename or alias
-  `normalize_df_for_nautilus` (shared by both paths today despite its
-  name — rename, do not delete).
+- **Retirement note**: `BACKTEST_ENGINE` is a no-op for one release
+  (explicit `candle` accepted); the env is removed entirely afterwards.
+  The sim shim, the legacy nautilus runtime and the nautilus helpers in
+  `backtest/utils.py` were deleted in waves 3-4 (2026-12-22/23) —
+  explicit-`sim` rollback no longer exists.
 - **Walk-forward**: `POST /api/backtest/walkforward`
   (`backtest/walkforward_api.py`, route in `api/backtest_routes.py`) runs
   rolling walk-forward validation over the candle adapters — parameters

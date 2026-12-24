@@ -31,6 +31,11 @@ from db.models import User, UserSession, StrategyConfig, BotConfig, bot_strategi
 from api.auth import hash_password
 
 
+@pytest.fixture(autouse=True)
+def _equity_bots_enabled_for_tests(monkeypatch):
+    """Trading-flow tests spawn bots; equity bots are opt-in (default off)."""
+    monkeypatch.setenv("EQUITY_BOTS_ENABLED", "1")
+
 
 @pytest.fixture
 def user(db: Session) -> User:

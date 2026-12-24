@@ -1,4 +1,4 @@
-import { createEffect, createSignal } from "solid-js";
+import { createEffect, createSignal, onCleanup } from "solid-js";
 import type { JSX } from "solid-js";
 
 interface UICopyButtonProps {
@@ -12,9 +12,9 @@ export function CopyButton(props: UICopyButtonProps) {
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   createEffect(() => {
-    return () => {
+    onCleanup(() => {
       if (timer) clearTimeout(timer);
-    };
+    });
   });
 
   const flashCopied = () => {

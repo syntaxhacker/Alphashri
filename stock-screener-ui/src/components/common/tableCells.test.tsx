@@ -1,8 +1,8 @@
 import { describe, expect, test, vi } from "vitest";
-import { createSignal } from "solid-js";
+import { createSignal, For } from "solid-js";
 import { render, screen, fireEvent } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
-import { NumCell, TextCell, BadgeCell, SymbolCell, DashCell, FlashValue } from "./tableCells";
+import { NumCell, TextCell, BadgeCell, SymbolCell, DashCell, FlashValue, __lastFlashedValueKeys } from "./tableCells";
 
 function cls(el: Element) {
   return el.className?.toString() ?? "";
@@ -234,5 +234,18 @@ describe("FlashValue", () => {
     expect(el).toHaveTextContent("₹1234.50");
     expect(el.className).toContain("text-right");
     expect(el.className).toContain("font-mono");
+  });
+
+  test("caps the module-level flash map and evicts the oldest key", () => {
+    render(() => (
+      <For each={Array.from({ length: 513 }, (_, i) => i)}>
+        {(i) => <FlashValue value={i} flashKey={`k${i}`} testId={`fv-${i}`} />}
+      </For>
+    ));
+
+    const keys = __lastFlashedValueKeys();
+    expect(keys).toHaveLength(512);
+    expect(keys).not.toContain("k0");
+    expect(keys[keys.length - 1]).toBe("k512");
   });
 });

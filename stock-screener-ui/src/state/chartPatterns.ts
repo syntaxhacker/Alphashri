@@ -6,6 +6,7 @@
  */
 
 import { createFieldSubscriber } from "./createSubscriber";
+import { onSessionReset } from "./session";
 import { API_BASE } from "../api/config";
 import { fetchWithAuth } from "./auth";
 import { ApiError, asApiError, isAbortError } from "../api/apiError";
@@ -43,6 +44,7 @@ import type { JobStatusFrame } from "../api/chartPatterns";
 import { normalizeFilterArray, normalizeSymbolList } from "../api/queryParams";
 import { normalizeHomeMarket } from "../config/homeMarket";
 import { clampLookbackBars } from "../config/patterns";
+import { deepEqual } from "../utils/equality";
 import { parseUtcTimestampMs } from "../utils/ui-helpers";
 import {
   evictPatternMatrixCache,
@@ -51,8 +53,26 @@ import {
 
 /** Poll cadence while a scan job is queued/running. */
 export const POLL_INTERVAL_MS = 2000;
+/**
+ * Delays between poll ticks for a queued/running scan. The first few ticks
+ * stay at 2s so a short job feels immediate, then 5s, then a 10s cap: a long
+ * scan can run for minutes and the status endpoint does not need 2s hits for
+ * its whole lifetime. The step index resets on job change and terminal status
+ * (`stopPolling`).
+ */
+const POLL_BACKOFF_MS = [POLL_INTERVAL_MS, POLL_INTERVAL_MS, POLL_INTERVAL_MS, 5000, 5000, 10_000];
 /** Coalesce streamed `onItem` appends into one store patch per flush window. */
 const STREAM_FLUSH_MS = 50;
+/**
+ * Flush window for the live pseudo-universe. Live hits trickle in for minutes
+ * (the backend live loop polls on a multi-second cadence) and every patch
+ * re-derives the whole feed downstream (newest-first merge, matrix rows, grid
+ * row map, …), so the cost is per notification, not per hit. One patch every
+ * 250ms keeps the pane visibly live at a fraction of that cost; a user waiting
+ * on an interactive query keeps the snappier 50ms window. The stream's end
+ * still flushes immediately (`onDone`/`onError`), so nothing is left pending.
+ */
+const LIVE_STREAM_FLUSH_MS = 250;
 /**
  * Silence bound for `/results/stream`: the timer starts at subscribe and is
  * reset by every `meta`/`item` frame, so a slow-but-progressing stream (a
@@ -101,6 +121,18 @@ export interface LiveLoopStatus {
   stale_total?: number | null;
   executor_fallback_total?: number | null;
   pool_workers?: number | null;
+  /** Why seeding is paused/throttled (`api_budget_reserve`, `live_seed_reserve`, `api_budget_exhausted`); null = running. */
+  seed_pause_reason?: string | null;
+  /** Symbols still missing a seed ring. */
+  seed_queue_depth?: number | null;
+  /** ISO stamp of the last seed pass that reported to the status registry. */
+  seed_last_pass_at?: string | null;
+  /** ISO stamp of the last poll cycle that completed cleanly (null until one does). */
+  last_success_at?: string | null;
+  /** Cumulative watchdog stall/recovery counter (0 = none). */
+  stall_count?: number | null;
+  /** ISO stamp of the last live WS frame (null until one arrives). */
+  ws_last_tick_at?: string | null;
   updated_at?: string | null;
 }
 
@@ -113,6 +145,41 @@ export async function fetchLiveStatus(): Promise<LiveLoopStatus | null> {
   const response = await fetchWithAuth(`${API_BASE}/api/chart-patterns/live/status`);
   if (!response.ok) return null;
   return (await response.json()) as LiveLoopStatus;
+}
+
+/** Rows in the read-only stored-hits fallback under the Live placeholder. */
+export const LIVE_FALLBACK_LIMIT = 5;
+/** Refetch the fallback while live stays paused at most this often. */
+const LIVE_FALLBACK_TTL_MS = 60_000;
+
+let liveFallbackKey: string | null = null;
+let liveFallbackAt = 0;
+
+/**
+ * Load the most recent stored pattern hits for the Live pane's read-only
+ * fallback. Reuses the existing `/results` stored-hit API (no new endpoint)
+ * with the live pseudo-universe omitted, so a paused live loop still shows
+ * real recent patterns instead of a dead pane. Deduped per timeframe for
+ * {@link LIVE_FALLBACK_TTL_MS}; failures are advisory and retried on the next
+ * call. Never touches the main results query/state.
+ */
+export function loadLiveFallbackHits(): Promise<void> {
+  const timeframe = state.timeframe || DEFAULT_TIMEFRAME;
+  const key = `${timeframe}|${LIVE_FALLBACK_LIMIT}`;
+  const now = Date.now();
+  if (liveFallbackKey === key && now - liveFallbackAt < LIVE_FALLBACK_TTL_MS) {
+    return Promise.resolve();
+  }
+  liveFallbackKey = key;
+  liveFallbackAt = now;
+  return fetchResults({ timeframe, limit: LIVE_FALLBACK_LIMIT, sort: "newest" })
+    .then((data) => {
+      if (liveFallbackKey !== key) return; // timeframe changed while in flight
+      patch({ liveFallbackHits: data.items.slice(0, LIVE_FALLBACK_LIMIT) });
+    })
+    .catch(() => {
+      if (liveFallbackKey === key) liveFallbackKey = null; // retry next call
+    });
 }
 
 /** Persisted live-bell preference: browser-notify on newly confirmed live hits. */
@@ -129,6 +196,23 @@ function readLiveBellEnabled(): boolean {
 let liveBellEnabled = readLiveBellEnabled();
 let liveBellSeedPending = false;
 const liveBellSeen = new Set<string>();
+/** Dedupe window, not a ledger: oldest identities are forgotten past this. */
+const LIVE_BELL_SEEN_MAX = 2000;
+
+function rememberLiveBellSeen(identity: string): void {
+  // Re-insert so Set order tracks recency, then evict the oldest.
+  liveBellSeen.delete(identity);
+  liveBellSeen.add(identity);
+  while (liveBellSeen.size > LIVE_BELL_SEEN_MAX) {
+    const oldest = liveBellSeen.values().next().value;
+    if (oldest === undefined) return;
+    liveBellSeen.delete(oldest);
+  }
+}
+
+// Test-only: bounded-set bookkeeping without driving a live stream.
+export const __rememberLiveBellSeen = rememberLiveBellSeen;
+export const __liveBellSeenKeys = () => [...liveBellSeen];
 
 export function isLiveBellEnabled(): boolean {
   return liveBellEnabled;
@@ -152,7 +236,7 @@ export function setLiveBellEnabled(enabled: boolean): void {
   }
   // Seed silently: hits already on screen plus the first incoming batch
   // (seed-pending until its flush) must not flood notifications.
-  for (const hit of state.results) liveBellSeen.add(liveBellIdentity(hit));
+  for (const hit of state.results) rememberLiveBellSeen(liveBellIdentity(hit));
   liveBellSeedPending = true;
   try {
     if (typeof Notification !== "undefined") {
@@ -167,12 +251,12 @@ function maybeNotifyLiveBell(hit: PatternHitDTO): void {
   if (!liveBellEnabled) return;
   const identity = liveBellIdentity(hit);
   if (liveBellSeedPending) {
-    if (hit.status === "confirmed") liveBellSeen.add(identity);
+    if (hit.status === "confirmed") rememberLiveBellSeen(identity);
     return;
   }
   // Forming hits are not recorded: the same identity confirming later must notify.
   if (hit.status !== "confirmed" || liveBellSeen.has(identity)) return;
-  liveBellSeen.add(identity);
+  rememberLiveBellSeen(identity);
   try {
     if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
     new Notification(`${hit.symbol} ${hit.pattern_name ?? hit.pattern_id} confirmed`, {
@@ -257,6 +341,13 @@ export interface ChartPatternsState {
   queuePosition: number | null;
   summary: PatternSummary | null;
   results: PatternHitDTO[];
+  /**
+   * Read-only recent stored hits shown under the Live placeholder while the
+   * live loop is paused/disabled (loaded via {@link loadLiveFallbackHits}).
+   * Deliberately separate from `results`: it never drives scans, filters,
+   * paging or chart opens.
+   */
+  liveFallbackHits: PatternHitDTO[];
   total: number;
   /**
    * Server offset of the loaded results window: rows before this offset are
@@ -301,6 +392,7 @@ function createInitialState(): ChartPatternsState {
     queuePosition: null,
     summary: null,
     results: [],
+    liveFallbackHits: [],
     total: 0,
     resultsOffset: 0,
     resultsHasMore: false,
@@ -318,7 +410,9 @@ function createInitialState(): ChartPatternsState {
 }
 
 let state: ChartPatternsState = createInitialState();
-let pollTimer: ReturnType<typeof setInterval> | null = null;
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
+/** Index into POLL_BACKOFF_MS; reset by stopPolling() (job change/terminal). */
+let pollTick = 0;
 let pollToken = 0;
 let jobStreamController: AbortController | null = null;
 let inflight = 0;
@@ -343,6 +437,10 @@ let symbolDetailGeneration = 0;
  * or failure - must not overwrite the newer scan's job/scanning state.
  */
 let scanGeneration = 0;
+/** Latest-wins for the active-jobs adoption (two catalog bootstraps). */
+let activeJobsGeneration = 0;
+/** Latest-wins for catalog registry loads (direct + bootstrap callers). */
+let catalogGeneration = 0;
 /** AbortController for the in-flight `/results/stream` connection (if any). */
 let resultsStreamController: AbortController | null = null;
 /**
@@ -363,6 +461,8 @@ type HitComparator = (a: PatternHitDTO, b: PatternHitDTO) => number;
 const inFlightResults = new Map<string, Promise<void>>();
 const inFlightSummaries = new Map<string, Promise<void>>();
 const inFlightScans = new Map<string, Promise<void>>();
+const inFlightActiveJobs = new Map<string, Promise<void>>();
+const inFlightCatalogs = new Map<string, Promise<void>>();
 let inFlightPoll: { jobId: string; promise: Promise<void> } | null = null;
 
 /**
@@ -488,6 +588,15 @@ export function mergeStreamedHits(
 ): PatternHitDTO[] {
   const cmp = comparatorForSort(sort);
   const sortedBatch = [...batch].sort(cmp);
+  if (existingSorted.length === 0) return sortedBatch;
+  if (sortedBatch.length === 0) return existingSorted;
+  // Append fast path: a batch that sorts entirely after the feed needs no
+  // comparison walk, just the concatenation (the merge below would copy the
+  // same references). `<= 0` keeps the merge's stability rule: on a full tie
+  // the existing element goes first.
+  if (cmp(existingSorted[existingSorted.length - 1], sortedBatch[0]) <= 0) {
+    return existingSorted.concat(sortedBatch);
+  }
   const merged: PatternHitDTO[] = [];
   let i = 0;
   let j = 0;
@@ -531,6 +640,312 @@ function mergeAppendedHits(
 }
 
 /**
+ * Structural equality of two streamed values. A re-sent payload is a freshly
+ * parsed object graph, so its nested arrays/objects never share references
+ * with the painted row: a reference-only field check would classify every
+ * re-emit as changed and defeat the no-op skip. Keeping the previous object
+ * only when the content is structurally equal is what makes downstream
+ * reference-keyed memos (`PatternGrid`'s `sameHit`) see no change at all.
+ */
+function sameContent(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) if (!sameContent(a[i], b[i])) return false;
+    return true;
+  }
+  const aRecord = a as Record<string, unknown>;
+  const bRecord = b as Record<string, unknown>;
+  const keys = new Set([...Object.keys(aRecord), ...Object.keys(bRecord)]);
+  for (const key of keys) {
+    if (!sameContent(aRecord[key], bRecord[key])) return false;
+  }
+  return true;
+}
+
+function sameHitContent(a: PatternHitDTO, b: PatternHitDTO): boolean {
+  return sameContent(a, b);
+}
+
+/**
+ * Merge a live batch into the sorted feed treating a re-emitted identity as an
+ * update of its row, not a second row (the live loop re-reports a setup as it
+ * evolves, and a reconnect replays the page):
+ *
+ * - unchanged payload: keep the object already in the feed (stable reference);
+ * - changed payload: drop the superseded row, merge the new object in order;
+ * - new identity: merge it in.
+ *
+ * `byIdentity` survives across flushes of one load so this costs nothing per
+ * hit beyond the batch walk. `replacing` is the same-query reload's first
+ * flush: the list is rebuilt from the batch, so unchanged hits are re-added
+ * (with their previous objects) instead of being dropped, and the map is
+ * re-seeded from the rebuilt list afterwards by the caller.
+ *
+ * Returns `existingSorted` itself when the batch changed nothing, so the
+ * caller can skip the store patch entirely.
+ */
+function mergeLiveHits(
+  existingSorted: PatternHitDTO[],
+  batch: PatternHitDTO[],
+  sort: string | undefined,
+  byIdentity: Map<string, PatternHitDTO>,
+  replacing: boolean,
+): PatternHitDTO[] {
+  const fresh: PatternHitDTO[] = [];
+  // One slot per identity in this batch: a later payload for the same identity
+  // updates the slot instead of appending a second row.
+  const staged = new Map<string, number>();
+  const superseded = new Set<string>();
+  for (const hit of batch) {
+    const identity = hitIdentity(hit);
+    const previous = byIdentity.get(identity);
+    if (previous && sameHitContent(previous, hit)) {
+      if (replacing && !staged.has(identity)) {
+        staged.set(identity, fresh.length);
+        fresh.push(previous);
+      }
+      continue;
+    }
+    if (previous) superseded.add(identity);
+    byIdentity.set(identity, hit);
+    const slot = staged.get(identity);
+    if (slot != null) fresh[slot] = hit;
+    else {
+      staged.set(identity, fresh.length);
+      fresh.push(hit);
+    }
+  }
+  if (fresh.length === 0) return existingSorted;
+  const kept =
+    superseded.size === 0 || existingSorted.length === 0
+      ? existingSorted
+      : existingSorted.filter((hit) => !superseded.has(hitIdentity(hit)));
+  return mergeStreamedHits(kept, fresh, sort);
+}
+
+/**
+ * Reconnect delays for the live results tail. `/results/stream` answers one
+ * page per response and closes it, so a live tail is a loop of short streams:
+ * the 3s base matches the poll it replaces, backs off while reconnects bring
+ * nothing new, and resets as soon as a connection merges a new/changed row.
+ * Bounded: a dead backend is retried every 15s, never hammered.
+ */
+export const LIVE_TAIL_BACKOFF_MS = [3000, 5000, 10_000, 15_000] as const;
+/** Hidden-tab wait; a `visibilitychange` wakes it early. */
+const LIVE_TAIL_HIDDEN_WAIT_MS = 60_000;
+/** Recheck while a regular results load owns the feed (see `runLiveResultsTail`). */
+const LIVE_TAIL_BUSY_WAIT_MS = 250;
+
+interface LiveResultsTail {
+  refs: number;
+  stopped: boolean;
+  controller: AbortController | null;
+  sleepTimer: ReturnType<typeof setTimeout> | null;
+  wake: (() => void) | null;
+  attempt: number;
+  byIdentity: Map<string, PatternHitDTO>;
+  removeVisibility: (() => void) | null;
+}
+
+let liveResultsTail: LiveResultsTail | null = null;
+
+/** One interruptible delay shared by the tail loop (visibility aborts it early). */
+function sleepLiveTail(tail: LiveResultsTail, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      if (tail.sleepTimer !== null) clearTimeout(tail.sleepTimer);
+      tail.sleepTimer = null;
+      tail.wake = null;
+      resolve();
+    };
+    tail.wake = done;
+    tail.sleepTimer = setTimeout(done, ms);
+  });
+}
+
+/**
+ * One `/results/stream` response: coalesce its items like a normal load, then
+ * merge them by identity. Never replaces the list (a regular load owns that,
+ * and aborts this connection first), so a reconnect can only add/update rows.
+ * Returns true when the painted feed actually changed.
+ */
+async function streamLiveResultsOnce(
+  tail: LiveResultsTail,
+  query: PatternsQuery,
+): Promise<boolean> {
+  const controller = new AbortController();
+  tail.controller = controller;
+  const uiSort = state.filters.sort;
+  const timeframe = state.timeframe;
+  let pending: PatternHitDTO[] = [];
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  let changed = false;
+  const current = (): boolean =>
+    !tail.stopped && liveResultsTail === tail && tail.controller === controller;
+
+  const flush = (): void => {
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    if (!current()) return;
+    const batch = pending;
+    pending = [];
+    if (batch.length === 0) return;
+    if (liveBellSeedPending) liveBellSeedPending = false;
+    const merged = mergeLiveHits(state.results, batch, uiSort, tail.byIdentity, false);
+    // An unchanged re-send (the server replays the page on every reconnect)
+    // returns the same array: no patch, no downstream render.
+    if (merged === state.results) return;
+    changed = true;
+    patch({ results: merged });
+  };
+  const scheduleFlush = (): void => {
+    if (flushTimer !== null) return;
+    flushTimer = setTimeout(flush, LIVE_STREAM_FLUSH_MS);
+  };
+  const armIdle = (): void => {
+    if (idleTimer !== null) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => controller.abort(), RESULTS_STREAM_IDLE_TIMEOUT_MS);
+  };
+
+  try {
+    armIdle();
+    await streamResults(query, {
+      signal: controller.signal,
+      onMeta: (meta) => {
+        if (!current()) return;
+        armIdle();
+        patch({
+          total: meta.total ?? 0,
+          // A re-parsed but equal summary must not wake its subscribers.
+          summary:
+            meta.summary && !deepEqual(meta.summary, state.summary)
+              ? meta.summary
+              : state.summary,
+          dataThrough: meta.data_through ?? state.dataThrough,
+        });
+      },
+      onItem: (item) => {
+        if (!current()) return;
+        armIdle();
+        maybeNotifyLiveBell(item);
+        if (!passesResultFilters(item, state.filters, timeframe)) return;
+        pending.push(item);
+        scheduleFlush();
+      },
+      onDone: flush,
+      onError: flush,
+    });
+  } catch {
+    // `streamResults` reports failures via `onError` and never throws in
+    // production; swallow anyway so one bad connection cannot kill the tail
+    // loop — the finally below flushes buffered items and the caller
+    // reconnects with backoff.
+  } finally {
+    // Aborted (release, hidden tab, superseding load, idle): the page is
+    // re-sent on reconnect, so buffered items are dropped, never half-merged.
+    if (!controller.signal.aborted) flush();
+    if (flushTimer !== null) clearTimeout(flushTimer);
+    if (idleTimer !== null) clearTimeout(idleTimer);
+    if (tail.controller === controller) tail.controller = null;
+  }
+  return changed;
+}
+
+async function runLiveResultsTail(tail: LiveResultsTail): Promise<void> {
+  while (!tail.stopped && liveResultsTail === tail) {
+    if (document.visibilityState === "hidden") {
+      await sleepLiveTail(tail, LIVE_TAIL_HIDDEN_WAIT_MS);
+      continue;
+    }
+    // A regular load owns the feed while it streams (it replaces the list);
+    // merging into its half-built window would interleave two identity maps.
+    if (state.streaming) {
+      await sleepLiveTail(tail, LIVE_TAIL_BUSY_WAIT_MS);
+      continue;
+    }
+    // Add/update only: reseeding from the painted feed means a row a regular
+    // load dropped cannot come back as an "unchanged" re-send.
+    tail.byIdentity.clear();
+    for (const hit of state.results) tail.byIdentity.set(hitIdentity(hit), hit);
+    const changed = await streamLiveResultsOnce(tail, resolveResultsQuery({ offset: 0 }));
+    if (tail.stopped || liveResultsTail !== tail) return;
+    // `attempt` indexes the delay after a no-progress connection. Progress
+    // waits only the base delay and arms the next step, so an active feed
+    // stays responsive without paying the base delay twice in a row.
+    const delayIndex = changed ? 0 : tail.attempt;
+    const delay = LIVE_TAIL_BACKOFF_MS[Math.min(delayIndex, LIVE_TAIL_BACKOFF_MS.length - 1)];
+    tail.attempt = changed
+      ? Math.min(1, LIVE_TAIL_BACKOFF_MS.length - 1)
+      : Math.min(tail.attempt + 1, LIVE_TAIL_BACKOFF_MS.length - 1);
+    await sleepLiveTail(tail, delay);
+  }
+}
+
+function stopLiveResultsTail(tail: LiveResultsTail): void {
+  tail.stopped = true;
+  tail.controller?.abort();
+  tail.controller = null;
+  tail.wake?.();
+  tail.removeVisibility?.();
+  tail.removeVisibility = null;
+}
+
+/**
+ * Keep one live results stream open while the live pane is mounted.
+ *
+ * The server emits `meta` → `item`… → `done` for one page and closes the
+ * response, so this is a self-renewing loop, not a single request: connect
+ * with the active query, merge every item by identity (an unchanged re-send
+ * keeps its painted object and patches nothing), reconnect after
+ * `done`/`error` with bounded backoff, and abort on release or while the tab
+ * is hidden. Reference-counted: each caller gets its own stop function.
+ */
+export function startLiveResultsTail(): () => void {
+  if (!liveResultsTail) {
+    const tail: LiveResultsTail = {
+      refs: 0,
+      stopped: false,
+      controller: null,
+      sleepTimer: null,
+      wake: null,
+      attempt: 0,
+      byIdentity: new Map(),
+      removeVisibility: null,
+    };
+    liveResultsTail = tail;
+    const onVisibility = (): void => {
+      if (tail.stopped) return;
+      if (document.visibilityState === "hidden") {
+        tail.controller?.abort();
+        return;
+      }
+      // Back in the foreground: skip the remaining backoff.
+      tail.attempt = 0;
+      tail.wake?.();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    tail.removeVisibility = () => document.removeEventListener("visibilitychange", onVisibility);
+    void runLiveResultsTail(tail);
+  }
+  const tail = liveResultsTail;
+  tail.refs += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    tail.refs = Math.max(0, tail.refs - 1);
+    if (tail.refs > 0) return;
+    if (liveResultsTail === tail) liveResultsTail = null;
+    stopLiveResultsTail(tail);
+  };
+}
+
+/**
  * `universe|timeframe` combinations we have already auto-requested a scan for
  * this session. Prevents repeatedly resubmitting a scan while an empty result
  * set is being viewed for a combo that genuinely has no hits yet.
@@ -558,7 +973,13 @@ function patch(partial: Partial<ChartPatternsState>): void {
   // action's `error: null`) must not wake the whole panel tree.
   const fields: ChartPatternsField[] = [];
   for (const field of Object.keys(next) as ChartPatternsField[]) {
-    if (!Object.is(state[field], next[field])) fields.push(field);
+    // The job poll rebuilds its DTO every 2-10s tick; only its content matters
+    // to consumers (all read fields), so a content-equal frame stays quiet.
+    const unchanged =
+      field === "job"
+        ? deepEqual(state.job, next.job ?? null)
+        : Object.is(state[field], next[field]);
+    if (!unchanged) fields.push(field);
   }
   if (fields.length === 0) return;
   state = { ...state, ...next };
@@ -790,8 +1211,16 @@ function baseQuery(): PatternsQuery {
 }
 
 /** Load timeframe registry, universes and pattern catalog, then initial data.
- * `force` bypasses the API layer's registry cache (the Retry / admin-edit path). */
-export async function loadCatalog(force = false): Promise<void> {
+ * `force` bypasses the API layer's registry cache (the Retry / admin-edit path).
+ * Concurrent loads with the same `force` share one request; only the latest
+ * load may patch state (latest-wins, so an older response cannot revert a
+ * newer catalog or its trailing loads). */
+export function loadCatalog(force = false): Promise<void> {
+  return joinInFlight(inFlightCatalogs, String(force), () => loadCatalogImpl(force));
+}
+
+async function loadCatalogImpl(force: boolean): Promise<void> {
+  const generation = ++catalogGeneration;
   const settleSeqAtStart = settleSeq;
   patch({ error: null });
   startLoading();
@@ -801,6 +1230,7 @@ export async function loadCatalog(force = false): Promise<void> {
       fetchUniverses(force),
       fetchPatternCatalog(force),
     ]);
+    if (generation !== catalogGeneration) return;
     const known = new Set(timeframes.map((tf) => tf.id));
     const seed =
       state.selectedTimeframes.length > 0 ? state.selectedTimeframes : [state.timeframe];
@@ -841,11 +1271,15 @@ export async function loadCatalog(force = false): Promise<void> {
       error: null,
     });
   } catch (error) {
+    if (generation !== catalogGeneration) return;
     if (isAbortError(error)) return;
     patch(failurePatch(error, "Failed to load chart-pattern catalog"));
   } finally {
     finishLoading();
   }
+
+  // A newer catalog load owns state and the trailing loads from here on.
+  if (generation !== catalogGeneration) return;
 
   // Skip a trailing loader whose identical query already settled during
   // this catalog fetch (the hydration pair): refetching it here is the
@@ -865,7 +1299,7 @@ export async function loadCatalog(force = false): Promise<void> {
     resultsAlreadySettled ? Promise.resolve() : loadResults({ offset: 0 }),
     loadActiveJobs(),
   ]);
-  maybeAutoScan();
+  if (generation === catalogGeneration) maybeAutoScan();
 }
 
 /**
@@ -1004,6 +1438,11 @@ async function loadResultsImpl(
   // is never sent to `/results` or `/results/stream`.
   const uiSort = state.filters.sort;
   const timeframe = state.timeframe;
+  // The live pseudo-universe gets the wider coalescing window (see
+  // LIVE_STREAM_FLUSH_MS); its scope is captured with the query, so a
+  // mid-stream universe switch (a superseded generation) cannot flip it.
+  const liveScope = isLiveUniverse(state.universe);
+  const flushWindowMs = liveScope ? LIVE_STREAM_FLUSH_MS : STREAM_FLUSH_MS;
   const query = resolveResultsQuery(overrides);
   const pageOffset = query.offset ?? 0;
   const append = options.append === true;
@@ -1015,6 +1454,10 @@ async function loadResultsImpl(
 
   const generation = ++resultsGeneration;
   resultsStreamController?.abort();
+  // The live tail shares this feed: a regular load supersedes its connection
+  // so two merges never interleave (the tail reconnects with the new query
+  // once this load settles).
+  liveResultsTail?.controller?.abort();
   const controller = new AbortController();
   resultsStreamController = controller;
   inFlightQuerySig = sig;
@@ -1055,13 +1498,23 @@ async function loadResultsImpl(
   let serverTotal = 0;
   let received = 0;
 
-  // Buffered streamed `onItem` appends, flushed once per `STREAM_FLUSH_MS`
-  // window (or immediately on done/error) so a 40+ item stream triggers ~one
+  // Buffered streamed `onItem` appends, flushed once per coalescing window
+  // (or immediately on done/error) so a 40+ item stream triggers ~one
   // store patch instead of one patch per item. Keeps the final list identical
   // to the unbatched behaviour; subscribers only see the coalesced result.
   let pendingItems: PatternHitDTO[] = [];
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
   let flushScheduled = false;
+  // Live identity index (see mergeLiveHits): seeded from the painted feed on
+  // first use, then carried across this load's flushes.
+  let liveByIdentity: Map<string, PatternHitDTO> | null = null;
+  const liveIdentityMap = (): Map<string, PatternHitDTO> => {
+    if (!liveByIdentity) {
+      liveByIdentity = new Map();
+      for (const hit of state.results) liveByIdentity.set(hitIdentity(hit), hit);
+    }
+    return liveByIdentity;
+  };
   const flushPending = (): void => {
     flushScheduled = false;
     flushTimer = null;
@@ -1076,18 +1529,35 @@ async function loadResultsImpl(
     // `state.results` is already ordered by `uiSort`; a same-query reload's
     // first batch replaces the stale list instead of merging into it. An
     // appended page always merges into the loaded window (deduped by hit).
-    const base = replaceOnFirstItem ? [] : state.results;
-    patch({
-      results: append
+    const replacing = replaceOnFirstItem;
+    const base = replacing ? [] : state.results;
+    let merged: PatternHitDTO[];
+    if (liveScope) {
+      // Live feeds replay and evolve rows, so an unchanged re-emit keeps its
+      // previous object (stable reference for downstream memos) and a changed
+      // one updates its row in place of duplicating it.
+      merged = mergeLiveHits(base, batch, uiSort, liveIdentityMap(), replacing);
+      if (replacing && merged.length > 0) {
+        // The rebuilt list is the new truth: forget identities it dropped.
+        const byIdentity = liveIdentityMap();
+        byIdentity.clear();
+        for (const hit of merged) byIdentity.set(hitIdentity(hit), hit);
+      }
+    } else {
+      merged = append
         ? mergeAppendedHits(base, batch, uiSort)
-        : mergeStreamedHits(base, batch, uiSort),
-    });
-    if (replaceOnFirstItem) replaceOnFirstItem = false;
+        : mergeStreamedHits(base, batch, uiSort);
+    }
+    if (replacing) replaceOnFirstItem = false;
+    // A batch of unchanged re-emits leaves the feed identical: notifying would
+    // only wake every derived slice for nothing.
+    if (merged === state.results) return;
+    patch({ results: merged });
   };
   const scheduleFlush = (): void => {
     if (flushScheduled) return;
     flushScheduled = true;
-    flushTimer = setTimeout(flushPending, STREAM_FLUSH_MS);
+    flushTimer = setTimeout(flushPending, flushWindowMs);
   };
   const flushNow = (): void => {
     if (flushTimer !== null) {
@@ -1279,14 +1749,21 @@ async function loadSummaryImpl(query: PatternsQuery): Promise<void> {
  * Adopt an in-flight job (if any) after a page reload. Prefers a queued/running
  * job for the current universe+timeframe; a job for another combo is only kept
  * as a fallback reference and must not flip `scanning` for this view.
+ * Concurrent callers share one request, and only the latest load may patch.
  */
-export async function loadActiveJobs(): Promise<void> {
+export function loadActiveJobs(): Promise<void> {
+  return joinInFlight(inFlightActiveJobs, "active", () => loadActiveJobsImpl());
+}
+
+async function loadActiveJobsImpl(): Promise<void> {
+  const generation = ++activeJobsGeneration;
   // A scan started while this request is in flight owns job/scanning now; this
   // bootstrap adoption must not replace it (or stop its poll).
-  const generationAtStart = scanGeneration;
+  const scanGenerationAtStart = scanGeneration;
   try {
     const jobs = await fetchActiveJobs();
-    if (generationAtStart !== scanGeneration) return;
+    if (generation !== activeJobsGeneration) return;
+    if (scanGenerationAtStart !== scanGeneration) return;
     const active = jobs.filter((job) => job.status === "queued" || job.status === "running");
     const matching = active.find(
       (job) => job.universe === state.universe && job.timeframe === state.timeframe,
@@ -1670,16 +2147,16 @@ async function triggerScanImpl(
     });
     void pollJob(response.job_id);
   } catch (error) {
-    if (isAbortError(error)) return;
     // A stale failure must not clear the newer scan's `scanning` or post its error.
     if (generation !== scanGeneration) return;
+    if (isAbortError(error)) return;
     if (error instanceof QueueFullError) {
       patch({
         scanning: false,
         error: error.message,
-        // The API raises QueueFullError only for 429; carry that status without
-        // changing the message the panel already renders.
-        apiError: new ApiError(error.message, 429),
+        // QueueFullError is an ApiError (429) carrying Retry-After and the
+        // capacity metadata, so the surface can gate its Retry honestly.
+        apiError: error,
         job: state.job
           ? { ...state.job, queue_position: null }
           : null,
@@ -1704,8 +2181,9 @@ export async function triggerReplayScan(
 
 function stopPolling(): void {
   pollToken += 1;
+  pollTick = 0;
   if (pollTimer !== null) {
-    clearInterval(pollTimer);
+    clearTimeout(pollTimer);
     pollTimer = null;
   }
   jobStreamController?.abort();
@@ -1789,8 +2267,12 @@ async function finishTerminalJob(job: JobDTO): Promise<void> {
 }
 
 async function runPollLoop(jobId: string, token: number): Promise<void> {
+  // One status request at a time: a slow fetchJob must not stack ticks. The
+  // timer keeps its cadence; an overlapping tick is simply skipped.
+  let tickRunning = false;
   const tick = async (): Promise<void> => {
-    if (token !== pollToken) return;
+    if (token !== pollToken || tickRunning) return;
+    tickRunning = true;
     try {
       const job = await fetchJob(jobId);
       if (token !== pollToken) return;
@@ -1825,22 +2307,35 @@ async function runPollLoop(jobId: string, token: number): Promise<void> {
         scanning: false,
         ...failurePatch(error, "Lost connection while polling scan job"),
       });
+    } finally {
+      tickRunning = false;
     }
+  };
+
+  const schedule = (): void => {
+    const delay = POLL_BACKOFF_MS[Math.min(pollTick, POLL_BACKOFF_MS.length - 1)];
+    pollTick += 1;
+    pollTimer = setTimeout(() => {
+      pollTimer = null;
+      if (token !== pollToken) return;
+      void tick();
+      // Re-arm after firing (like the old interval) so a slow request never
+      // stalls polling; a terminal tick's stopPolling() clears it.
+      if (token === pollToken && state.scanning) schedule();
+    }, delay);
   };
 
   await tick();
 
   if (token === pollToken && state.scanning) {
-    pollTimer = setInterval(() => {
-      void tick();
-    }, POLL_INTERVAL_MS);
+    schedule();
   }
 }
 
 /**
  * Track a job: stream its status while the job stream is available, else fall
- * back to polling every `POLL_INTERVAL_MS`. On completion (or failure) tracking
- * stops and the results/summary are refreshed. The poll loop is unchanged.
+ * back to polling (2s fast ticks, backing off to a 10s cap for long scans). On
+ * completion (or failure) tracking stops and the results/summary are refreshed.
  */
 export function pollJob(jobId: string): Promise<void> {
   if (inFlightPoll?.jobId === jobId) return inFlightPoll.promise;
@@ -2094,13 +2589,25 @@ export function resetChartPatternsState(): void {
   stopPolling();
   resultsStreamController?.abort();
   resultsStreamController = null;
+  if (liveResultsTail) {
+    const tail = liveResultsTail;
+    liveResultsTail = null;
+    tail.refs = 0;
+    stopLiveResultsTail(tail);
+  }
   inflight = 0;
   resultsGeneration = 0;
   summaryGeneration = 0;
+  symbolDetailGeneration = 0;
+  activeJobsGeneration = 0;
+  catalogGeneration = 0;
+  scanGeneration = 0;
   inFlightQuerySig = null;
   inFlightResults.clear();
   inFlightSummaries.clear();
   inFlightScans.clear();
+  inFlightActiveJobs.clear();
+  inFlightCatalogs.clear();
   inFlightPoll = null;
   settleSeq = 0;
   lastSettledResults = null;
@@ -2110,6 +2617,10 @@ export function resetChartPatternsState(): void {
   batchLookbackScanPending = false;
   autoScanRequested.clear();
   catalogBootstrap = null;
+  liveFallbackKey = null;
+  liveFallbackAt = 0;
   state = createInitialState();
   notify(ALL_FIELDS);
 }
+
+onSessionReset(resetChartPatternsState);

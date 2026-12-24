@@ -146,6 +146,22 @@ describe("OrderFlowPage", () => {
     expect(screen.queryByTestId("orderflow-unknown-side")).not.toBeInTheDocument();
   });
 
+  test("shows no day-change reading instead of a fabricated flat day", async () => {
+    render(() => <OrderFlowPage />);
+    await screen.findByTestId("orderflow-empty");
+    const change = screen.getByTestId("orderflow-stat-change");
+    expect(change).toHaveTextContent("—");
+    expect(change).not.toHaveTextContent("+0.00%");
+  });
+
+  test("prints a real day change when the session carries one", async () => {
+    mockedStatus.mockResolvedValue(sampleOrderFlowStatus({ running: true }) as never);
+    mockedSession.mockResolvedValue(sampleOrderFlowPayload() as never);
+    render(() => <OrderFlowPage />);
+    await screen.findByTestId("orderflow-footprint-canvas");
+    expect(screen.getByTestId("orderflow-stat-change")).toHaveTextContent("+0.20%");
+  });
+
   test("shows Checking… on the start button while broker status is pending", async () => {
     let resolveStatus!: (value: OrderFlowStatus) => void;
     const statusPromise = new Promise<OrderFlowStatus>((resolve) => {

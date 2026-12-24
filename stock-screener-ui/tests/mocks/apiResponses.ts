@@ -609,6 +609,31 @@ export const mockIdleOrderFlowStatus = {
 export async function setupApiMocks(page: import("@playwright/test").Page) {
   authStateByPage.set(page, false);
 
+  // Hermetic fallback on the CONTEXT, not the page: page-level mocks always
+  // take precedence over context routes, so every specific mock (registered
+  // before or after this call, by a spec or helper) still wins. Unmocked calls
+  // get the same 404 they get in CI, where no backend sits behind the Vite
+  // proxy. Without it they reach the running dev backend, whose 401 carries a
+  // Bearer challenge and ends the mocked session, bouncing the page to /login.
+  await page.context().route(
+    (url) => url.pathname.startsWith("/api/"),
+    (route) =>
+      route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Not Found" }),
+      }),
+  );
+
+  // The shell's global Spotlight host fetches the theme list on every route;
+  // honoring its 404 as a real error logs "Failed to fetch themes" as a
+  // console warning and trips console-clean audits (app-a11y.spec.ts).
+  await page.route(apiRoute("sector/themes"), (route) => {
+    const url = route.request().url();
+    if (!/\/api\/sector\/themes(\?|$)/.test(url)) return route.fallback();
+    return route.fulfill(json({ themes: [] }));
+  });
+
   // Mock auth endpoints
   await page.route(apiRoute("auth/me"), async (route) => {
     const isAuthenticated = authStateByPage.get(page) ?? false;
@@ -641,7 +666,24 @@ export async function setupApiMocks(page: import("@playwright/test").Page) {
     });
   });
 
+  // A 401 from refresh now ends the session (correct product behaviour), so
+  // the answer must follow the mocked auth state, not registration order:
+  // loginAsTestUser marks the page authenticated, and a later setupApiMocks
+  // call must not log it out again.
   await page.route(apiRoute("auth/refresh"), async (route) => {
+    if (authStateByPage.get(page)) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          access_token: "test_access_token_12345",
+          refresh_token: "test_refresh_token_12345",
+          token_type: "bearer",
+          expires_in: 86400,
+        }),
+      });
+      return;
+    }
     await route.fulfill({
       status: 401,
       contentType: "application/json",
@@ -737,6 +779,66 @@ export async function setupApiMocks(page: import("@playwright/test").Page) {
       body: JSON.stringify(mockIdleOrderFlowStatus),
     });
   });
+
+  // Holiday calendar and symbol logos are fetched by the home desk (and other
+  // routes). Unmocked they hit the shared 404 fallback and log a console
+  // error, failing the a11y/evidence honesty guards on /home.
+  await page.route(apiRoute("holidays"), async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ holidays: [] }),
+    });
+  });
+  await page.route(apiRoute("logos/symbol/*"), async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"></svg>',
+    });
+  });
+
+  // Saved UI configs (table prefs, sections, market filters…) are fetched by
+  // the shell and by any mounted table. Unmocked, the fake E2E token reaches
+  // the real backend, whose 401 with a Bearer challenge ends the mocked
+  // session (correct product behaviour) and bounces the page to /login. Serve
+  // a not-saved envelope so every scope keeps the in-app defaults; specs that
+  // exercise persistence register setupUserConfigMocks later and win.
+  await page.route(apiRoute("user-configs/[^/]+"), async (route) => {
+    const request = route.request();
+    const scope = new URL(request.url()).pathname.split("/").pop() ?? "";
+    if (request.method() === "DELETE") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true, scope, deleted: false }),
+      });
+      return;
+    }
+    let config: Record<string, unknown> = {};
+    if (request.method() === "PUT") {
+      try {
+        const body = JSON.parse(request.postData() ?? "{}") as { config?: unknown };
+        if (body.config && typeof body.config === "object") {
+          config = body.config as Record<string, unknown>;
+        }
+      } catch {
+        // Malformed write body: keep the empty default.
+      }
+    }
+    const saved = request.method() === "PUT";
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        scope,
+        version: 1,
+        saved,
+        updated_at: saved ? "2026-01-01T00:00:00" : null,
+        config,
+      }),
+    });
+  });
 }
 
 // Mock strategy config
@@ -794,6 +896,20 @@ export async function loginAsTestUser(page: import("@playwright/test").Page) {
     localStorage.setItem("alphashri_user", JSON.stringify(user));
     localStorage.setItem("alphashri_show_market_ticker", "true");
   }, testUser);
+
+  // The header breadth pill reads the market snapshot on every shell render;
+  // unmocked, the fake token reaches the real backend and 401s.
+  await page.route(apiRoute("market/snapshot**"), async (route) => {
+    if (route.request().url().includes("/stream")) {
+      await route.fulfill({ status: 204, body: "" });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ columns: [], rows: [] }),
+    });
+  });
 
   await page.route(apiRoute("auth/me"), async (route) => {
     await route.fulfill({

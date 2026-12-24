@@ -11,7 +11,9 @@ import dataclasses
 import inspect
 import json
 import logging
+import os
 import threading
+import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -19,6 +21,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from concurrent.futures import Future
+from concurrent.futures.process import BrokenProcessPool
 
 import chart_patterns.config as cp_config
 import chart_patterns.live as live_mod
@@ -34,7 +37,9 @@ from chart_patterns.live import (
     grade_hit_outcome,
     live_status_snapshot,
     poll_i1_once,
+    record_health,
     record_poll_stats,
+    record_seed_stats,
     seed_from_fetch,
 )
 
@@ -1009,6 +1014,182 @@ def test_seed_from_fetch_per_tf_default_bars(monkeypatch):
     assert all(store.has("AAA", tf) for tf in ("5m", "15m", "1h", "1D"))
 
 
+# --- seed_from_fetch cache-first -------------------------------------------
+
+
+@pytest.fixture
+def seed_cache(monkeypatch, tmp_path):
+    """Isolated candle disk cache + pinned clocks for cache-first seed tests."""
+    _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
+    candles_mod = live_mod._candle_cache_module()
+    monkeypatch.setattr(candles_mod, "CACHE_DIR", tmp_path / "candles")
+    monkeypatch.setattr(
+        candles_mod,
+        "_now_ist",
+        lambda: datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE),
+    )
+    import trading.utils as trading_utils
+
+    monkeypatch.setattr(trading_utils, "is_market_open", lambda *a, **k: False)
+    return tmp_path / "candles"
+
+
+def _write_seed_cache(symbol, tf, df, variant=None, meta=True):
+    """Write one candle cache entry (with/without the .meta sidecar)."""
+    candles_mod = live_mod._candle_cache_module()
+    path = candles_mod._cache_path(tf, symbol, variant=variant)
+    if meta:
+        candles_mod._write_cached(path, df, is_today=True)
+    else:
+        candles_mod.atomic_write_pickle(path, df)
+    assert path.exists(), path
+    return path
+
+
+def test_seed_from_fetch_serves_cache_hit_without_upstream(monkeypatch, seed_cache):
+    _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
+    store = RingStore()
+    _write_seed_cache("AAA", "5m", _tf_frame("5m", 60))
+
+    def fetch(*_a, **_k):
+        raise AssertionError("upstream fetch must not run on a cache hit")
+
+    assert seed_from_fetch(store, "AAA", ["5m"], fetch) is True
+    assert store.has("AAA", "5m")
+    assert len(store.frame("AAA", "5m")) == 60
+
+
+def test_seed_from_fetch_cache_miss_fetches_once_and_stores(monkeypatch, seed_cache):
+    _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
+    store = RingStore()
+    calls = []
+
+    def fetch(symbol, tf, lookback_bars=None):
+        calls.append((symbol, tf, lookback_bars))
+        return _tf_frame(tf, 60)
+
+    assert seed_from_fetch(store, "AAA", ["5m"], fetch) is True
+    assert calls == [("AAA", "5m", 375)]  # exactly one upstream fetch
+    assert store.has("AAA", "5m")
+
+
+def test_seed_from_fetch_half_cached_halves_upstream_fetches(monkeypatch, seed_cache):
+    symbols = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF"]
+    tfs = ("5m", "15m")
+    calls = []
+
+    def fetch(symbol, tf, lookback_bars=None):
+        calls.append((symbol, tf))
+        return _tf_frame(tf, 60)
+
+    # Before: nothing cached - every symbol/TF is one upstream fetch.
+    store = RingStore()
+    for sym in symbols:
+        assert seed_from_fetch(store, sym, tfs, fetch) is True
+    assert len(calls) == len(symbols) * len(tfs) == 12
+
+    # Half the symbol/TF units are now on disk.
+    cached = symbols[:3]
+    for sym in cached:
+        for tf in tfs:
+            _write_seed_cache(sym, tf, _tf_frame(tf, 60))
+
+    # After: cached units never reach upstream; the rest fetch once each.
+    calls.clear()
+    store = RingStore()
+    for sym in symbols:
+        assert seed_from_fetch(store, sym, tfs, fetch) is True
+    assert [c for c in calls if c[0] in cached] == []
+    assert len(calls) == (len(symbols) - len(cached)) * len(tfs) == 6
+    assert all(store.has(sym, tf) for sym in symbols for tf in tfs)
+
+
+def test_seed_from_fetch_ignores_short_cached_frame(monkeypatch, seed_cache):
+    """A below-min_bars cache entry is a miss: never seeded (poison rule)."""
+    _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
+    store = RingStore()
+    _write_seed_cache("AAA", "5m", _tf_frame("5m", 59))
+    calls = []
+
+    def fetch(symbol, tf, lookback_bars=None):
+        calls.append(tf)
+        return _tf_frame(tf, 60)
+
+    assert seed_from_fetch(store, "AAA", ["5m"], fetch) is True
+    assert calls == ["5m"]  # short cache did not count as a hit
+    assert len(store.frame("AAA", "5m")) == 60
+
+
+def test_seed_from_fetch_prefers_widest_cached_variant(monkeypatch, seed_cache):
+    _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
+    store = RingStore()
+    _write_seed_cache("AAA", "5m", _tf_frame("5m", 10))  # default, too short
+    _write_seed_cache("AAA", "5m", _tf_frame("5m", 300), variant="lb250")
+
+    def fetch(*_a, **_k):
+        raise AssertionError("the lb250 entry covers the seed; no upstream")
+
+    assert seed_from_fetch(store, "AAA", ["5m"], fetch) is True
+    assert len(store.frame("AAA", "5m")) == 300
+
+
+def test_seed_from_fetch_uses_stale_entry_as_last_resort(
+    monkeypatch, seed_cache, caplog
+):
+    """A no-meta (expired) entry still beats an upstream call, with a warning."""
+    _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
+    store = RingStore()
+    _write_seed_cache("AAA", "5m", _tf_frame("5m", 60), meta=False)
+
+    def fetch(*_a, **_k):
+        raise AssertionError("stale-but-readable cache must be used")
+
+    with caplog.at_level(logging.WARNING, logger="chart_patterns.live"):
+        assert seed_from_fetch(store, "AAA", ["5m"], fetch) is True
+    assert store.has("AAA", "5m")
+    assert any("stale candle cache" in r.getMessage() for r in caplog.records)
+
+
+def test_seed_from_fetch_ignores_dated_cache_entries(monkeypatch, seed_cache):
+    """An as-of dated entry is historical, never today's seed frame."""
+    _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
+    candles_mod = live_mod._candle_cache_module()
+    candles_mod.atomic_write_pickle(
+        candles_mod._cache_path("5m", "AAA", "2026-12-15"), _tf_frame("5m", 60)
+    )
+    store = RingStore()
+    calls = []
+
+    def fetch(symbol, tf, lookback_bars=None):
+        calls.append((symbol, tf, lookback_bars))
+        return _tf_frame(tf, 60)
+
+    assert seed_from_fetch(store, "AAA", ["5m"], fetch) is True
+    assert calls == [("AAA", "5m", 375)]
+
+
+def test_prune_keeps_stale_entry_as_seed_last_resort(monkeypatch, seed_cache):
+    """Retention (age/size) is not the freshness TTL: an expired-but-readable
+    entry survives prune and still seeds without an upstream call."""
+    _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
+    candles_mod = live_mod._candle_cache_module()
+    path = _write_seed_cache("AAA", "5m", _tf_frame("5m", 60), meta=False)
+    old_mtime = time.time() - 86400  # stale for seeding, well inside retention
+    os.utime(path, (old_mtime, old_mtime))
+    monkeypatch.setattr(candles_mod, "CACHE_MAX_AGE_DAYS", 14.0)
+    monkeypatch.setattr(candles_mod, "CACHE_MAX_BYTES", 0)
+    monkeypatch.setattr(candles_mod, "_last_prune_monotonic", 0.0)
+    monkeypatch.setattr(candles_mod, "CACHE_PRUNE_INTERVAL_SECONDS", 0.0)
+
+    candles_mod.prune_cache(force=True)
+    assert path.exists()
+
+    def fetch(*_a, **_k):
+        raise AssertionError("stale-but-readable cache must be the last resort")
+
+    assert seed_from_fetch(RingStore(), "AAA", ["5m"], fetch) is True
+
+
 # ---------------------------------------------------------------------------
 # frame_arrays / executor dispatch
 # ---------------------------------------------------------------------------
@@ -1382,6 +1563,141 @@ def test_dispatch_chunk_failure_falls_back_only_that_chunk():
     assert len(sink_keys) == 33
 
 
+class _BrokenExecutor:
+    """Executor whose submitted futures raise ``BrokenProcessPool``.
+
+    Mirrors a detect pool that died (workers killed under memory pressure):
+    ``submit`` itself succeeds, but every ``future.result()`` raises.
+    """
+
+    def __init__(self):
+        self.shutdown_calls: list[tuple] = []
+
+    def submit(self, fn, arg):
+        fut: Future = Future()
+        fut.set_exception(BrokenProcessPool("worker terminated abruptly"))
+        return fut
+
+    def shutdown(self, wait=True, cancel_futures=False):
+        self.shutdown_calls.append((wait, cancel_futures))
+
+
+def _pin_monotonic(monkeypatch, start: float = 1000.0) -> dict:
+    clock = {"now": start}
+    monkeypatch.setattr(live_mod, "_monotonic", lambda: clock["now"])
+    return clock
+
+
+def test_broken_process_pool_falls_back_inline_and_disposes(caplog):
+    """A dead pool: this chunk goes inline, the pool is disposed, warned once."""
+    frame = _seed_frame("2026-12-14 03:45", periods=60, freq="5min")
+    detect = _CountingDetect()
+    engine, _store = _sig_engine(frame, detect)
+    broken = _BrokenExecutor()
+    engine.executor = broken
+
+    with caplog.at_level(logging.WARNING, logger="chart_patterns.live"):
+        results, stats = engine.dispatch_jobs([("AAA", "5m")])
+
+    assert stats == {"batches": 1, "fallback_batches": 1}
+    assert set(results) == {("AAA", "5m")}
+    assert detect.calls == [("5m", "AAA", 60)]  # inline fallback ran
+    assert broken.shutdown_calls == [(False, True)]  # disposed once
+    assert engine.executor is None  # no factory: never resurrected
+    warned = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warned) == 1 and "broke" in warned[0].getMessage()
+
+    # Later dispatch: fully inline, no repeated pool warning, no re-dispose.
+    caplog.clear()
+    results2, stats2 = engine.dispatch_jobs([("BBB", "5m")])
+    assert stats2 == {"batches": 0, "fallback_batches": 0}
+    assert set(results2) == {("BBB", "5m")}
+    assert detect.calls == [("5m", "AAA", 60), ("5m", "BBB", 60)]
+    assert broken.shutdown_calls == [(False, True)]
+    assert not [r for r in caplog.records if r.levelno == logging.WARNING]
+
+
+def test_broken_pool_rebuilds_fresh_pool_on_next_dispatch(monkeypatch):
+    """After backoff, the next dispatch installs and uses a fresh pool."""
+    frame = _seed_frame("2026-12-14 03:45", periods=60, freq="5min")
+    detect = _CountingDetect()
+    clock = _pin_monotonic(monkeypatch)
+    fresh = _RecordingExecutor()
+    engine, _store = _sig_engine(
+        frame, detect, executor_factory=lambda: fresh
+    )
+    broken = _BrokenExecutor()
+    engine.executor = broken
+
+    _results, stats = engine.dispatch_jobs([("AAA", "5m")])
+    assert stats["fallback_batches"] == 1
+    assert engine.executor is None
+
+    # Backoff not elapsed yet: inline again, the factory is not consulted.
+    _results, stats = engine.dispatch_jobs([("BBB", "5m")])
+    assert stats == {"batches": 0, "fallback_batches": 0}
+    assert fresh.events == []
+    assert engine.executor is None
+
+    clock["now"] += live_mod._POOL_REBUILD_BASE_DELAY + 0.1
+    results, stats = engine.dispatch_jobs([("CCC", "5m")])
+    assert engine.executor is fresh  # fresh pool installed
+    assert stats == {"batches": 1, "fallback_batches": 0}
+    assert set(results) == {("CCC", "5m")}
+    assert fresh.events[0] == ("submit", 0)  # detection went through the pool
+    assert detect.calls == [("5m", "AAA", 60), ("5m", "BBB", 60)]
+
+
+def test_broken_pool_rebuild_backs_off_and_is_bounded(monkeypatch):
+    """Failed rebuilds back off exponentially and stop after the attempt cap."""
+    frame = _seed_frame("2026-12-14 03:45", periods=60, freq="5min")
+    clock = _pin_monotonic(monkeypatch)
+    factory_calls: list[int] = []
+
+    def failing_factory():
+        factory_calls.append(len(factory_calls) + 1)
+        raise RuntimeError("no more workers")
+
+    engine, _store = _sig_engine(
+        frame, _CountingDetect(), executor_factory=failing_factory
+    )
+    engine.executor = _BrokenExecutor()
+    engine.dispatch_jobs([("S0", "5m")])  # detects breakage, arms 30s backoff
+
+    # Not due: no attempt.
+    engine.dispatch_jobs([("S1", "5m")])
+    assert factory_calls == []
+
+    for i in range(live_mod._POOL_REBUILD_MAX_ATTEMPTS):
+        expected = min(
+            live_mod._POOL_REBUILD_BASE_DELAY * (2 ** i),
+            live_mod._POOL_REBUILD_MAX_DELAY,
+        )
+        clock["now"] += expected + 0.1
+        engine.dispatch_jobs([(f"S{i + 2}", "5m")])
+        assert len(factory_calls) == i + 1
+
+    # Cap reached: even long after the last backoff, no further attempts.
+    clock["now"] += 10_000
+    engine.dispatch_jobs([("S99", "5m")])
+    assert len(factory_calls) == live_mod._POOL_REBUILD_MAX_ATTEMPTS
+
+
+def test_healthy_executor_never_consults_factory():
+    frame = _seed_frame("2026-12-14 03:45", periods=60, freq="5min")
+    calls: list[int] = []
+    engine, _store = _sig_engine(
+        frame, _CountingDetect(), executor_factory=lambda: calls.append(1)
+    )
+    executor = _RecordingExecutor()
+
+    results, stats = engine.dispatch_jobs([("AAA", "5m")], executor)
+
+    assert stats == {"batches": 1, "fallback_batches": 0}
+    assert set(results) == {("AAA", "5m")}
+    assert calls == []
+
+
 def test_worker_init_pdeathsig_shape_not_invoked():
     # Only shape-checked: invoking prctl PR_SET_PDEATHSIG in-process would
     # tie the test runner's lifetime to its parent - never call it here.
@@ -1498,7 +1814,8 @@ _LIVE_STATUS_KEYS = {
     "enabled", "last_poll_at", "last_poll_duration_s", "seeded_symbols",
     "total_symbols", "appended_last", "detections_last", "detections_per_min",
     "gaps_total", "stale_total", "executor_fallback_total", "pool_workers",
-    "updated_at",
+    "seed_pause_reason", "seed_queue_depth", "seed_last_pass_at", "updated_at",
+    "last_success_at", "stall_count", "ws_last_tick_at",
 }
 
 
@@ -1564,6 +1881,52 @@ def test_record_poll_stats_fields_totals_and_rate(monkeypatch):
     assert snap["executor_fallback_total"] == 4
     assert snap["detections_per_min"] == 3.0  # (10+5) over the 5-min window
     assert snap["last_poll_duration_s"] == 0.0  # no duration in stats
+
+
+def test_record_seed_stats_updates_seed_fields_without_poll_counters(monkeypatch):
+    _reset_live_status(monkeypatch, mono=[1000.0])
+    record_poll_stats({"appended": 3, "detections": 2}, 10, 100, 2)
+    snap = record_seed_stats(
+        25, 501, pause_reason="api_budget_reserve", queue_depth=476
+    )
+    assert set(snap) == _LIVE_STATUS_KEYS
+    assert snap["seeded_symbols"] == 25
+    assert snap["total_symbols"] == 501
+    assert snap["seed_pause_reason"] == "api_budget_reserve"
+    assert snap["seed_queue_depth"] == 476
+    assert snap["seed_last_pass_at"] is not None
+    # Poll counters survive a seed recording: the two writers are disjoint.
+    assert snap["appended_last"] == 3
+    assert snap["detections_last"] == 2
+
+    # Clearing the throttle clears the reason; garbage counters clamp to 0.
+    snap = record_seed_stats(-1, "junk", pause_reason=None, queue_depth=-5)
+    assert snap["seed_pause_reason"] is None
+    assert snap["seeded_symbols"] == 0
+    assert snap["total_symbols"] == 0
+    assert snap["seed_queue_depth"] == 0
+
+
+def test_record_health_sets_success_stamp_and_stall_count(monkeypatch):
+    _reset_live_status(monkeypatch, mono=[1000.0])
+    record_poll_stats({"appended": 3}, 10, 100, 2)
+    snap = record_health(
+        success=True, stall_count=2, ws_last_tick_at="2026-12-23T05:00:00+00:00"
+    )
+    assert set(snap) == _LIVE_STATUS_KEYS
+    assert snap["last_success_at"] is not None
+    assert pd.Timestamp(snap["last_success_at"]).tzinfo is not None
+    assert snap["stall_count"] == 2
+    assert snap["ws_last_tick_at"] == "2026-12-23T05:00:00+00:00"
+    # Poll counters and updated_at stay owned by the poll recorder.
+    assert snap["appended_last"] == 3
+    assert snap["updated_at"] == snap["last_poll_at"]
+
+    # A failure-only recording never clears the last success/tick; garbage clamps.
+    snap = record_health(success=False, stall_count="junk")
+    assert snap["last_success_at"] is not None
+    assert snap["ws_last_tick_at"] == "2026-12-23T05:00:00+00:00"
+    assert snap["stall_count"] == 0
 
 
 def test_live_status_detections_window_prunes_in_snapshot_and_record(monkeypatch):

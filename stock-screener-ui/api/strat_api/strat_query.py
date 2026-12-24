@@ -1,7 +1,7 @@
 import asyncio
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from db.database import get_db
@@ -96,17 +96,25 @@ def _sync_get_strategy_variations(db, strategy_id):
     return parent, variations
 
 
-def _sync_list_bots(db):
-    bots = db.query(BotConfig).order_by(BotConfig.name).all()
+def _sync_list_bots(db, user_id):
+    bots = (
+        db.query(BotConfig)
+        .filter(BotConfig.user_id == user_id)
+        .order_by(BotConfig.name)
+        .all()
+    )
     return bots
 
 
-def _sync_get_bot(db, bot_id):
+def _sync_get_bot(db, bot_id, user_id):
     from api.bots_api.bots_router import resolve_bot_id
     numeric_id = resolve_bot_id(bot_id, db)
     if numeric_id is None:
         return None
-    bot = db.query(BotConfig).filter(BotConfig.id == numeric_id).first()
+    bot = db.query(BotConfig).filter(
+        BotConfig.id == numeric_id,
+        BotConfig.user_id == user_id,
+    ).first()
     return bot
 
 
@@ -212,7 +220,7 @@ async def get_strategy_performance(
 
 async def get_strategy_trades(
     strategy_id: int,
-    limit: int = 50,
+    limit: Annotated[int, Query(ge=1, le=500)] = 50,
     include_test: bool = True,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
@@ -265,8 +273,8 @@ async def list_bots(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """List all bot configurations."""
-    bots = await asyncio.to_thread(_sync_list_bots, db)
+    """List the current user's bot configurations."""
+    bots = await asyncio.to_thread(_sync_list_bots, db, user.id)
 
     return {
         "bots": [b.to_dict() for b in bots],
@@ -279,8 +287,8 @@ async def get_bot(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Get a specific bot configuration."""
-    bot = await asyncio.to_thread(_sync_get_bot, db, bot_id)
+    """Get one of the current user's bot configurations."""
+    bot = await asyncio.to_thread(_sync_get_bot, db, bot_id, user.id)
 
     if not bot:
         raise HTTPException(status_code=404, detail="Bot not found")

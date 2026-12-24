@@ -7,6 +7,7 @@ import {
   setupSectorMocks,
 } from "../mocks/apiResponses";
 import { json } from "../mocks/routeHelper";
+import { setupBotApiMocks } from "./helpers/botHelpers";
 
 /**
  * One case per route in src/App.tsx. Param routes use a representative value
@@ -123,7 +124,7 @@ const CRITICAL_ROUTES: RouteCase[] = [
   { path: "/home", ready: '[data-testid="home-page"]' },
   { path: "/screener", ready: '[data-testid="screener-page"]' },
   { path: "/backtest", ready: '[data-testid="backtest-view"]' },
-  { path: "/paper", ready: '[data-testid="paper-trading-view"]' },
+  { path: "/paper", ready: '[data-testid="paper-trading-view"]', setup: setupBotApiMocks },
   { path: "/replay", ready: '[data-testid="replay-page"]' },
   { path: "/strategy-runner", ready: '[data-testid="strategy-runner-page"]' },
   { path: "/sector", ready: '[data-testid="sector-analysis-view"]', setup: setupSectorMocks },

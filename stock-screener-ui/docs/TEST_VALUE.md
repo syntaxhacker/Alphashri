@@ -11,8 +11,8 @@ evidence, and a current value — "not measured yet" is an honest value, not a g
 | --- | --- | --- |
 | Frontend unit (vitest) | **13,275** | Full frontend suite size. The full **4-shard** unit suite runs on PR-to-main / nightly; the develop PR gate is **changed test files only**. Size is not quality. |
 | E2E (Playwright, **16 shards**) | **850 (pre-dedup)** | Full E2E baseline, main/nightly only. The `test/e2e-value` run removes **6 duplicate tests**, so the effective post-dedup count is lower; refresh the baseline from that artifact. |
-| Backend PR fast tier | **894 measured (662 documented)**, **6 shards** | The backend PR gate job. 894 is what the artifacts measure; 662 is the stale documented figure. Report both, never just one. |
-| Backend full exclusion sweep | **8,987** | Push/nightly debt alarm, **~230 known failures**; not a gate until green. |
+| Backend PR fast tier | **11,975**, **6 shards** | The backend PR gate job (`-m "unit and not slow"`). Measured 2026-12-22; older 894/662 figures were stale. See [TEST_DEBT.md](./TEST_DEBT.md). |
+| Backend full exclusion sweep | **15,685** | Push/nightly debt alarm, **~230 known failures**; not a gate until green. Measured 2026-12-22. |
 | E2E CPU | **3,134 s** | Aggregate CPU from the 850-test pre-dedup baseline; ≈ **3.7 s CPU per E2E test** (3,134 / 850). Re-measure after dedup. |
 
 Gate shape after #283: develop PRs run **changed test files only**; PR-to-main and nightly run

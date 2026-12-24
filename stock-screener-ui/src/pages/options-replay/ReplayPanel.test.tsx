@@ -1871,6 +1871,9 @@ describe("ReplayPanel", () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
     await screen.findByTestId("replay-range-slider");
+    // The heatmap body is an advanced tab now: open it before reading its props.
+    fireEvent.click(screen.getByTestId("replay-view-tab-matrix"));
+    await screen.findByTestId("mock-select-cell");
 
     expect(matrixMocks.heatmapProps.rangePct).toBe(0.08);
     expect(workbenchMocks.props.rangePct).toBe(8);
@@ -1885,10 +1888,13 @@ describe("ReplayPanel", () => {
   test("dense table stays reachable as an advanced tab with identity and dated rows/columns", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
-    await screen.findByTestId("mock-payoff-table");
+    await screen.findByTestId("replay-payoff-workbench");
 
     expect(screen.getByTestId("replay-view-tab-table")).toHaveAttribute("aria-selected", "false");
     expect(screen.getByTestId("replay-view-tab-table")).toHaveTextContent("Table (advanced)");
+    // The table body is imported when the advanced tab is first opened.
+    fireEvent.click(screen.getByTestId("replay-view-tab-table"));
+    await screen.findByTestId("mock-payoff-table");
     expect(screen.getByTestId("mock-table-identity")).toBeInTheDocument();
     expect(screen.getByTestId("mock-table-kpi-strip")).toBeInTheDocument();
     expect(screen.getByTestId("mock-table-grid")).toBeInTheDocument();
@@ -1910,7 +1916,12 @@ describe("ReplayPanel", () => {
   test("table onRangeChange drives the shared range slider and both payoff models", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
+    await screen.findByTestId("replay-range-slider");
+    fireEvent.click(screen.getByTestId("replay-view-tab-table"));
     await screen.findByTestId("mock-payoff-table");
+    // Both advanced bodies must be mounted to observe their range prop.
+    fireEvent.click(screen.getByTestId("replay-view-tab-matrix"));
+    await screen.findByTestId("mock-select-cell");
 
     const slider = screen.getByTestId("replay-range-slider");
     expect(tableMocks.props.rangePct).toBe(0.08);
@@ -1927,6 +1938,7 @@ describe("ReplayPanel", () => {
   test("table cell selection moves the replay time and announces the strike", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
+    fireEvent.click(await screen.findByTestId("replay-view-tab-table"));
     await screen.findByTestId("mock-table-select-cell");
 
     // Frame-1 load is already the first snapshot.
@@ -1963,6 +1975,7 @@ describe("ReplayPanel", () => {
   test("table bottom view tabs switch the workstation chart tabs", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
+    fireEvent.click(await screen.findByTestId("replay-view-tab-table"));
     await screen.findByTestId("mock-table-view-pnl");
 
     fireEvent.click(screen.getByTestId("mock-table-view-pnl"));
@@ -1987,6 +2000,7 @@ describe("ReplayPanel", () => {
     } as never);
     setPendingOrder(request);
     render(() => <ReplayPanel />);
+    fireEvent.click(await screen.findByTestId("replay-view-tab-table"));
     await screen.findByTestId("mock-payoff-table");
 
     expect(tableMocks.props.iv).toBeCloseTo(0.142);
@@ -2030,6 +2044,8 @@ describe("ReplayPanel", () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
     await screen.findByTestId("replay-iv-readout");
+    fireEvent.click(screen.getByTestId("replay-view-tab-matrix"));
+    await screen.findByTestId("mock-select-cell");
 
     expect(screen.getByTestId("replay-iv-readout")).toHaveTextContent("14.20% IV");
     expect(matrixMocks.heatmapProps.iv).toBeCloseTo(0.142);
@@ -2039,6 +2055,7 @@ describe("ReplayPanel", () => {
   test("selecting a heatmap cell moves the replay time, notes the strike and toasts", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
+    fireEvent.click(await screen.findByTestId("replay-view-tab-matrix"));
     await screen.findByTestId("mock-select-cell");
 
     expect(screen.getByTestId("replay-clock")).toHaveTextContent("2026-11-17 09:48");
@@ -2055,6 +2072,7 @@ describe("ReplayPanel", () => {
   test("onSelectExpiry updates the highlighted expiry passed back to the heatmap", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
+    fireEvent.click(await screen.findByTestId("replay-view-tab-matrix"));
     await screen.findByTestId("mock-select-expiry");
 
     fireEvent.click(screen.getByTestId("mock-select-expiry"));
@@ -2732,6 +2750,7 @@ describe("ReplayPanel", () => {
   test("heatmap keyboard mirror and cell note share one announced selection path", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
+    fireEvent.click(await screen.findByTestId("replay-view-tab-matrix"));
     await screen.findByTestId("mock-select-cell");
     expect(screen.getByTestId("replay-keyboard-hint")).toHaveTextContent(
       "Keyboard: arrow keys move the cursor, Enter jumps the replay time to that expiry's recorded snapshot (or the last snapshot if that date wasn't recorded).",

@@ -410,6 +410,15 @@ function r(jsx: () => JSX.Element) {
 }
 
 /**
+ * Opens the Filters dialog and waits for the deferred rail mount: the dialog
+ * shell paints first, the rail (its ~150 controls) one task later.
+ */
+async function openFilters() {
+  fireEvent.click(screen.getByTestId("patterns-open-filters"));
+  await screen.findByTestId("patterns-filter-rail");
+}
+
+/**
  * Pick an option in a local MultiSelect. The listbox opens on combobox focus,
  * and the option row is the widget: its click toggles the selection (the mark
  * inside is decorative, not a nested checkbox). MultiSelect portals its
@@ -464,8 +473,7 @@ describe("PatternsPage rail-modal", () => {
   test("Filters button opens the modal with the full rail", async () => {
     r(() => <PatternsPage {...makeProps()} />);
     expect(screen.queryByTestId("patterns-filter-rail")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("patterns-open-filters"));
-    expect(await screen.findByTestId("patterns-filter-rail")).toBeInTheDocument();
+    await openFilters();
     const img = await screen.findByTestId("pattern-image-falling_wedge");
     expect(img).toHaveAttribute("src", "/api/chart-patterns/image/falling_wedge");
     expect(screen.getByTestId("patterns-filter-pattern-falling_wedge")).toHaveTextContent(
@@ -481,14 +489,14 @@ describe("PatternsPage rail-modal", () => {
   // with the same testid, and an unscoped query resolves to that one instead.
   test("replay scan in the filter modal is disabled in the live scope", async () => {
     r(() => <PatternsPage {...makeProps({ universe: "live", scanReplay: vi.fn() })} />);
-    fireEvent.click(screen.getByTestId("patterns-open-filters"));
+    await openFilters();
     const modal = await screen.findByTestId("patterns-filter-modal");
     expect(within(modal).getByTestId("patterns-replay-toggle")).toBeDisabled();
   });
 
   test("replay scan in the filter modal stays enabled in a scannable scope", async () => {
     r(() => <PatternsPage {...makeProps({ scanReplay: vi.fn() })} />);
-    fireEvent.click(screen.getByTestId("patterns-open-filters"));
+    await openFilters();
     const modal = await screen.findByTestId("patterns-filter-modal");
     expect(within(modal).getByTestId("patterns-replay-toggle")).toBeEnabled();
   });
@@ -496,7 +504,7 @@ describe("PatternsPage rail-modal", () => {
   test("filter edits are staged and applied only when Filter is clicked", async () => {
     const props = makeProps();
     r(() => <PatternsPage {...props} />);
-    fireEvent.click(screen.getByTestId("patterns-open-filters"));
+    await openFilters();
     await pickMultiOption("patterns-family-select", /^Reversal/);
     expect(props.setFilter).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("patterns-filters-done"));
@@ -508,7 +516,7 @@ describe("PatternsPage rail-modal", () => {
   test("Done with an unchanged draft closes the modal without applying (no refetch)", async () => {
     const props = makeProps();
     r(() => <PatternsPage {...props} />);
-    fireEvent.click(screen.getByTestId("patterns-open-filters"));
+    await openFilters();
     expect(await screen.findByTestId("patterns-filter-modal")).toBeInTheDocument();
     // No edits staged: Done must only close — applyFilters is the store reload
     // (results/stream + summary), so skipping it means zero refetches.
@@ -522,7 +530,7 @@ describe("PatternsPage rail-modal", () => {
   test("Cmd/Ctrl+Enter applies the latest staged draft, not the draft captured at open", async () => {
     const props = makeProps();
     r(() => <PatternsPage {...props} />);
-    fireEvent.click(screen.getByTestId("patterns-open-filters"));
+    await openFilters();
     await pickMultiOption("patterns-family-select", /^Reversal/);
     expect(props.applyFilters).not.toHaveBeenCalled();
 
@@ -538,7 +546,7 @@ describe("PatternsPage rail-modal", () => {
   test("a preset replaces the staged filters instead of merging with them", async () => {
     const props = makeProps();
     r(() => <PatternsPage {...props} />);
-    fireEvent.click(screen.getByTestId("patterns-open-filters"));
+    await openFilters();
 
     await pickMultiOption("patterns-direction-select", "Bearish");
     fireEvent.input(
@@ -563,7 +571,7 @@ describe("PatternsPage rail-modal", () => {
       filters: { ...base.filters, symbols: ["RELIANCE", "TCS"], symbol: "RELIANCE" },
     });
     r(() => <PatternsPage {...props} />);
-    fireEvent.click(screen.getByTestId("patterns-open-filters"));
+    await openFilters();
 
     fireEvent.input(
       within(screen.getByTestId("patterns-preset-select-input")).getByRole("combobox"),
@@ -587,7 +595,7 @@ describe("PatternsPage rail-modal", () => {
   test("filters modal exposes the modal region; Reset all stages a reset", async () => {
     const props = makeProps();
     r(() => <PatternsPage {...props} />);
-    fireEvent.click(screen.getByTestId("patterns-open-filters"));
+    await openFilters();
     expect(await screen.findByTestId("patterns-filter-modal")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("patterns-reset"));
     expect(props.resetFilters).not.toHaveBeenCalled();

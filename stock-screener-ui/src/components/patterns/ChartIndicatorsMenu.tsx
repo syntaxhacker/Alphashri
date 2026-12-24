@@ -7,6 +7,7 @@ import {
   CHART_INDICATOR_SPECS,
   chartIndicatorAvailability,
   activeChartIndicatorSpecs,
+  type ChartIndicatorAvailabilityContext,
   type ChartIndicatorGroup,
   type ChartIndicatorId,
   type ChartIndicatorSpec,
@@ -71,13 +72,34 @@ export function ChartIndicatorsMenu(props: ChartIndicatorsMenuProps) {
     return props.srZones?.length ?? 0;
   };
 
-  const ctx = createMemo(() => ({
-    timeframe: props.timeframe ?? null,
-    candleCount: props.candleCount ?? 0,
-    indicators: props.indicators ?? null,
-    srZoneCount: zoneCount(),
-    presentIndicatorIds: props.presentIndicatorIds ?? null,
-  }));
+  // Content-aware context: a price tick rebuilds the chart data object, which
+  // re-reads `drawableZoneCount` (same number) and re-runs this memo. Handing
+  // out a fresh object then invalidated every memo and row expression below
+  // (all seven availability rows), so keep the previous object while its
+  // fields are unchanged.
+  let lastCtx: ChartIndicatorAvailabilityContext | null = null;
+  const ctx = createMemo(() => {
+    const next: ChartIndicatorAvailabilityContext = {
+      timeframe: props.timeframe ?? null,
+      candleCount: props.candleCount ?? 0,
+      indicators: props.indicators ?? null,
+      srZoneCount: zoneCount(),
+      presentIndicatorIds: props.presentIndicatorIds ?? null,
+    };
+    const prev = lastCtx;
+    if (
+      prev &&
+      prev.timeframe === next.timeframe &&
+      prev.candleCount === next.candleCount &&
+      prev.indicators === next.indicators &&
+      prev.srZoneCount === next.srZoneCount &&
+      prev.presentIndicatorIds === next.presentIndicatorIds
+    ) {
+      return prev;
+    }
+    lastCtx = next;
+    return next;
+  });
 
   const prefs = chartIndicatorPrefs;
   const availabilityFor = (spec: ChartIndicatorSpec) => chartIndicatorAvailability(spec.id, ctx());

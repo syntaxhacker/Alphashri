@@ -1,4 +1,4 @@
-import { Show, createSignal } from "solid-js";
+import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import {
   ActionIcon,
   Box,
@@ -35,6 +35,7 @@ import type {
   TFSpec,
 } from "@/types/chartPatterns";
 import { PatternChartBody } from "./PatternChartBody";
+import { PatternChartSkeleton } from "./PatternSkeleton";
 import { PatternChartToolbar } from "./PatternChartToolbar";
 import { chartHrefForSymbol, useSymbolDock } from "@/components/common/symbolDockContext";
 import { useLevelBook } from "@/hooks/useLevelBook";
@@ -107,6 +108,12 @@ export interface PatternFullscreenViewProps {
   market?: ChartMarket;
   /** Re-fetch the symbol chart, bypassing the in-memory chart cache. */
   onRefresh?: () => void;
+  /**
+   * Two-phase mount for a view opened synchronously inside a click: the
+   * header paints in the click, the chart body on the next painted frame.
+   * Default false keeps the synchronous render contract for page hosts.
+   */
+  deferBody?: boolean;
 }
 
 interface SourceChipParts {
@@ -173,6 +180,25 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       : (fallbackLevelBook() ?? null);
 
   const [impliedMoveRefreshKey, setImpliedMoveRefreshKey] = createSignal(0);
+
+  // `deferBody` hosts open this view synchronously inside a click. The header
+  // (title, timeframe, close/expand controls, focus targets) is cheap and must
+  // exist immediately; the body is the heavy part (chart init, legend, panel)
+  // and mounts one painted frame later so the click task stays short (INP).
+  // Double rAF: the inner callback runs after the frame that painted the
+  // header. Switching hits inside an open chart never re-defers.
+  const [bodyPainted, setBodyPainted] = createSignal(props.deferBody !== true);
+  onMount(() => {
+    if (props.deferBody !== true) return;
+    let inner: number | undefined;
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => setBodyPainted(true));
+    });
+    onCleanup(() => {
+      cancelAnimationFrame(outer);
+      if (inner !== undefined) cancelAnimationFrame(inner);
+    });
+  });
 
   const dock = useSymbolDock();
   const dockMode = dock.mode;
@@ -501,7 +527,11 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
             </ActionIcon>
           </Tooltip>
         </Box>
-        <Box className="flex min-h-0 flex-1 flex-col overflow-hidden">{renderBody()}</Box>
+        <Box className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <Show when={bodyPainted()} fallback={<PatternChartSkeleton />}>
+            {renderBody()}
+          </Show>
+        </Box>
       </Box>
     );
   }
@@ -528,7 +558,9 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       padding={0}
       data-testid="patterns-fullscreen-modal"
     >
-      {renderBody()}
+      <Show when={bodyPainted()} fallback={<PatternChartSkeleton />}>
+        {renderBody()}
+      </Show>
     </Modal>
   );
 }

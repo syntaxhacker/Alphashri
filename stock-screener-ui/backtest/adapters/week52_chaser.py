@@ -1,8 +1,8 @@
 """Week52Chaser candle adapter (plug-and-play alternative to the legacy sim path).
 
-Replicates, bar-for-bar over arrays, the legacy ``Week52ChaserNautilusStrategy``
-+ ``Week52NautilusMixin`` behaviour used by
-``backtest.strategies.week52_chaser.run_single_stock_backtest``:
+Replicates, bar-for-bar over arrays, the legacy Week52 chaser behaviour that
+used to live in ``backtest.strategies.week52_chaser`` /
+``run_single_stock_backtest``:
 
 - The 52W high tracker appends the current bar's high, caps its list at 252,
   then computes the max *excluding* the current bar. Over the full frame that
@@ -173,6 +173,18 @@ class Week52ChaserCandleAdapter:
                     _log_veto_once(
                         "volume_nan",
                         "chaser backtest filter veto: volume NaN at %s",
+                        bar_date,
+                    )
+                    return False
+                # A non-positive baseline would make the ratio check below
+                # vacuously true on volume-less data; the live gate vetoes it
+                # (trading/week52_chaser_signals.py:_check_filters), so fail
+                # closed here too.
+                if vol_avg_val <= 0:
+                    _log_veto_once(
+                        "volume_nonpositive",
+                        "chaser backtest filter veto: volume baseline %s at %s",
+                        vol_avg_val,
                         bar_date,
                     )
                     return False

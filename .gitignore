@@ -154,6 +154,8 @@ ana.txt
 *.token
 *.jwt
 *.secret
+# TradingView browser cookies (live session material; never commit)
+tv_cookies.txt
 
 # Keys, certificates and SSH material
 *.pem

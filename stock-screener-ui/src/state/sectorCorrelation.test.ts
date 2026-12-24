@@ -51,11 +51,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   // Reset module state to defaults before each test
   const mod = await import("./sectorCorrelation");
-  mod.setMarket("india");
-  mod.setLookbackDays(90);
-  mod.setCorrelationData(null as any);
-  mod.setIsLoading(false);
-  mod.setError(null);
+  mod.__resetSectorCorrelationStore();
   // Clear notify mock counts that accumulated during reset
   mockNotify.mockClear();
 });
@@ -294,6 +290,28 @@ describe("sectorCorrelation state", () => {
 
         expect(mod.data?.sector_names).toEqual(["NEW"]);
         expect(mod.isLoading).toBe(false);
+      } finally {
+        apiModule.fetchSectorCorrelation = originalFetch;
+      }
+    });
+
+    test("a store reset invalidates an in-flight fetch's late continuation", async () => {
+      const mod = await import("./sectorCorrelation");
+      const apiModule = await import("../api/sectorCorrelation");
+      const originalFetch = apiModule.fetchSectorCorrelation;
+      const pending = deferred<SectorCorrelationResponse>();
+      apiModule.fetchSectorCorrelation = vi.fn().mockReturnValue(pending.promise) as any;
+
+      try {
+        const request = mod.fetchCorrelationData();
+        mod.__resetSectorCorrelationStore();
+        pending.resolve(correlationData("STALE"));
+        await request;
+
+        expect(mod.data).toBeNull();
+        expect(mod.isLoading).toBe(false);
+        expect(mod.error).toBeNull();
+        expect(mod.apiError).toBeNull();
       } finally {
         apiModule.fetchSectorCorrelation = originalFetch;
       }

@@ -278,6 +278,21 @@ describe("fetchUnderlyings", () => {
 
     await expect(fetchUnderlyings()).resolves.toEqual([]);
   });
+
+  it("joins concurrent catalogue loads into one flight", async () => {
+    mockedFetch.mockResolvedValue(
+      okResponse({
+        underlyings: [
+          { symbol: "NIFTY", name: "Nifty 50", instrument_key: "NSE_INDEX|Nifty 50", lot_size: 75, tick_size: 0.05 },
+        ],
+      }),
+    );
+
+    const [first, second] = await Promise.all([fetchUnderlyings(), fetchUnderlyings()]);
+
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    expect(first).toEqual(second);
+  });
 });
 
 describe("normalizeUnderlying", () => {
@@ -306,6 +321,40 @@ describe("fetchChain", () => {
     const url = mockedFetch.mock.calls[0][0] as string;
     expect(url).toContain("/api/options/chain/NIFTY");
     expect(url).toContain("expiry=2026-03-26");
+  });
+
+  it("joins concurrent identical chain loads into one flight and refetches later", async () => {
+    mockedFetch.mockResolvedValue(okResponse(rawChain()));
+
+    const [first, second] = await Promise.all([
+      fetchChain("NIFTY", "2026-03-26"),
+      fetchChain("NIFTY", "2026-03-26"),
+    ]);
+
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    expect(first).toBe(second);
+
+    // Dedupe is in-flight only, never a result cache.
+    await fetchChain("NIFTY", "2026-03-26");
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not cancel the shared chain request when one caller aborts", async () => {
+    let resolveFetch!: (value: Response) => void;
+    mockedFetch.mockImplementation(
+      () => new Promise<Response>((resolve) => { resolveFetch = resolve; }),
+    );
+
+    const controller = new AbortController();
+    const aborted = fetchChain("NIFTY", "2026-03-26", controller.signal);
+    const shared = fetchChain("NIFTY", "2026-03-26");
+
+    controller.abort();
+    await expect(aborted).resolves.toBeNull();
+
+    resolveFetch(okResponse(rawChain()));
+    await expect(shared).resolves.toBeTruthy();
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
   });
 
   it("carries the levels block through to the DTO", async () => {
@@ -382,6 +431,21 @@ describe("request deadline", () => {
 });
 
 describe("normalizeChain", () => {
+  it("keeps the session date and quotes-live verdict so a closed chain can date itself", () => {
+    const body = rawChain() as Record<string, unknown>;
+    body.session_date = "2026-12-23";
+    body.quotes_live = false;
+    const chain = normalizeChain(body);
+    expect(chain.sessionDate).toBe("2026-12-23");
+    expect(chain.quotesLive).toBe(false);
+  });
+
+  it("leaves sessionDate/quotesLive absent-safe on a legacy payload", () => {
+    const chain = normalizeChain(rawChain());
+    expect(chain.sessionDate).toBeNull();
+    expect(chain.quotesLive).toBeNull();
+  });
+
   it("flattens market_data and keeps missing greeks null", () => {
     const chain = normalizeChain(rawChain());
 

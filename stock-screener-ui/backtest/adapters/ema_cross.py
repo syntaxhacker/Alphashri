@@ -1,6 +1,6 @@
 """EMA Cross candle adapter.
 
-Faithful array translation of the legacy nautilus/sim ``on_bar`` logic in
+Faithful array translation of the legacy ``on_bar`` logic that used to live in
 ``backtest/strategies/ema_cross.py``. Verified against that code:
 
 * EMA is ``trading.indicators.ema`` (pandas-ta): SMA-seeded at the period-th
@@ -30,9 +30,10 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional
 
-from ..candle_engine import build_trade_record
+from ..candle_engine import build_trade_record, is_daily_bar_frame
 from ..costs import calculate_trading_costs
 from trading.indicators import ema as _ema_values
+from trading.indicators import ema_sma_seed as _ema_sma_seed
 
 _MKT_OPEN_MIN = 9 * 60 + 15
 _EOD_MIN = 14 * 60 + 45
@@ -81,18 +82,21 @@ class EmaCrossCandleAdapter:
         enable_shorts = bool(params.get("enable_shorts", False))
         cooldown_bars = int(params.get("cooldown_bars", 3))
 
+        # Intraday-only: EMA history resets per session and only 09:15-14:45
+        # bars are eligible, so one bar per session can never warm up.
+        if is_daily_bar_frame(candles):
+            return []
+
         n = len(candles)
-        closes = [float(candles.close[i]) for i in range(n)]
-        ist_dates = [candles.ist_date[i] for i in range(n)]
-        minutes = [
-            int(candles.ist_hour[i]) * 60 + int(candles.ist_minute[i]) for i in range(n)
-        ]
+        closes = candles.close.tolist()
+        ist_dates = candles.ist_date.astype(object).tolist()
+        minutes = (candles.ist_hour * 60 + candles.ist_minute).tolist()
 
         # Whole-session EMA arrays over eligible closes only, grouped by
         # consecutive IST-date runs (legacy resets history on every run change).
-        ema_fast_by_idx: Dict[int, Optional[float]] = {}
-        ema_slow_by_idx: Dict[int, Optional[float]] = {}
-        eligible_pos: Dict[int, int] = {}
+        ema_fast_by_idx: List[Optional[float]] = [None] * n
+        ema_slow_by_idx: List[Optional[float]] = [None] * n
+        eligible_pos: List[int] = [-1] * n
         run_start = 0
         while run_start < n:
             run_end = run_start + 1
@@ -104,8 +108,18 @@ class EmaCrossCandleAdapter:
             ]
             if members:
                 seg_closes = [closes[i] for i in members]
-                fast_list = _ema_values(seg_closes, ema_fast_period, full=True)
-                slow_list = _ema_values(seg_closes, ema_slow_period, full=True)
+                if (
+                    ema_fast_period >= 1
+                    and ema_slow_period >= 1
+                    and all(v == v for v in seg_closes)  # no NaN -> shared SMA-seeded EMA
+                ):
+                    fast_list = _ema_sma_seed(seg_closes, ema_fast_period, full=True)
+                    slow_list = _ema_sma_seed(seg_closes, ema_slow_period, full=True)
+                else:
+                    # NaN closes or a non-positive period: pandas-ta keeps its
+                    # own seeding/validation quirks, so fall back to it.
+                    fast_list = _ema_values(seg_closes, ema_fast_period, full=True)
+                    slow_list = _ema_values(seg_closes, ema_slow_period, full=True)
                 for pos, idx in enumerate(members):
                     eligible_pos[idx] = pos
                     ema_fast_by_idx[idx] = fast_list[pos]
@@ -177,8 +191,8 @@ class EmaCrossCandleAdapter:
                     last_exit_bar = bar_number
                 continue
 
-            pos = eligible_pos.get(i)
-            if pos is None or (pos + 1) < ema_slow_period:
+            pos = eligible_pos[i]
+            if pos < 0 or (pos + 1) < ema_slow_period:
                 continue
 
             # Scalar legacy fallback: insufficient-history EMA returned the

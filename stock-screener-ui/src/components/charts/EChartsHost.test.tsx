@@ -21,6 +21,8 @@ vi.mock("../../utils/loadEcharts", () => ({ loadEcharts: mocks.load }));
 
 import { EChartsHost } from "./EChartsHost";
 import { EChartSolid } from "../paper-trading/EChartSolid";
+import { buildPatternChartOption } from "../patterns/patternChartOption";
+import { UTC_CANDLES, UTC_HIT } from "../patterns/patternTestFixtures";
 
 class FakeResizeObserver {
   static instances: FakeResizeObserver[] = [];
@@ -414,5 +416,146 @@ describe("EChartsHost lifecycle", () => {
     const el = screen.getByRole("img", { name: "Implied volatility skew" });
     expect(el).toHaveAttribute("tabindex", "0");
     expect(el).toHaveAttribute("aria-describedby", "skew-help");
+  });
+});
+
+interface ProbeOption {
+  xAxis: Record<string, unknown>;
+  yAxis: Record<string, unknown>;
+  series: Array<Record<string, unknown>>;
+}
+
+describe("EChartsHost option update probe", () => {
+  const sharedXAxis = { type: "category", data: ["a", "b"] };
+  const sharedYAxis = { type: "value" };
+  const sharedItemStyle = { color: "currentColor" };
+  const initialOption: ProbeOption = {
+    xAxis: sharedXAxis,
+    yAxis: sharedYAxis,
+    series: [{ type: "candlestick", name: "Price", itemStyle: sharedItemStyle, data: [[1, 2, 3, 4]] }],
+  };
+  const withSeriesData = (previous: ProbeOption, data: number[][]): ProbeOption => ({
+    ...previous,
+    series: [{ ...previous.series[0]!, data }],
+  });
+
+  it("probe: five price-only ticks on the default path merge instead of replacing", async () => {
+    const [option, setOption] = createSignal<Record<string, unknown>>(initialOption);
+    render(() => <EChartsHost option={option} data-testid="host-chart" />);
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(1));
+
+    let current = initialOption;
+    for (let i = 1; i <= 5; i += 1) {
+      current = withSeriesData(current, [[i, i + 1, i + 2, i + 3]]);
+      setOption(current);
+    }
+
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(6));
+    expect(mocks.setOption.mock.calls[0]).toEqual([initialOption, true]);
+    for (const call of mocks.setOption.mock.calls.slice(1)) {
+      expect(call[1]).toEqual({ notMerge: false, lazyUpdate: true });
+      expect(call[0]).toEqual({ series: [{ data: expect.any(Array) }] });
+    }
+    // No dispose/re-init churn for the tick stream.
+    expect(mocks.init).toHaveBeenCalledTimes(1);
+    expect(mocks.dispose).not.toHaveBeenCalled();
+  });
+
+  it("probe: explicit notMerge keeps the legacy full-replace count (before)", async () => {
+    const [option, setOption] = createSignal<Record<string, unknown>>(initialOption);
+    render(() => <EChartsHost option={option} notMerge={true} data-testid="host-chart" />);
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(1));
+
+    let current = initialOption;
+    for (let i = 1; i <= 5; i += 1) {
+      current = withSeriesData(current, [[i, i + 1, i + 2, i + 3]]);
+      setOption(current);
+    }
+
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(6));
+    for (const call of mocks.setOption.mock.calls) expect(call[1]).toBe(true);
+  });
+
+  it("probe: an option rebuilt with unchanged leaves paints nothing", async () => {
+    const [option, setOption] = createSignal<Record<string, unknown>>(initialOption);
+    render(() => <EChartsHost option={option} data-testid="host-chart" />);
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(1));
+
+    let current = initialOption;
+    for (let i = 0; i < 5; i += 1) {
+      // Fresh wrapper objects, same leaves: a memo-less parent rebuild.
+      current = { xAxis: sharedXAxis, yAxis: sharedYAxis, series: [{ ...current.series[0]! }] };
+      setOption(current);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mocks.setOption).toHaveBeenCalledTimes(1);
+  });
+
+  it("probe: a structural change after a merge still takes the replace path", async () => {
+    const [option, setOption] = createSignal<Record<string, unknown>>(initialOption);
+    render(() => <EChartsHost option={option} data-testid="host-chart" />);
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(1));
+
+    setOption(withSeriesData(initialOption, [[9, 9, 9, 9]]));
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(2));
+    expect(mocks.setOption.mock.calls[1]![1]).toEqual({ notMerge: false, lazyUpdate: true });
+
+    const restructured: ProbeOption = {
+      xAxis: { ...sharedXAxis },
+      yAxis: sharedYAxis,
+      series: [{ ...initialOption.series[0]!, data: [[8, 8, 8, 8]] }],
+    };
+    setOption(restructured);
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(3));
+    expect(mocks.setOption.mock.calls[2]).toEqual([restructured, true]);
+  });
+
+  it("probe: series shape changes are never merged", async () => {
+    const [option, setOption] = createSignal<Record<string, unknown>>(initialOption);
+    render(() => <EChartsHost option={option} data-testid="host-chart" />);
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(1));
+
+    const extraSeries: ProbeOption = {
+      ...initialOption,
+      series: [...initialOption.series, { type: "line", data: [1, 2] }],
+    };
+    setOption(extraSeries);
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(2));
+    expect(mocks.setOption.mock.calls[1]).toEqual([extraSeries, true]);
+
+    const restyled: ProbeOption = {
+      ...extraSeries,
+      series: [{ ...extraSeries.series[0]!, itemStyle: { color: "gray" } }, extraSeries.series[1]!],
+    };
+    setOption(restyled);
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(3));
+    expect(mocks.setOption.mock.calls[2]).toEqual([restyled, true]);
+  });
+
+  it("probe: pattern mini-chart revalidation merges series data", async () => {
+    const candles = UTC_CANDLES;
+    const trendlines = [
+      [
+        { t: candles[0]!.t, price: 101 },
+        { t: candles[3]!.t, price: 106 },
+      ],
+    ];
+    const build = (hit: typeof UTC_HIT) =>
+      buildPatternChartOption({ candles, hit, trendlines, compact: true });
+    const [option, setOption] = createSignal<Record<string, unknown>>(build(UTC_HIT));
+    render(() => <EChartsHost option={option} data-testid="host-chart" />);
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(1));
+
+    for (let i = 1; i <= 5; i += 1) {
+      // A revalidated hit DTO: same geometry, new object identity.
+      setOption(build({ ...UTC_HIT, confidence: 70 + i }));
+    }
+
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(6));
+    const merged = mocks.setOption.mock.calls.slice(1);
+    for (const call of merged) expect(call[1]).toEqual({ notMerge: false, lazyUpdate: true });
+    const patch = merged[0]![0] as { series: Array<{ data: unknown }> };
+    const full = build(UTC_HIT) as { series: Array<{ data: unknown }> };
+    expect(patch.series.map((s) => s.data)).toEqual(full.series.map((s) => s.data));
   });
 });

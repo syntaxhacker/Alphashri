@@ -14,8 +14,10 @@ import {
   register,
   logout,
   checkAuth,
+  endSession,
   type User,
 } from "./auth";
+import { SESSION_ENDED_EVENT } from "./session";
 
 const mockUser: User = {
   id: 1,
@@ -667,5 +669,119 @@ describe("checkAuth", () => {
     expect(getAccessToken()).toBeNull();
     expect(me.mock.calls.length).toBeLessThanOrEqual(4);
     expect(refresh.mock.calls.length).toBeLessThanOrEqual(4);
+  });
+});
+
+describe("session expiry", () => {
+  beforeEach(resetAuthState);
+  afterEach(cleanupAuth);
+
+  /** A 401 from our auth layer carries the Bearer challenge; a broker 401 does not. */
+  function rejection(status = 401, challenge?: string) {
+    return {
+      ok: false,
+      status,
+      headers: challenge ? { get: () => challenge } : undefined,
+      json: () => Promise.resolve({}),
+    };
+  }
+
+  function routeFetch(refresh: () => Promise<any>, data: () => Promise<any>) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        String(url).includes("/api/auth/refresh") ? refresh() : data(),
+      ),
+    );
+  }
+
+  it("ends the session when the refresh token is rejected", async () => {
+    setTokens("at", "rt");
+    setStoredUser(mockUser);
+    const ended = vi.fn();
+    window.addEventListener(SESSION_ENDED_EVENT, ended);
+    routeFetch(
+      async () => rejection(),
+      async () => rejection(),
+    );
+
+    const response = await fetchWithAuth("http://test.com/api/data");
+
+    expect(response.status).toBe(401);
+    expect(getAccessToken()).toBeNull();
+    expect(getRefreshToken()).toBeNull();
+    expect(localStorage.getItem("alphashri_user")).toBeNull();
+    expect(ended).toHaveBeenCalledTimes(1);
+    window.removeEventListener(SESSION_ENDED_EVENT, ended);
+  });
+
+  it("keeps the session when a refresh fails on the network", async () => {
+    setTokens("at", "rt");
+    routeFetch(
+      async () => {
+        throw new Error("offline");
+      },
+      async () => rejection(),
+    );
+
+    await fetchWithAuth("http://test.com/api/data");
+
+    expect(getAccessToken()).toBe("at");
+    expect(getRefreshToken()).toBe("rt");
+  });
+
+  it("keeps the session when the refresh endpoint fails with a server error", async () => {
+    setTokens("at", "rt");
+    routeFetch(
+      async () => rejection(503),
+      async () => rejection(),
+    );
+
+    await fetchWithAuth("http://test.com/api/data");
+
+    expect(getAccessToken()).toBe("at");
+    expect(getRefreshToken()).toBe("rt");
+  });
+
+  it("keeps the session on a broker 401 that carries no Bearer challenge", async () => {
+    setTokens("at", "rt");
+    routeFetch(
+      async () => createMockFetchResponse(tokenResponse),
+      async () => rejection(401),
+    );
+
+    const response = await fetchWithAuth("http://test.com/api/options/contract");
+
+    expect(response.status).toBe(401);
+    expect(getAccessToken()).not.toBeNull();
+  });
+
+  it("ends the session when a freshly refreshed token is rejected with a challenge", async () => {
+    setTokens("at", "rt");
+    routeFetch(
+      async () => createMockFetchResponse(tokenResponse),
+      async () => rejection(401, "Bearer"),
+    );
+
+    await fetchWithAuth("http://test.com/api/data");
+
+    expect(getAccessToken()).toBeNull();
+    expect(getRefreshToken()).toBeNull();
+  });
+
+  it("endSession clears storage, state and per-user caches once", () => {
+    setTokens("at", "rt");
+    setStoredUser(mockUser);
+    authState.isAuthenticated = true;
+    authState.user = mockUser;
+    localStorage.setItem("premium-paper-trades", "[]");
+
+    endSession();
+
+    expect(getAccessToken()).toBeNull();
+    expect(getStoredUser()).toBeNull();
+    expect(authState.isAuthenticated).toBe(false);
+    expect(authState.user).toBeNull();
+    expect(localStorage.getItem("premium-paper-trades")).toBeNull();
   });
 });

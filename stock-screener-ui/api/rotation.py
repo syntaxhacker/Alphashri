@@ -14,7 +14,7 @@ import pandas as pd
 import requests
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
-from api.tv import scan_raw, PERFORMANCE_FIELDS
+from api.tv import scan_raw, PERFORMANCE_FIELDS, TvCookiesUnavailable
 from api.tv.cache import invalidate, scan_frame_cached
 
 from api.sector import SHARED_FRAME_LIMIT, SHARED_FRAMES, _load_theme_membership
@@ -519,6 +519,11 @@ async def get_rotation_overview(
             return RotationOverviewResponse(**cached[1])
     try:
         result = await asyncio.to_thread(_build_overview, market, kind, period, min_members, limit)
+    except TvCookiesUnavailable:
+        # A missing TradingView config is an unavailable data source, not an
+        # internal error: let the app-level handler answer the structured 503
+        # (tradingview_unavailable) instead of masking it as a generic 502.
+        raise
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Rotation data unavailable: {exc}") from exc
     with _overview_lock:

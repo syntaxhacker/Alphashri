@@ -91,9 +91,6 @@ import pandas as pd
 
 IST = root_config.IST
 
-# Nautilus imports are done inside the functions that need them, so that
-# "import backtest.utils" (for its get_upstox_client_*) never requires nautilus.
-
 
 def get_52w_backtest_dates(days: int) -> Tuple[str, str, int]:
     """Return (to_date, from_date, fetch_days) for data fetch."""
@@ -104,8 +101,11 @@ def get_52w_backtest_dates(days: int) -> Tuple[str, str, int]:
     return to_date, from_date, fetch_days
 
 
-def normalize_df_for_nautilus(df: pd.DataFrame) -> pd.DataFrame:
-    """Normalize raw Upstox daily df for Nautilus (UTC tz, required cols)."""
+def normalize_ohlcv_utc(df: pd.DataFrame) -> pd.DataFrame:
+    """Normalize raw Upstox OHLCV df to UTC index + required columns.
+
+    Shared by the candle dispatch and the 52W wrappers.
+    """
     df_copy = df[['open', 'high', 'low', 'close', 'volume']].copy()
     if not isinstance(df_copy.index, pd.DatetimeIndex):
         df_copy.index = pd.to_datetime(df_copy.index)
@@ -125,88 +125,6 @@ def filter_df_to_requested_range(df_utc: pd.DataFrame, days: int) -> Tuple[pd.Da
     cutoff_ts = pd.Timestamp(cutoff_date, tz=tz) if tz is not None else pd.Timestamp(cutoff_date)
     df_for = df_utc[df_utc.index >= cutoff_ts]
     return df_for, cutoff_date
-
-
-def build_nautilus_equity_instrument(symbol: str, venue_name: str = "SIMULATED") -> Tuple[Any, Any, Any]:
-    """Create venue/instrument/ for simulated backtest."""
-    # local to avoid requiring nautilus on utils import
-    from nautilus_trader.model import InstrumentId, Symbol, Venue
-    from nautilus_trader.model.currencies import INR
-    from nautilus_trader.model.instruments import Equity
-    from nautilus_trader.model.objects import Price, Quantity
-    venue = Venue(venue_name)
-    instrument_id = InstrumentId.from_str(f"{symbol}.{venue}")
-    instrument = Equity(
-        instrument_id=instrument_id,
-        raw_symbol=Symbol(symbol),
-        currency=INR,
-        price_precision=2,
-        price_increment=Price.from_str("0.01"),
-        lot_size=Quantity.from_str("1"),
-        ts_event=0,
-        ts_init=0,
-        isin=None,
-    )
-    return venue, instrument_id, instrument
-
-
-def create_daily_bar_type(instrument_id: Any) -> Any:
-    from nautilus_trader.model import BarType, InstrumentId
-    return BarType.from_str(f"{instrument_id}-1-DAY-LAST-EXTERNAL")
-
-
-def wrangle_bars(bar_type: Any, instrument: Any, df_utc: pd.DataFrame):
-    """Return list of Nautilus bars from full (warmup incl) df."""
-    from nautilus_trader.persistence.wranglers import BarDataWrangler
-    wrangler = BarDataWrangler(bar_type=bar_type, instrument=instrument)
-    # Nautilus 1.231's Cython ``_build_bar`` demands a *writable* buffer for
-    # the float volume column; under pandas Copy-on-Write every ``.values``
-    # accessor is a read-only view (and int volume takes a different path, so
-    # only float volume trips it). Rebuild plain owned arrays: volume as
-    # int64 (equity volumes are whole shares), OHLC as float64.
-    try:
-        import numpy as np
-
-        cols = ["open", "high", "low", "close"]
-        data = {c: np.array(list(df_utc[c].astype(float)), dtype=np.float64) for c in cols}
-        data["volume"] = np.array(
-            [int(v) for v in df_utc["volume"].astype(float)], dtype=np.int64
-        )
-        df_utc = pd.DataFrame(data, index=pd.DatetimeIndex(df_utc.index.tz_convert("UTC")))
-    except Exception:
-        pass
-    return wrangler.process(df_utc)
-
-
-def make_backtest_engine(trader_id: Optional[str] = None) -> Any:
-    """Create a fresh BacktestEngine. Pass trader_id for chaser-style."""
-    from nautilus_trader.backtest.config import BacktestEngineConfig
-    from nautilus_trader.backtest.engine import BacktestEngine
-    from nautilus_trader.model import TraderId
-    if trader_id:
-        cfg = BacktestEngineConfig(trader_id=TraderId(trader_id))
-    else:
-        cfg = BacktestEngineConfig()
-    return BacktestEngine(config=cfg)
-
-
-def setup_venue_and_instrument(engine: Any, venue: Any, instrument: Any, starting_cash: int = 1_000_000) -> None:
-    from nautilus_trader.model import Money
-    from nautilus_trader.model.currencies import INR
-    from nautilus_trader.model.enums import AccountType, OmsType
-    engine.add_venue(
-        venue=venue,
-        oms_type=OmsType.NETTING,
-        account_type=AccountType.CASH,
-        base_currency=INR,
-        starting_balances=[Money(starting_cash, INR)],
-    )
-    engine.add_instrument(instrument)
-
-
-def add_bars_and_strategy(engine: Any, bars: list, strategy) -> None:
-    engine.add_data(bars)
-    engine.add_strategy(strategy=strategy)
 
 
 def filter_trades_by_cutoff(trades: list, cutoff_date: Any) -> list:

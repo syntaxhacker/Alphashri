@@ -14,21 +14,28 @@ export interface PatternsEmptyHeadlineInput {
   filterCount?: number;
   /** Live scope updates on its own; there is no scan to run. */
   live?: boolean;
+  /** The custom universe has no symbols, so a scan cannot run at all. */
+  emptyCustom?: boolean;
+  /** A scan already completed for this scope; "No scan yet" would be false. */
+  scanned?: boolean;
 }
 
 /**
  * Headline for the results placeholder. The old single string always blamed
  * the filters, even on a first run with none (where the detail correctly says
- * to run a scan) and in the live scope (which updates by itself). Name the
- * actual cause instead; `PATTERNS_EMPTY_COPY` stays for the matrix/other
- * surfaces that have no cause input.
+ * to run a scan), in the live scope (which updates by itself) and after a
+ * finished scan (which said "No scan yet"). Name the actual cause instead;
+ * `PATTERNS_EMPTY_COPY` stays for the matrix/other surfaces that have no cause
+ * input.
  */
 export function patternsEmptyHeadline(input: PatternsEmptyHeadlineInput = {}): string {
   if (input.restrictiveFilters) {
     const count = Math.max(1, Math.floor(input.filterCount ?? 0));
     return `No matches for ${count} filter${count === 1 ? "" : "s"}`;
   }
+  if (input.emptyCustom) return "No symbols in custom scope";
   if (input.live) return "Waiting for live hits";
+  if (input.scanned) return "Scan finished — no matches";
   return "No scan yet";
 }
 
@@ -37,10 +44,9 @@ function isFiniteNumber(value: number | null | undefined): value is number {
 }
 
 /**
- * Confidence display policy: every surface prints fit confidence through
- * `formatScore` (one decimal, no `%`) — card, list, narrow results, matrix and
- * the fullscreen dock (which appends `%` to the formatted score). Never round
- * the raw number, and never print a fabricated `0` for a missing score.
+ * Raw one-decimal score (used for fit confidence via `formatConfidence`, and
+ * for non-percent scores such as breakout conviction). Never rounds the raw
+ * number to an integer and never prints a fabricated `0` for a missing score.
  */
 export function formatScore(value: number | null | undefined): string {
   return isFiniteNumber(value) ? value.toFixed(1) : "—";
@@ -142,11 +148,13 @@ export function hitChangePct(
   return value != null && Number.isFinite(value) ? value : null;
 }
 
+/**
+ * Grouped INR table price (kept for the intraday setup board). Pattern
+ * surfaces use the shared card-anatomy price helper instead (two decimals,
+ * market currency, same grouping as the rest of the patterns UI).
+ */
 export function formatMatrixPrice(v: number | null | undefined): string {
   if (!isFiniteNumber(v)) return "—";
-  // Indian grouping (the INR descriptor's locale), two decimals — the matrix
-  // keeps grouped prices even though card prices use the legacy ungrouped
-  // `formatChartPrice` path (see `currency.ts` formatFixed note).
   return `₹${groupedFixedCached(v, 2)}`;
 }
 

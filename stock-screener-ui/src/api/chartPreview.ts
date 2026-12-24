@@ -1,6 +1,7 @@
 import { fetchWithAuth } from "../state/auth";
 import type { ORBZone } from "../types/backtest";
 import { API_ENDPOINTS } from "./config";
+import { dedupeInFlight } from "./requestDedupe";
 
 const API_BASE = API_ENDPOINTS.CHART_PREVIEW;
 
@@ -40,6 +41,20 @@ export interface ChartPreviewData {
 // Cache for preview data (symbol+tf+days -> data)
 const previewCache = new Map<string, { data: ChartPreviewData; timestamp: number }>();
 const CACHE_TTL = 60 * 1000; // 1 minute cache
+// Stale entries are only noticed when their own key is read again, so hover
+// across many symbols would keep every key forever. Cap the map; evicting an
+// entry just costs one refetch for a key outside the working set.
+const PREVIEW_CACHE_MAX = 100;
+
+function rememberPreview(cacheKey: string, data: ChartPreviewData): void {
+  previewCache.delete(cacheKey);
+  previewCache.set(cacheKey, { data, timestamp: Date.now() });
+  while (previewCache.size > PREVIEW_CACHE_MAX) {
+    const oldest = previewCache.keys().next().value;
+    if (oldest === undefined) break;
+    previewCache.delete(oldest);
+  }
+}
 
 const MAX_PREVIEW_DAYS = 30;
 
@@ -88,23 +103,26 @@ export async function fetchChartPreview(
   }
 
   try {
-    const url = `${API_BASE}/${encodeURIComponent(symbol)}?tf=${tf}&days=${days}&or_minutes=${orMinutes}`;
-    const response = await fetchWithAuth(url);
+    // Hover preview and the expanded panel can ask for the same key at once.
+    return await dedupeInFlight(`chart-preview\u0000${cacheKey}`, async () => {
+      const url = `${API_BASE}/${encodeURIComponent(symbol)}?tf=${tf}&days=${days}&or_minutes=${orMinutes}`;
+      const response = await fetchWithAuth(url);
 
-    if (!response.ok) {
-      console.error("Chart preview fetch failed:", response.status);
-      return null;
-    }
+      if (!response.ok) {
+        console.error("Chart preview fetch failed:", response.status);
+        return null;
+      }
 
-    const data: ChartPreviewData = await response.json();
+      const data: ChartPreviewData = await response.json();
 
-    if (data.error) {
+      if (data.error) {
+        return data;
+      }
+
+      rememberPreview(cacheKey, data);
+
       return data;
-    }
-
-    previewCache.set(cacheKey, { data, timestamp: Date.now() });
-
-    return data;
+    });
   } catch (error) {
     console.error("Chart preview error:", error);
     return null;

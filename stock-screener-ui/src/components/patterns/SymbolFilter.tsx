@@ -100,7 +100,7 @@ export function SymbolFilter(props: SymbolFilterProps) {
             clearable
             hidePickedOptions
             hideTags
-            size="xs"
+            size="sm"
             placeholder={placeholder()}
             aria-label="Search symbols"
             nothingFoundMessage="No symbols found"

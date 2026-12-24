@@ -147,6 +147,22 @@ function requiredText(value: unknown, path: string): string {
  * ETag — plan §2.5 notes the user_configs scope machinery supplies them.
  */
 const etagCache = new Map<string, { etag: string; body: unknown }>();
+/**
+ * Event pages carry cursor/filter params, so the URL key space is unbounded
+ * over a session. Oldest-first eviction only costs one revalidation request
+ * for an entry that falls out of the working set.
+ */
+const ETAG_CACHE_MAX = 50;
+
+function rememberEtag(url: string, etag: string, body: unknown): void {
+  etagCache.delete(url);
+  etagCache.set(url, { etag, body });
+  while (etagCache.size > ETAG_CACHE_MAX) {
+    const oldest = etagCache.keys().next().value;
+    if (oldest === undefined) break;
+    etagCache.delete(oldest);
+  }
+}
 
 /** Test/transport hygiene: forget cached validators (also runs after mutations). */
 export function resetNotifierApiCache(): void {
@@ -174,7 +190,7 @@ async function fetchNotifierGetJson(url: string, label: string, signal?: AbortSi
   const body = await readJsonBody(response, label);
   const etag = response.headers?.get?.("ETag") ?? null;
   if (etag !== null && etag !== "") {
-    etagCache.set(url, { etag, body });
+    rememberEtag(url, etag, body);
   } else {
     etagCache.delete(url);
   }

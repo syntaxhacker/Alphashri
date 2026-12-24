@@ -446,6 +446,31 @@ def _frame_is_stale(df, expected: date) -> bool:
     return last is not None and last < expected
 
 
+#: IST close-plus-buffer after which the just-closed session's minute tape is final.
+TAPE_SETTLE_TIME = (15, 45)
+
+
+def settle_wait_seconds(expected: date, now: datetime | None = None) -> float:
+    """Seconds to wait before the just-closed session's minute tape is final.
+
+    Zero for any expected session other than today (older sessions are long
+    settled) and once the buffer after the 15:30 IST close has passed. A run
+    dispatched in the first minutes after close must wait this out: the
+    official daily bar is not in yet and the tape splice is refused while the
+    tape settles, so every symbol fetched meanwhile would fail as stale.
+    """
+    now_ist = now or datetime.now(config.IST)
+    if expected != now_ist.date():
+        return 0.0
+    settle_at = now_ist.replace(
+        hour=TAPE_SETTLE_TIME[0],
+        minute=TAPE_SETTLE_TIME[1],
+        second=0,
+        microsecond=0,
+    )
+    return max(0.0, (settle_at - now_ist).total_seconds())
+
+
 def _splice_is_settling(expected: date) -> bool:
     """True while the just-closed session's minute tape may still settle.
 
@@ -454,8 +479,19 @@ def _splice_is_settling(expected: date) -> bool:
     but only once the tape is final (close plus a settling buffer). Older
     expected sessions are long settled and always splice-eligible.
     """
-    now_ist = datetime.now(config.IST)
-    return expected == now_ist.date() and (now_ist.hour, now_ist.minute) < (15, 45)
+    return settle_wait_seconds(expected) > 0
+
+
+def _wait_for_settled_tape(expected: date, now: datetime | None = None) -> None:
+    """Block (bounded by the 15-minute buffer) until the tape splice is allowed."""
+    wait = settle_wait_seconds(expected, now)
+    if wait <= 0:
+        return
+    print(
+        f"Session {expected.isoformat()} just closed; waiting {format_eta(wait)} "
+        "for the minute tape to settle before fetching..."
+    )
+    time.sleep(wait)
 
 
 def _synthesize_from_intraday_tape(api, symbol: str, df, expected: date):
@@ -1046,7 +1082,13 @@ def main() -> None:
     # (to-date capped at the last completed session), not the wall-clock date:
     # a 02:30 IST run on Dec 8 that processed Dec 7 bars must say Dec 7.
     window = _date_range(args.to_date)
-    run_as_of = expected_session(args.to_date).isoformat()
+    expected = expected_session(args.to_date)
+    run_as_of = expected.isoformat()
+    # A dispatch that lands in the first minutes after the 15:30 IST close
+    # would otherwise fetch the whole universe while the tape is still
+    # settling: the daily bar is not in yet and the tape splice is refused,
+    # so every symbol fails as stale. Wait out the buffer once, up front.
+    _wait_for_settled_tape(expected)
 
     rate_lock = Lock()
     last_call = [0.0]

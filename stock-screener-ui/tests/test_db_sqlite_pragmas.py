@@ -25,11 +25,20 @@ def file_engine(tmp_path):
 class TestPragmaSet:
     def test_every_connection_gets_wal_and_timeouts(self, file_engine):
         with file_engine.connect() as conn:
+            assert conn.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
             assert conn.exec_driver_sql("PRAGMA journal_mode").scalar() == "wal"
             assert conn.exec_driver_sql("PRAGMA busy_timeout").scalar() == db_database.SQLITE_BUSY_TIMEOUT_MS
             # NORMAL == 1
             assert conn.exec_driver_sql("PRAGMA synchronous").scalar() == 1
             assert conn.exec_driver_sql("PRAGMA cache_size").scalar() == -8192
+            assert (
+                conn.exec_driver_sql("PRAGMA wal_autocheckpoint").scalar()
+                == db_database.SQLITE_WAL_AUTOCHECKPOINT_PAGES
+            )
+            assert (
+                conn.exec_driver_sql("PRAGMA journal_size_limit").scalar()
+                == db_database.SQLITE_JOURNAL_SIZE_LIMIT_BYTES
+            )
 
     def test_pragmas_survive_a_second_connection(self, file_engine):
         with file_engine.connect() as first:
@@ -91,7 +100,7 @@ class TestNonSqlite:
 
 
 class TestPragmaStatements:
-    def test_handler_issues_all_four_pragmas(self):
+    def test_handler_issues_all_pragmas(self):
         executed = []
 
         class FakeCursor:
@@ -111,10 +120,13 @@ class TestPragmaStatements:
         db_database.apply_sqlite_pragmas(FakeConnection(), None)
 
         assert executed == [
+            "PRAGMA foreign_keys=ON",
             "PRAGMA journal_mode=WAL",
             f"PRAGMA busy_timeout={db_database.SQLITE_BUSY_TIMEOUT_MS}",
             "PRAGMA synchronous=NORMAL",
             "PRAGMA cache_size=-8192",
+            f"PRAGMA wal_autocheckpoint={db_database.SQLITE_WAL_AUTOCHECKPOINT_PAGES}",
+            f"PRAGMA journal_size_limit={db_database.SQLITE_JOURNAL_SIZE_LIMIT_BYTES}",
             "close",
         ]
 

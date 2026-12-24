@@ -50,6 +50,13 @@ except ImportError:
 
 console = Console()
 
+try:  # package import
+    from .webhook_auth import webhook_authorized as _webhook_authorized
+    from .webhook_auth import webhook_secret as _webhook_secret
+except ImportError:  # executed as a script: this dir is sys.path[0]
+    from webhook_auth import webhook_authorized as _webhook_authorized
+    from webhook_auth import webhook_secret as _webhook_secret
+
 
 # ============================================================================
 # UPSTOX API FUNCTIONS (Batch Price Fetching)
@@ -412,7 +419,9 @@ class WebhookHandler:
         @self.app.route('/webhook', methods=['POST'])
         def webhook():
             try:
-                data = request.json
+                data = request.json or {}
+                if not _webhook_authorized(request, data):
+                    return jsonify({'status': 'unauthorized'}), 401
                 action = data.get('action', '').upper()
 
                 if action in ['BUY', 'LONG', 'SELL', 'SHORT']:
@@ -439,12 +448,17 @@ class WebhookHandler:
         self.server_thread.start()
         self.state['server_running'] = True
 
+        if not _webhook_secret():
+            console.print(
+                "[yellow]⚠️ TV_WEBHOOK_SECRET unset — webhook accepts any local caller[/yellow]"
+            )
         console.print(f"[green]📡 Webhook server started on port {self.port}[/green]")
 
     def _run_server(self):
         """Run Flask server"""
         try:
-            self.app.run(host='localhost', port=self.port, debug=False, threaded=True)
+            # Explicit loopback: never expose the receiver beyond this host.
+            self.app.run(host='127.0.0.1', port=self.port, debug=False, threaded=True)
         except Exception as e:
             console.print(f"[red]❌ Server error: {e}[/red]")
 

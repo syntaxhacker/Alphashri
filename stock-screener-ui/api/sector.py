@@ -5,7 +5,7 @@ Aggregates data from TradingView to provide real-time sector performance,
 technical strength, and top movers.
 """
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 from typing import List, Dict, Optional, Any, Tuple, Union, Callable
 import asyncio
@@ -22,6 +22,7 @@ import requests
 import config
 from config import IST
 from api.tv.cache import FrameDescriptor, invalidate, scan_frame_cached
+from api.rate_limit import TokenBucketLimiter
 from api.tv.symbols import tv_name_to_symbol
 from api.sector_universe import NIFTY_SECTOR_INDICES, US_SECTOR_ETFS
 from api.us_index_members import member_symbol_key
@@ -39,6 +40,19 @@ import time  # for test patching symmetry
 router = APIRouter(prefix="/api/sector", tags=["sector"])
 
 logger = logging.getLogger(__name__)
+
+#: ``force=true`` maps 1:1 onto an upstream scan on a public route. Cap forced
+#: refreshes per client so the bypass cannot be turned into an upstream flood;
+#: ordinary cached reads never spend a token.
+SECTOR_FORCE_RATE_CAPACITY = 10
+SECTOR_FORCE_RATE_WINDOW_SEC = 60.0
+_sector_force_limiter = TokenBucketLimiter(
+    SECTOR_FORCE_RATE_CAPACITY, SECTOR_FORCE_RATE_WINDOW_SEC
+)
+
+
+def _client_key(request: Request) -> str:
+    return request.client.host if request.client is not None else "unknown"
 
 class SectorItem(BaseModel):
     sector: str
@@ -266,6 +280,7 @@ async def _fetch_sector_response(
 
 @router.get("", response_model=SectorResponse)
 async def get_sector_performance(
+    request: Request,
     market: str = Query("india", pattern="^(india|america)$"),
     limit: int = Query(500, ge=100, le=1000),
     force: bool = Query(False, description="Bypass the short-lived response cache"),
@@ -278,6 +293,14 @@ async def get_sector_performance(
     requests share one upstream scan (single-flight). If a refresh fails while a
     recent snapshot is cached, the snapshot is served instead of a 500.
     """
+    if force:
+        allowed, retry_after = _sector_force_limiter.check(_client_key(request))
+        if not allowed:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many forced sector refreshes. Retry shortly.",
+                headers={"Retry-After": str(retry_after)},
+            )
     key = (market, limit)
 
     if not force:

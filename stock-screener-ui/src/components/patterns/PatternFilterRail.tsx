@@ -1,6 +1,6 @@
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import type { JSX } from "solid-js";
-import { Box, Chip, Divider, MultiSelect, Select, Switch, Text, TextInput, ToolbarRow, Tooltip, typeSize } from "@/ui";
+import { Box, Button, Chip, Divider, MultiSelect, Select, Switch, Text, TextInput, ToolbarRow, Tooltip, typeSize } from "@/ui";
 import { CompactPanel } from "@/components/common/compact";
 import { IconX, IconRestore } from "@/ui/icons";
 import type {
@@ -28,6 +28,10 @@ import { cn } from "@/ui/cn";
 const FAMILY_ORDER = ["reversal", "continuation", "curve_cup", "candlestick", "harmonic"];
 const FORMED_PRESETS = [1, 3, 5, 10, 20, 30, 60];
 const BASE_LENGTH_PRESETS = [30, 60, 90, 120, 180];
+const CATALOG_PATTERN_COUNT = PATTERN_FAMILIES.reduce(
+  (sum, family) => sum + family.patterns.length,
+  0,
+);
 
 /**
  * Panel-column contract. The grid below uses `@2xl`/`@4xl` container variants
@@ -249,12 +253,19 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
     return { familyCounts: familyMap, patternCounts: patternMap };
   });
 
+  // With neither a summary nor any loaded results the counts are unknown
+  // (first load / failed load) — showing "(0)" would claim a real zero.
+  const countsUnknown = () => props.summary == null && props.results.length === 0;
+  const formatCount = (count: number | null): string =>
+    count == null ? "(—)" : `(${formatNumberIN(count)})`;
   const families = createMemo(() => {
     const order = Array.from(new Set([...FAMILY_ORDER, ...props.patterns.map((p) => p.family)]));
     return order.map((id) => ({
       id,
       label: FAMILY_LABELS[id] ?? id,
-      count: props.summary?.family_counts?.[id] ?? counts().familyCounts.get(id) ?? 0,
+      count: countsUnknown()
+        ? null
+        : (props.summary?.family_counts?.[id] ?? counts().familyCounts.get(id) ?? 0),
     }));
   });
 
@@ -267,8 +278,10 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
   const minBaseDays = () => props.filters.min_base_days ?? null;
   const sort = () => props.filters.sort ?? "confidence";
 
-  const patternCountFor = (patternId: string): number =>
-    props.summary?.pattern_counts?.[patternId] ?? counts().patternCounts.get(patternId) ?? 0;
+  const patternCountFor = (patternId: string): number | null =>
+    countsUnknown()
+      ? null
+      : (props.summary?.pattern_counts?.[patternId] ?? counts().patternCounts.get(patternId) ?? 0);
 
   // The gallery only depends on the query, the zero filter and the counters —
   // not on unrelated filter changes or typing in other inputs.
@@ -284,6 +297,49 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
       }),
     })).filter((group) => group.visible.length > 0),
   );
+  const visiblePatternCount = createMemo(() =>
+    gallery().reduce((sum, group) => sum + group.visible.length, 0),
+  );
+  // Mirrors the applied-filter chips so the sticky section nav can surface
+  // where a busy draft is hiding constraints without unmounting any control.
+  const sectionActiveCount = (id: FilterSectionId): number => {
+    const f = props.filters;
+    switch (id) {
+      case "patterns":
+        return asArray(f.family).length + asArray(f.pattern_id).length + (f.sequence ? 1 : 0);
+      case "signals":
+        return (
+          asArray(f.direction).length +
+          asArray(f.status).length +
+          asArray(f.display_statuses).length +
+          (f.quality ? 1 : 0) +
+          (f.formed_within_bars != null ? 1 : 0)
+        );
+      case "price-volume":
+        return (
+          (f.min_base_days != null ? 1 : 0) +
+          (f.max_range_pct != null ? 1 : 0) +
+          (f.max_52w_gap != null ? 1 : 0) +
+          (f.min_range_pos != null ? 1 : 0) +
+          (f.min_confidence != null ? 1 : 0) +
+          (f.min_breakout_score != null ? 1 : 0) +
+          (f.min_rel_volume != null ? 1 : 0) +
+          (f.min_volume_m != null ? 1 : 0) +
+          (f.min_avg_volume_10d != null &&
+          f.min_avg_volume_10d !== DEFAULT_PATTERN_FILTERS.min_avg_volume_10d
+            ? 1
+            : 0) +
+          (f.volume_confirmed != null ? 1 : 0)
+        );
+      case "dates-sort-replay":
+        return (
+          (f.from_date ? 1 : 0) +
+          (f.to_date ? 1 : 0) +
+          (f.sort && f.sort !== "confidence" ? 1 : 0) +
+          ((f.history ?? 1) !== 1 ? 1 : 0)
+        );
+    }
+  };
 
   const presetsSection = (
     <Section title="Presets">
@@ -304,7 +360,10 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
         }
       >
         <MultiSelect
-          data={families().map((f) => ({ value: f.id, label: `${f.label} (${formatNumberIN(f.count)})` }))}
+          data={families().map((f) => ({
+            value: f.id,
+            label: f.count == null ? f.label : `${f.label} (${formatNumberIN(f.count)})`,
+          }))}
           value={selectedFamilies()}
           onChange={(vals) => props.setFilter("family", vals)}
           aria-label="Pattern family"
@@ -319,7 +378,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
     </Section>
   );
 
-  const PatternTile = (tileProps: { patternId: string; label: string; count: number }) => {
+  const PatternTile = (tileProps: { patternId: string; label: string; count: number | null }) => {
     const selected = () => selectedPatterns().includes(tileProps.patternId);
     const togglePattern = () =>
       props.setFilter("pattern_id", toggle(selectedPatterns(), tileProps.patternId));
@@ -359,10 +418,10 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
           </Text>
           <Text
             size="xs"
-            c={tileProps.count > 0 ? "text.secondary" : "dimmed"}
+            c={(tileProps.count ?? 0) > 0 ? "text.secondary" : "dimmed"}
             style={{ "font-variant-numeric": "tabular-nums", "white-space": "nowrap", "padding-left": "3px" }}
           >
-            {` (${formatNumberIN(tileProps.count)})`}
+            {` ${formatCount(tileProps.count)}`}
           </Text>
         </Box>
       </button>
@@ -382,6 +441,19 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
               size="xs"
               data-testid="patterns-filter-search"
               style={{ width: "100%" }}
+              rightSection={
+                patternQuery() ? (
+                  <button
+                    type="button"
+                    aria-label="Clear pattern search"
+                    onClick={() => setPatternQuery("")}
+                    data-testid="patterns-filter-search-clear"
+                    className="inline-flex size-4 items-center justify-center rounded-sm text-fin-text-muted transition-colors hover:bg-fin-surface-alt hover:text-fin-text focus-visible:outline-2 focus-visible:outline-fin-text"
+                  >
+                    <IconX size={12} stroke={2.5} />
+                  </button>
+                ) : undefined
+              }
             />
           </Box>
           <Switch
@@ -392,6 +464,16 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
             data-testid="patterns-filter-hide-zero"
           />
         </ToolbarRow>
+        <Show when={query()}>
+          <Text
+            size="xs"
+            c="dimmed"
+            data-testid="patterns-filter-search-count"
+            aria-live="polite"
+          >
+            {`${formatNumberIN(visiblePatternCount())} of ${formatNumberIN(CATALOG_PATTERN_COUNT)} patterns`}
+          </Text>
+        </Show>
         <Show when={selectedPatterns().length >= 2}>
           <Switch
             label="Match in order (sequence)"
@@ -508,6 +590,41 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
             </Box>
           )}
         </For>
+        <Show when={visiblePatternCount() === 0}>
+          <Box
+            data-testid="patterns-filter-empty"
+            role="status"
+            className="flex flex-col items-start gap-1 rounded-fin border border-dashed border-fin-border px-2 py-2"
+          >
+            <Text size="xs" c="dimmed">
+              {query()
+                ? `No patterns match "${patternQuery().trim()}"${hideZero() ? " with results" : ""}.`
+                : "No patterns have results yet."}
+            </Text>
+            <ToolbarRow gap={4}>
+              <Show when={patternQuery().trim()}>
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  onClick={() => setPatternQuery("")}
+                  data-testid="patterns-filter-search-clear-empty"
+                >
+                  Clear search
+                </Button>
+              </Show>
+              <Show when={hideZero()}>
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  onClick={() => setHideZero(false)}
+                  data-testid="patterns-filter-hide-zero-clear"
+                >
+                  Show all
+                </Button>
+              </Show>
+            </ToolbarRow>
+          </Box>
+        </Show>
         </Box>
       </Box>
     </Section>
@@ -1032,23 +1149,34 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
             className="sticky top-0 z-20 -mx-2 -mt-2 mb-2 flex h-8 items-center gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-fin-border bg-fin-surface px-2"
           >
             <For each={FILTER_SECTIONS}>
-              {(section) => (
-                <button
-                  type="button"
-                  onClick={() => jumpToSection(section.id)}
-                  aria-current={activeSection() === section.id ? "location" : undefined}
-                  data-testid={`patterns-filter-section-${section.id}`}
-                  className={cn(
-                    "inline-flex h-6 shrink-0 items-center rounded-fin px-2 text-ui-micro font-semibold uppercase tracking-[0.06em] transition-colors",
-                    "focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-text",
-                    activeSection() === section.id
-                      ? "bg-fin-primary/15 text-fin-primary"
-                      : "text-fin-text-muted hover:bg-fin-surface-alt hover:text-fin-text",
-                  )}
-                >
-                  {section.label}
-                </button>
-              )}
+              {(section) => {
+                const activeCount = () => sectionActiveCount(section.id);
+                return (
+                  <button
+                    type="button"
+                    onClick={() => jumpToSection(section.id)}
+                    aria-current={activeSection() === section.id ? "location" : undefined}
+                    data-testid={`patterns-filter-section-${section.id}`}
+                    className={cn(
+                      "inline-flex h-6 shrink-0 items-center gap-1 rounded-fin px-2 text-ui-micro font-semibold uppercase tracking-[0.06em] transition-colors",
+                      "focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-text",
+                      activeSection() === section.id
+                        ? "bg-fin-primary/15 text-[var(--ui-badge-primary-text)]"
+                        : "text-fin-text-muted hover:bg-fin-surface-alt hover:text-fin-text",
+                    )}
+                  >
+                    {section.label}
+                    <Show when={activeCount() > 0}>
+                      <span
+                        data-testid={`patterns-filter-section-count-${section.id}`}
+                        className="inline-flex min-w-4 items-center justify-center rounded-fin bg-fin-primary/15 px-1 text-ui-micro leading-4 text-[var(--ui-badge-primary-text)]"
+                      >
+                        {formatNumberIN(activeCount())}
+                      </span>
+                    </Show>
+                  </button>
+                );
+              }}
             </For>
           </Box>
           <Box

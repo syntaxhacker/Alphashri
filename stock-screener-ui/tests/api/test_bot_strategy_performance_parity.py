@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine, event
@@ -232,7 +233,7 @@ def _call_endpoint(engine, *, bot_uuid=BOT_UUID, days=30, include_test=True):
             days=days,
             include_test=include_test,
             user_id_query=USER_ID,
-            user=None,
+            user=SimpleNamespace(id=USER_ID, is_admin=False),
             db=db,
         )
 

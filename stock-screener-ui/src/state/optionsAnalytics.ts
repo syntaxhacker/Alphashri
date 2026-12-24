@@ -27,6 +27,7 @@ import {
 } from "../api/optionsAnalytics";
 import { ANALYTICS_DEFAULT_EXPIRIES, ANALYTICS_MAX_EXPIRIES } from "../config/optionsAnalytics";
 import { createSingleFlightStore, type SingleFlightFetcher } from "./createSingleFlightStore";
+import { onSessionReset } from "./session";
 
 export const MAX_CACHED_SYMBOLS = 5;
 
@@ -144,6 +145,8 @@ export function clearAnalytics(): void {
   lastRequest = null;
   store.clear();
 }
+
+onSessionReset(clearAnalytics);
 
 export function __resetAnalytics(): void {
   lastRequest = null;

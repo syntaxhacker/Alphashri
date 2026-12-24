@@ -24,6 +24,7 @@
 
 import { createStore } from "solid-js/store";
 import { isAbortError } from "../api/apiError";
+import { deepEqual } from "../utils/equality";
 import {
   fetchWatchlist as fetchWatchlistApi,
   isWatchlistConflictError,
@@ -186,6 +187,18 @@ function cloneItems(items: readonly WatchlistItem[]): WatchlistItem[] {
     if (!Array.isArray(item.alerts)) item.alerts = [];
   }
   return cloned;
+}
+
+/**
+ * Adopt a list only when its content differs from what is on screen. A reload
+ * or a save's canonical echo usually re-delivers the same list, and replacing
+ * the array would wake every items consumer (panel rows, alerts map) for
+ * nothing while also churning row identities.
+ */
+function adoptItems(items: readonly WatchlistItem[]): void {
+  const next = cloneItems(items);
+  if (deepEqual(next, watchlistStore.items)) return;
+  setWatchlistStore("items", next);
 }
 
 function responseItems(
@@ -393,7 +406,7 @@ async function drainSaveQueue(): Promise<void> {
         // First failure discards the whole queue: later jobs' snapshots
         // contain this job's change, so none of them may PUT after a rollback.
         const discarded = saveQueue.splice(0, saveQueue.length);
-        setWatchlistStore("items", cloneItems(job.rollbackSnapshot));
+        adoptItems(job.rollbackSnapshot);
         if (isConflictError(error)) {
           const conflict = await buildConflict(error, job.snapshot, job.rollbackSnapshot);
           if (gen !== generation) {
@@ -414,7 +427,7 @@ async function drainSaveQueue(): Promise<void> {
       setWatchlistStore("error", null);
       setWatchlistStore("conflict", null);
       if (saveQueue.length === 0) {
-        setWatchlistStore("items", cloneItems(savedItems));
+        adoptItems(savedItems);
       } else {
         // Later optimistic mutations are already on screen — adopting the
         // canonical copy here would clobber them. Their full-list snapshots
@@ -477,7 +490,7 @@ export function loadWatchlist(): Promise<WatchlistItem[] | null> {
       if (!response || !Array.isArray(response.items)) {
         throw new Error("Watchlist payload is malformed: items must be an array");
       }
-      setWatchlistStore("items", cloneItems(response.items));
+      adoptItems(response.items);
       setWatchlistStore("lastRevision", response.revision ?? null);
       setWatchlistStore("error", null);
       setWatchlistStore("conflict", null);
@@ -733,14 +746,14 @@ export async function resolveConflictReload(): Promise<boolean> {
   try {
     const response = await fetchWatchlistApi();
     if (gen !== generation) return false;
-    setWatchlistStore("items", responseItems(response, conflict.serverItems));
+    adoptItems(responseItems(response, conflict.serverItems));
     setWatchlistStore("lastRevision", response?.revision ?? conflict.serverRevision);
     setWatchlistStore("conflict", null);
     setWatchlistStore("error", null);
     return true;
   } catch (error) {
     if (gen !== generation) return false;
-    setWatchlistStore("items", cloneItems(conflict.serverItems));
+    adoptItems(conflict.serverItems);
     setWatchlistStore("lastRevision", conflict.serverRevision);
     setWatchlistStore("conflict", null);
     if (!isAbortError(error)) {

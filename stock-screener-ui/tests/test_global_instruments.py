@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import threading
 
 import pytest
 
@@ -221,3 +222,59 @@ def test_network_failure_without_cache_returns_empty_and_does_not_latch(monkeypa
     # Nothing was latched, so a later call retries instead of staying empty.
     assert gi.load_global_instruments() == []
     assert len(calls) == 2
+
+
+def test_download_and_parse_run_outside_the_lock(monkeypatch):
+    """The 30 s urlopen must never run while holding the loader lock."""
+    lock_was_free = []
+
+    def fake_fetch(*_args, **_kwargs):
+        acquired = gi._lock.acquire(timeout=0.1)
+        lock_was_free.append(acquired)
+        if acquired:
+            gi._lock.release()
+        return _gzip_payload()
+
+    monkeypatch.setattr(gi, "_fetch_global_instruments_bytes", fake_fetch)
+
+    assert gi.load_global_instruments() == _RECORDS
+    assert lock_was_free == [True]
+
+
+def test_concurrent_first_loads_download_once(monkeypatch):
+    calls = []
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_fetch(*_args, **_kwargs):
+        calls.append(1)
+        started.set()
+        release.wait(5)
+        return _gzip_payload()
+
+    monkeypatch.setattr(gi, "_fetch_global_instruments_bytes", slow_fetch)
+    barrier = threading.Barrier(8)
+    results = []
+    errors = []
+
+    def worker():
+        try:
+            barrier.wait(timeout=10)
+            results.append(gi.load_global_instruments())
+        except BaseException as exc:  # noqa: BLE001 - asserted below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    try:
+        assert started.wait(5), "download never started"
+    finally:
+        release.set()
+    for thread in threads:
+        thread.join(timeout=30)
+
+    assert not errors
+    assert len(calls) == 1
+    assert len(results) == 8
+    assert all(result == _RECORDS for result in results)

@@ -25,6 +25,8 @@ MAX_DASHBOARD_TRADES = 20_000
 
 
 def _parse_date(value: Optional[str], end_of_day: bool = False) -> Optional[datetime]:
+    import pandas as pd
+
     if not value:
         return None
     try:

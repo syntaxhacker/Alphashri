@@ -185,7 +185,6 @@ export interface TableProps<T> {
 
 export interface RowFrame<T> {
   row: T;
-  index: number;
 }
 
 export interface GroupFrame<T> {
@@ -199,6 +198,14 @@ export interface RowSlot<T> {
   key: string;
   frame: Accessor<RowFrame<T>>;
   set: (next: RowFrame<T>) => void;
+  /**
+   * Live sorted index, kept out of `frame` on purpose: an insertion/reorder
+   * shifts every index below it, and folding that into the frame re-rendered
+   * every mounted row (all its cells) for one changed hit. Only bindings that
+   * actually read the index track this signal.
+   */
+  index: Accessor<number>;
+  setIndex: (next: number) => void;
 }
 
 export interface GroupSlot<T> {

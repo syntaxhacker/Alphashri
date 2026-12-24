@@ -15,8 +15,6 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-pytestmark = pytest.mark.unit
-
 import config
 import backtest.adapters.pattern_trade as pt
 import backtest.strategies.pattern_trade as wrapper
@@ -27,6 +25,17 @@ SYMBOL = "MNQ=F"
 REPORTS_DIR = Path(__file__).resolve().parents[1] / "reports" / "MNQ_W_PATTERN"
 FRAME_CSV = REPORTS_DIR / "data" / "MNQ_5m_UTC.csv"
 EVENTS_CSV = REPORTS_DIR / "events.csv"
+
+# reports/ is tracked test data, but it is not checked out in every worktree
+# (sparse checkout) and may be absent locally. Skip, never fail, when the
+# committed MNQ artifacts are missing.
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(
+        not FRAME_CSV.exists() or not EVENTS_CSV.exists(),
+        reason="MNQ report artifacts not checked out (reports/ is optional test data)",
+    ),
+]
 
 # variant -> (pattern id, run side)
 VARIANTS = {

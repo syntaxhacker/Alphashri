@@ -16,6 +16,8 @@ import os
 from pathlib import Path
 from typing import Any, Optional, Sequence
 
+from api.market_data_retention import maybe_prune
+
 
 def append_line(path: Path, obj: Any,
                 *, separators: Optional[Sequence[str]] = None) -> None:
@@ -23,6 +25,9 @@ def append_line(path: Path, obj: Any,
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a") as fh:
         fh.write(json.dumps(obj, separators=separators) + "\n")
+    # Throttled, fail-soft retention scan: the recording tree is append-only
+    # and unbounded without it (see api/market_data_retention.py).
+    maybe_prune(path)
 
 
 def write_json_atomic(path: Path, obj: Any,
@@ -33,6 +38,7 @@ def write_json_atomic(path: Path, obj: Any,
     with open(tmp, "w") as fh:
         json.dump(obj, fh, separators=separators)
     os.replace(tmp, path)
+    maybe_prune(path)
     return path
 
 

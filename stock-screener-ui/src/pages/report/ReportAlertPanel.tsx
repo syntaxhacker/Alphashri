@@ -2,6 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount }
 
 import { Badge, Box, Button, CloseButton, Portal, Text } from "@/ui";
 import { formatAlertHm, formatAlertTime, type MarketAlert } from "@/components/notifications/MarketAlertCard";
+import { safeExternalUrl } from "@/utils/safeUrl";
 import { displaySymbol } from "@/config/tvSymbols";
 import { TZ_IST } from "@/config/constants";
 import { sessionDateKey } from "@/utils/chart/time";
@@ -546,8 +547,9 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
   };
 
   const onOpen = (alert: MarketAlert) => {
-    if (alert.href) {
-      window.open(alert.href, "_blank", "noopener");
+    const href = safeExternalUrl(alert.href);
+    if (href) {
+      window.open(href, "_blank", "noopener");
       return;
     }
   };

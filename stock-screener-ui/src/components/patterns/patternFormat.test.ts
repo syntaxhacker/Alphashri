@@ -56,6 +56,20 @@ describe("patternsEmptyHeadline", () => {
       patternsEmptyHeadline({ live: true, restrictiveFilters: true, filterCount: 2 }),
     ).toBe("No matches for 2 filters");
   });
+
+  test("a finished scan is not announced as 'No scan yet'", () => {
+    expect(patternsEmptyHeadline({ scanned: true })).toBe("Scan finished — no matches");
+    // The live loop never runs a scan, so its copy outranks the job flag.
+    expect(patternsEmptyHeadline({ scanned: true, live: true })).toBe("Waiting for live hits");
+    // Filters own the headline when they are what emptied the view.
+    expect(
+      patternsEmptyHeadline({ scanned: true, restrictiveFilters: true, filterCount: 1 }),
+    ).toBe("No matches for 1 filter");
+  });
+
+  test("an empty custom scope names the missing symbols", () => {
+    expect(patternsEmptyHeadline({ emptyCustom: true })).toBe("No symbols in custom scope");
+  });
 });
 
 describe("formatScore", () => {

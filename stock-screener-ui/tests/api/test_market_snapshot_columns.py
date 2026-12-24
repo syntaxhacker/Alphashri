@@ -9,6 +9,7 @@ separately: the columnar branch must be additive, never a replacement.
 from __future__ import annotations
 
 import copy
+import gzip
 from sys import path as sys_path
 from types import SimpleNamespace
 from pathlib import Path
@@ -26,7 +27,9 @@ if str(ROOT) not in sys_path:
 from api.auth import get_current_user  # noqa: E402
 from api.market_screen.router import (  # noqa: E402
     _ENCODED_CACHE_MAX_ENTRIES,
+    _EncodedBody,
     _encoded_cache,
+    _gzip_body,
     _reset_encoded_cache,
     router,
 )
@@ -131,9 +134,9 @@ def _clear_encoded_bodies():
     _reset_encoded_cache()
 
 
-def _get(client, payload, query=""):
+def _get(client, payload, query="", headers=None):
     with patch("api.market_screen.router.build_snapshot", return_value=payload):
-        return client.get("/api/market/snapshot" + query)
+        return client.get("/api/market/snapshot" + query, headers=headers)
 
 
 
@@ -207,6 +210,96 @@ def test_columns_gzip_compresses_the_response(client):
     # compressed one, so it must be smaller than what the client parsed.
     assert int(resp.headers["content-length"]) < len(resp.content)
     assert resp.json()["columns"]["symbol"] == [row["symbol"] for row in rows]
+
+
+def _big_envelope():
+    """Enough rows that the wire body clears the 1 KiB gzip minimum."""
+    rows = [
+        {**row, "symbol": f"{row['symbol']}{index}"}
+        for index in range(20)
+        for row in ROWS
+    ]
+    return _envelope(rows=rows)
+
+
+def test_gzip_body_is_the_identity_body_with_the_same_validators(client):
+    """The pre-compressed path is byte-equivalent after gunzip and keeps ETag."""
+    payload = _big_envelope()
+    identity = _get(client, payload, headers={"accept-encoding": "identity"})
+    zipped = _get(client, payload, headers={"accept-encoding": "gzip"})
+
+    assert identity.status_code == zipped.status_code == 200
+    assert "content-encoding" not in identity.headers
+    assert zipped.headers["content-encoding"] == "gzip"
+    assert zipped.headers["content-type"].startswith("application/json")
+    # Same strong validator and, once httpx inflates it, the exact old body.
+    assert zipped.headers["etag"] == identity.headers["etag"]
+    assert zipped.content == identity.content
+    assert zipped.json() == identity.json()
+    # The middleware varies on Accept-Encoding for both variants of a
+    # compressible-size body; the endpoint's gzip path bypasses it, so it
+    # must keep the header itself.
+    assert zipped.headers["vary"] == "Accept-Encoding"
+    assert identity.headers["vary"] == "Accept-Encoding"
+    # Wire size is the compressed one.
+    assert int(zipped.headers["content-length"]) < len(identity.content)
+
+
+def test_gzip_bytes_are_memoized_on_the_encoded_entry(client):
+    payload = _big_envelope()
+    first = _get(client, payload, headers={"accept-encoding": "gzip"})
+
+    entry = next(iter(_encoded_cache.values()))[1]
+    assert entry.gzip_body is not None
+    cached = entry.gzip_body
+
+    with patch(
+        "api.market_screen.router.gzip.compress",
+        side_effect=AssertionError("must not recompress a cached body"),
+    ):
+        second = _get(client, payload, headers={"accept-encoding": "gzip"})
+
+    assert second.status_code == 200
+    assert second.content == first.content
+    assert entry.gzip_body is cached
+
+
+def test_gzip_body_roundtrips_and_is_stable():
+    entry = _EncodedBody(b'{"rows":[' + b'{"close":123.45},' * 5000 + b"]}", '"etag"')
+
+    first = _gzip_body(entry)
+    second = _gzip_body(entry)
+
+    assert gzip.decompress(first) == entry.body
+    assert second is first
+
+
+def test_small_snapshot_body_stays_identity(client):
+    """Under the middleware's minimum_size nothing is compressed, as before."""
+    resp = _get(
+        client, _envelope(rows=[]), headers={"accept-encoding": "gzip"}
+    )
+
+    assert resp.status_code == 200
+    assert "content-encoding" not in resp.headers
+
+
+def test_not_modified_has_no_content_encoding(client):
+    payload = _big_envelope()
+    first = _get(client, payload, headers={"accept-encoding": "gzip"})
+    second = _get(
+        client,
+        payload,
+        headers={
+            "accept-encoding": "gzip",
+            "if-none-match": first.headers["etag"],
+        },
+    )
+
+    assert second.status_code == 304
+    assert second.headers["etag"] == first.headers["etag"]
+    assert "content-encoding" not in second.headers
+    assert second.content == b""
 
 
 def test_format_param_is_exposed_as_format(client):

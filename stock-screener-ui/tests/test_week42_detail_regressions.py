@@ -154,7 +154,7 @@ def assert_run_uses_fresh_instance_per_symbol(module) -> None:
         }
 
     strategy = module.AdxBreakoutStrategy()
-    with patch.dict(os.environ, {"BACKTEST_ENGINE": "sim"}), \
+    with patch.dict(os.environ, {"BACKTEST_ENGINE": "candle"}), \
             patch.object(module, "fetch_daily", side_effect=lambda s: df.copy()), \
             patch.object(module.AdxBreakoutStrategy, "_run_symbol", recorder):
         strategy.run(["AAA", "BBB"], days=len(df), params={})

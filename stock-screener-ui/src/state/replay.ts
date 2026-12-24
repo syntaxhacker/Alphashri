@@ -1,4 +1,6 @@
 import { createFieldSubscriber } from "./createSubscriber";
+import { onSessionReset } from "./session";
+import { deepEqual } from "../utils/equality";
 import type {
   ReplayConfig,
   ReplayProgress,
@@ -49,6 +51,7 @@ const initialState = {
   selectedSymbol: "",
   strategyFilter: "ALL",
   error: null as string | null,
+  retryAfterMs: null as number | null,
   totalCandles: 0,
   totalSymbols: 0,
   chartOptions: defaultChartOptions,
@@ -92,8 +95,18 @@ export function batchReplayUpdates(fn: () => void) {
 }
 
 function update(partial: Partial<ReplayState>) {
-  const fields = Object.keys(partial) as ReplayField[];
-  state = { ...state, ...partial };
+  // Progress frames arrive per candle during a run; an equal frame (or a
+  // repeated scalar write) must not wake every replay subscriber.
+  const changed: Partial<ReplayState> = {};
+  const fields: ReplayField[] = [];
+  for (const field of Object.keys(partial) as ReplayField[]) {
+    if (Object.is(state[field], partial[field])) continue;
+    if (field === "progress" && deepEqual(state.progress, partial.progress)) continue;
+    (changed as Record<string, unknown>)[field] = partial[field];
+    fields.push(field);
+  }
+  if (fields.length === 0) return;
+  state = { ...state, ...changed };
   if (batchDepth > 0) {
     for (const field of fields) pendingFields.add(field);
     return;
@@ -117,6 +130,7 @@ export function startRunning() {
     summary: null,
     progress: null,
     error: null,
+    retryAfterMs: null,
     candlesBySymbol: {},
     selectedSymbol: "",
   });
@@ -215,8 +229,8 @@ export function autoToggleOverlays(_strategy: string) {
   });
 }
 
-export function setError(error: string | null) {
-  update({ error, isRunning: false });
+export function setError(error: string | null, retryAfterMs: number | null = null) {
+  update({ error, retryAfterMs, isRunning: false });
 }
 
 export function setTotals(symbols: number, candles: number) {
@@ -232,3 +246,5 @@ export function reset() {
   pendingFields.clear();
   notify(ALL_FIELDS);
 }
+
+onSessionReset(reset);

@@ -121,6 +121,22 @@ describe("getOptionChain", () => {
     expect(calledUrl).toContain("expiry=2024-02-29");
   });
 
+  it("joins concurrent identical chain requests into one flight", async () => {
+    const response = { underlying: "NIFTY", expiry: "2024-02-29", chain: [] };
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => response,
+    } as Response);
+
+    const [first, second] = await Promise.all([
+      getOptionChain("NIFTY", "2024-02-29"),
+      getOptionChain("NIFTY", "2024-02-29"),
+    ]);
+
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    expect(first).toBe(second);
+  });
+
   it("returns full option chain response", async () => {
     const response = {
       underlying: "NIFTY",

@@ -64,6 +64,23 @@ describe("sector store (hoisted out of SectorPage)", () => {
     expect(callback).toHaveBeenCalledTimes(2);
   });
 
+  it("(c2) does not notify for a write that repeats the current value", () => {
+    sector.resetSectorState();
+    const callback = vi.fn();
+    const unsubscribe = sector.subscribe(callback);
+    try {
+      sector.setMarket(sector.getSectorState().market);
+      sector.setActiveTab(sector.getSectorState().activeTab);
+      sector.setViewMode(sector.getSectorState().viewMode);
+      expect(callback).not.toHaveBeenCalled();
+
+      sector.setMarket("america");
+      expect(callback).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("(d) unmount/reset leaves no running timer", async () => {
     vi.useFakeTimers();
     mockFetchSectorPerformance.mockResolvedValue({

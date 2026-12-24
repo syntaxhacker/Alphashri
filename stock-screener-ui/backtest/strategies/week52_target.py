@@ -14,17 +14,10 @@ Strategy logic:
 
 import logging
 import math
-from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Dict, List
 
-from .base import BaseStrategy, StrategyParam, Week52NautilusMixin
+from .base import BaseStrategy, StrategyParam
 from .base_52w import (
-    IST,
-    BarType,
-    InstrumentId,
-    Strategy,
-    StrategyConfig,
-    _NAUTILUS_AVAILABLE,
     add_project_root_to_path,
     empty_backtest_result,
     get_broker_access_token,
@@ -34,9 +27,8 @@ from .base_52w import (
 add_project_root_to_path(__file__)
 
 from trading.week52.defaults import TargetDefaults
-from trading.week52_utils import get_date_from_ns
 
-from backtest.adapters import get_adapter, get_engine_name, register_adapter, validate_trades
+from backtest.adapters import get_adapter, register_adapter, validate_trades
 from backtest.adapters.week52_target import Week52TargetCandleAdapter
 from backtest.candle_engine import CandleData
 
@@ -55,180 +47,6 @@ def _reset_backtest_error_log() -> None:
     global _backtest_error_log_count
     _backtest_error_log_count = 0
 
-
-if _NAUTILUS_AVAILABLE:
-    class Week52TargetConfig(StrategyConfig, kw_only=True):
-        """Configuration for 52 Week Target Strategy."""
-        
-        instrument_id: InstrumentId
-        bar_type: BarType
-        entry_threshold_pct: float = TargetDefaults.entry_threshold_pct  # Entry when price is within this % below 52W high
-        trailing_stop_pct: float = TargetDefaults.trailing_stop_pct  # Trailing stop after price closes above 52W high
-        stop_loss_pct: float = TargetDefaults.sl_pct  # Stop loss %
-        max_holding_days: int = TargetDefaults.max_holding_days  # Max days to hold
-        cooldown_days: int = TargetDefaults.cooldown_days  # Days to wait before re-entry after exit
-        trade_size: int = 100  # Number of shares per trade
-else:
-    Week52TargetConfig = None
-
-
-if _NAUTILUS_AVAILABLE:
-    class Week52TargetNautilusStrategy(Strategy, Week52NautilusMixin):
-        """
-        52 Week Target Strategy - Nautilus Implementation
-        
-        Entry: When today's candle closes >= entry price (52W high × (100 - entry_threshold_pct)%)
-        Exit: When price closes above 52W high → activate trailing stop → trail out
-        Additional: SL, Max Holding, Cooldown
-        """
-        
-        params: Week52TargetConfig
-
-        def __init__(self, config: Week52TargetConfig):
-            super().__init__(config)
-            
-            # Strategy parameters
-            self._entry_threshold_pct = config.entry_threshold_pct
-            self._trailing_stop_pct = config.trailing_stop_pct
-            self._stop_loss_pct = config.stop_loss_pct
-            self._max_holding_days = config.max_holding_days
-            self._cooldown_days = config.cooldown_days
-            self._trade_size = config.trade_size
-            
-            # Instrument
-            self._instrument_id = config.instrument_id
-            self._bar_type = config.bar_type
-            
-            # Bars conversions
-            self._cooldown_bars = self._cooldown_days
-            self._max_holding_bars = self._max_holding_days
-            
-            # State - set bars_since_exit to cooldown_bars so we're not in cooldown at start
-            self._in_position = False
-            self._entry_price: Optional[float] = None
-            self._entry_52w_high: Optional[float] = None  # 52W high at time of entry
-            self._entry_time: Optional[datetime] = None  # Entry timestamp
-            self._bars_in_trade = 0
-            self._bars_since_exit = self._cooldown_bars  # Start at cooldown so we can enter immediately
-            self._highest_price_since_entry: Optional[float] = None
-            
-            # Track 52W high - initialize containers + tracker (mixin will keep in sync)
-            self._52w_high: Optional[float] = None
-            self._price_history: List[float] = []
-            self._init_52w_tracker(min_periods=20)  # target historically had no explicit min, calc returned None early
-            
-            # Trade tracking
-            self.trades: List[Dict] = []
-        
-        # Store bar_type for subscription (note: also set on self.config.bar_type)
-
-        def on_start(self):
-            """Initialize strategy on start."""
-            self._price_history = []
-            self._52w_high = None
-            # Use mixin init (safe if called again)
-            self._init_52w_tracker(min_periods=20)
-            # Subscribe to daily bars from config
-            self.subscribe_bars(self.config.bar_type)
-            print(f"[52W Target] Strategy started, subscribed to {self.config.bar_type}")
-
-        def on_bar(self, bar):
-            """Process each bar."""
-            bar_time = get_date_from_ns(bar.ts_event)
-            close_price = bar.close
-            high_price = bar.high
-            
-            # Use shared tracker (syncs _price_history and _52w_high for compat)
-            self._update_52w_high(high_price)
-            
-            # Debug logging
-            if len(self._price_history) % 50 == 0:
-                print(f"[52W Target] Bar {len(self._price_history)}: close={close_price}, 52w_high={self._52w_high}")
-            
-            # Skip if no 52W high calculated yet
-            if self._52w_high is None:
-                return
-            
-            # Calculate entry price (52W high × (100 - entry_threshold_pct)%)
-            entry_price_threshold = self._52w_high * (1 - self._entry_threshold_pct / 100)
-            
-            print(f"[52W Target] DEBUG: close={close_price}, threshold={entry_price_threshold}, 52w_high={self._52w_high}, in_pos={self._in_position}, cooldown={self._bars_since_exit}")
-            
-            # Check cooldown (pre-inc, per original target logic)
-            in_cooldown = self._is_in_cooldown()
-            if not self._in_position:
-                self._increment_cooldown_if_not_in_position()
-            
-            # ENTRY: use skeleton + hook (the >= check + ENTER print live in _should_enter to keep print timing)
-            self._try_enter_position(close_price, self._52w_high, bar_time, in_cooldown=in_cooldown)
-            
-            # EXIT: use skeleton (this replaces the duplicated inc/update/chained if-not-reason block internally and vs chaser)
-            self._check_and_exit_if_needed(close_price, high_price, self._52w_high, bar_time)
-
-        def _should_enter(self, close_price: float, high_52w: Optional[float], bar_time: datetime) -> bool:
-            """Target entry condition: close >= 52W * (1 - thresh%). Includes the ENTER debug print for exact behavior."""
-            if high_52w is None:
-                return False
-            entry_price_threshold = high_52w * (1 - self._entry_threshold_pct / 100)
-            if close_price >= entry_price_threshold:
-                print(f"[52W Target] ENTER: close={close_price}, threshold={entry_price_threshold}, 52w_high={high_52w}")
-                return True
-            return False
-
-        def _determine_exit_reason(self, close_price: float, high_price: float, high_52w: Optional[float], bar_time: datetime) -> Optional[str]:
-            """Exact target exit logic (chained if-not for priority, trailing only after cross, no NEW_52W etc)."""
-            if not self._in_position:
-                return None
-            # peak update already performed by skeleton caller
-            exit_reason = None
-
-            # 1. Check if price closed above 52W high (target reached)
-            if self._entry_52w_high and close_price > self._entry_52w_high:
-                # Price closed above 52W high - activate trailing
-                if self._highest_price_since_entry:
-                    trailing_stop_price = self._highest_price_since_entry * (1 - self._trailing_stop_pct / 100)
-                    if close_price <= trailing_stop_price:
-                        exit_reason = 'TRAILING_STOP'
-
-            # 2. Stop Loss - if price closes below entry × (100 - stop_loss_pct)%
-            if not exit_reason and self._entry_price:
-                sl_price = self._entry_price * (1 - self._stop_loss_pct / 100)
-                if close_price <= sl_price:
-                    exit_reason = 'SL'
-
-            # 3. Max Holding Period
-            if not exit_reason and self._bars_in_trade >= self._max_holding_bars:
-                exit_reason = 'MAX_HOLDING'
-
-            return exit_reason
-
-        def _enter_long(self, price: float, high_52w: float, bar_time: datetime):
-            """Enter a long position. Delegates to shared mixin (preserves target state names)."""
-            # Convert to float if Decimal (kept for exact prior compat)
-            price = float(price)
-            # Delegate - mixin will set _entry_time because we have the attr, and _bars_since_exit=0
-            self._common_enter_long(price, high_52w if high_52w is not None else self._52w_high, bar_time)
-            # No extra after; target didn't set trailing flag
-
-        def _exit_long(self, price: float, reason: str, bar_time: datetime):
-            """Exit the long position. Delegates to shared (uses reset_cooldown_to=1 to preserve target's prior cooldown timing)."""
-            if not self._in_position:
-                return
-            # Delegate handles P&L, append (canonical 52w_high), close, most resets.
-            # We pass reset=1 to match target's original "self._bars_since_exit = 1"
-            self._common_exit_long(price, reason, bar_time, reset_cooldown_to=1)
-            # Note: mixin already did the close_all_positions; original did it after append but order of side-effects preserved for practical purposes.
-
-        def on_stop(self):
-            """Clean up on stop."""
-            pass
-
-        def on_reset(self):
-            """Reset strategy state."""
-            self._reset_common_state()
-            # target specific containers already handled in _reset_52w_common via hasattr
-else:
-    Week52TargetNautilusStrategy = None
 
 
 def _coerce_param_number(value):
@@ -416,49 +234,6 @@ class Week52TargetStrategy(BaseStrategy):
         return []
 
 
-def _legacy_trades_on_frame(df_copy, symbol, resolved_params):
-    """Legacy nautilus/sim trades block, extracted mechanically from run_single_stock_week52_target.
-
-    Returns the strategy's trade list, or None when no bars could be built
-    (the caller preserves the legacy 'No bars' error shape).
-    """
-    from backtest.utils import (
-        build_nautilus_equity_instrument, create_daily_bar_type, wrangle_bars,
-        make_backtest_engine, setup_venue_and_instrument, add_bars_and_strategy,
-    )
-
-    venue, instrument_id, instrument = build_nautilus_equity_instrument(symbol)
-
-    # bars via shared
-    bar_type = create_daily_bar_type(instrument_id)
-    bars = wrangle_bars(bar_type, instrument, df_copy)
-
-    if not bars:
-        return None
-
-    # Create strategy config
-    strategy_config = Week52TargetConfig(
-        instrument_id=instrument_id,
-        bar_type=bar_type,
-        entry_threshold_pct=resolved_params['entry_threshold_pct'],
-        stop_loss_pct=resolved_params['stop_loss_pct'],
-        trailing_stop_pct=resolved_params['trailing_stop_pct'],
-        max_holding_days=resolved_params['max_holding_days'],
-        cooldown_days=resolved_params['cooldown_days'],
-        trade_size=resolved_params['trade_size'],
-    )
-
-    engine = make_backtest_engine()  # target used plain config (no trader_id)
-    setup_venue_and_instrument(engine, venue, instrument)
-    strategy = Week52TargetNautilusStrategy(config=strategy_config)
-    add_bars_and_strategy(engine, bars, strategy)
-    engine.run()
-
-    trades = strategy.trades
-    engine.dispose()
-    return trades
-
-
 def run_single_stock_week52_target(args):
     """Run backtest for a single stock with 52W Target strategy."""
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
@@ -466,7 +241,7 @@ def run_single_stock_week52_target(args):
     try:
         from backtest.utils import (
             get_upstox_client_from_db, get_upstox_client_with_token,
-            get_52w_backtest_dates, normalize_df_for_nautilus,
+            get_52w_backtest_dates, normalize_ohlcv_utc,
             filter_df_to_requested_range,
             filter_trades_by_cutoff, build_candle_data, compute_52w_result_metrics,
         )
@@ -507,25 +282,18 @@ def run_single_stock_week52_target(args):
             return {'symbol': symbol, 'success': False, 'error': 'No data'}
 
         # Normalize + filter using shared
-        df_copy = normalize_df_for_nautilus(df)
+        df_copy = normalize_ohlcv_utc(df)
         df_for_backtest, cutoff_date = filter_df_to_requested_range(df_copy, days)
 
         if df_for_backtest.empty:
             return {'symbol': symbol, 'success': False, 'error': 'No data in date range'}
 
-        if get_engine_name() == "candle":
-            trades = get_adapter("52w_target").run_on_candles(
-                CandleData.from_frame(df_copy), resolved_params, symbol
-            )
-            if trades is None:
-                return {'symbol': symbol, 'success': False, 'error': 'No bars'}
-            trades = validate_trades(trades, context="week52_target")
-        else:
-            if not _NAUTILUS_AVAILABLE:
-                return {'symbol': symbol, 'success': False, 'error': 'nautilus_trader not available (requires Rust toolchain)'}
-            trades = _legacy_trades_on_frame(df_copy, symbol, resolved_params)
-            if trades is None:
-                return {'symbol': symbol, 'success': False, 'error': 'No bars'}
+        trades = get_adapter("52w_target").run_on_candles(
+            CandleData.from_frame(df_copy), resolved_params, symbol
+        )
+        if trades is None:
+            return {'symbol': symbol, 'success': False, 'error': 'No bars'}
+        trades = validate_trades(trades, context="week52_target")
 
         if not trades:
             return empty_backtest_result(symbol, df_for_backtest)
@@ -578,6 +346,3 @@ def run_single_stock_week52_target(args):
         else:
             logger.warning("Backtest failed for %s: %s", symbol, e)
         return {'symbol': symbol, 'success': False, 'error': str(e)}
-
-if not _NAUTILUS_AVAILABLE:
-    Week52TargetNautilusStrategy = None

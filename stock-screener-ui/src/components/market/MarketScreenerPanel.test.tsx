@@ -12,6 +12,7 @@ import { defaultMarketConfig, serializeMarketConfig, parseMarketConfig } from ".
 import { buildSnapshotFilterParams, defaultMarketFilters } from "./marketFilters";
 import { marketCapOf, marketUniverseOptions } from "../../config/marketUniverses";
 import type { MarketRow } from "../../types/marketScreener";
+import { ApiError } from "../../api/apiError";
 import {
   DEFAULT_MARKET_SIZE_METRIC,
   marketMetricOptions,
@@ -1127,6 +1128,56 @@ describe("MarketScreenerPanel — stale cache, warming hint, timeout", () => {
       "Market snapshot timed out",
     );
   });
+
+  test("a structured tradingview_unavailable 503 names the dependency and holds Retry", async () => {
+    mockUseMarketSnapshot.mockReturnValue(
+      hookResult({
+        rows: [],
+        total: 0,
+        snapshot: null,
+        isLoading: false,
+        error: new ApiError(
+          "TradingView data source unavailable — retry shortly",
+          503,
+          60_000,
+          "upstream",
+          "tradingview_unavailable",
+        ),
+      }),
+    );
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() => expect(screen.getByTestId("market-error")).toBeInTheDocument());
+    expect(screen.getByTestId("market-error-message")).toHaveTextContent(
+      "The TradingView data source is temporarily unavailable",
+    );
+    const retry = screen.getByTestId("market-retry");
+    expect(retry).toBeDisabled();
+    expect(retry).toHaveTextContent("Retry in 60s");
+  });
+
+  test("a structured 503 over cached rows keeps the grid and the banner retry", async () => {
+    mockUseMarketSnapshot.mockReturnValue(
+      hookResult({
+        isLoading: false,
+        error: new ApiError(
+          "Database unavailable right now — retry shortly",
+          503,
+          5_000,
+          "server",
+          "database_unavailable",
+        ),
+      }),
+    );
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-error-banner")).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("market-grid")).toBeInTheDocument();
+    expect(screen.getByTestId("market-error-banner-message")).toHaveTextContent(
+      "The database is unavailable right now",
+    );
+    expect(screen.getByTestId("market-error-banner-retry")).toBeDisabled();
+  });
 });
 
 describe("MarketScreenerPanel — updating overlay on refetch", () => {
@@ -1528,6 +1579,21 @@ describe("MarketScreenerPanel — views & presets", () => {
   });
 
   test("the Vis selector cycles all twelve registered visualizations", async () => {
+    // Warm every lazy view chunk first: under load a cold dynamic import can
+    // outlast find*'s poll window, which would fail the cycle for latency
+    // rather than for a missing view.
+    await Promise.all([
+      import("./ThemeBoard"),
+      import("./MarketFlowView"),
+      import("./Range52View"),
+      import("./Sector52BreadthView"),
+      import("./QuadrantView"),
+      import("./RelVolView"),
+      import("./SectorPeriodView"),
+      import("./RadarView"),
+      import("./CorrelationMatrixView"),
+      import("./BarRaceView"),
+    ]);
     r(() => <MarketScreenerPanel />);
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     expect(await screen.findByTestId("market-vis-selector")).toBeInTheDocument();

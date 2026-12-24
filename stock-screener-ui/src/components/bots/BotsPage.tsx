@@ -170,6 +170,7 @@ function BotsTable(props: {
             running={row.original.running}
             pid={row.original.pid ?? undefined}
             statusUnknown={row.original.status === "UNKNOWN"}
+            crashed={row.original.status === "CRASHED"}
             data-testid={`bot-status-${row.original.id}`}
           />
         </Box>

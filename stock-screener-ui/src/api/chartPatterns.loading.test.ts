@@ -8,7 +8,16 @@ import {
   JOB_STREAM_IDLE_TIMEOUT_MS,
   RESULTS_FETCH_TIMEOUT_MS,
   WATCH_STREAM_IDLE_TIMEOUT_MS,
+  clearPatternsApiCache,
+  fetchActiveJobs,
+  fetchJob,
+  fetchPatternCatalog,
   fetchPatternMatrix,
+  fetchSymbolChart,
+  fetchTimeframes,
+  fetchUniverses,
+  fetchWatch,
+  fetchWatchSetups,
   streamJobStatus,
   streamWatch,
 } from "./chartPatterns";
@@ -200,5 +209,70 @@ describe("fetchPatternMatrix idle bound", () => {
 
     await vi.advanceTimersByTimeAsync(1);
     await expect(pending).rejects.toThrow("Pattern matrix timed out");
+  });
+});
+
+describe("patterns surface idle bounds", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    clearPatternsApiCache();
+  });
+  afterEach(() => {
+    clearPatternsApiCache();
+    vi.useRealTimers();
+  });
+
+  const hanging = () => {
+    // A transport that ignores abort: only the timeout race can settle it.
+    auth.fetchWithAuth.mockReturnValue(new Promise(() => {}) as never);
+  };
+
+  const timeoutCases: Array<[string, () => Promise<unknown>, string]> = [
+    ["timeframes", () => fetchTimeframes(), "Timeframes timed out"],
+    ["universes", () => fetchUniverses(), "Universes timed out"],
+    ["pattern catalog", () => fetchPatternCatalog(), "Pattern catalog timed out"],
+    ["watch setups", () => fetchWatchSetups(), "Watch setups timed out"],
+    ["active jobs", () => fetchActiveJobs(), "Active scan jobs timed out"],
+    ["scan job", () => fetchJob("cpj_1"), "Scan job timed out"],
+  ];
+  it.each(timeoutCases)(
+    "%s rejects with a timeout instead of pinning loading",
+    async (_label, call, message) => {
+      hanging();
+      const settled = call().then(
+        () => null,
+        (err: unknown) => err,
+      );
+      await vi.advanceTimersByTimeAsync(RESULTS_FETCH_TIMEOUT_MS);
+      expect(await settled).toMatchObject({ kind: "timeout", message });
+    },
+  );
+
+  it("fetchWatch times out a hanging fallback", async () => {
+    hanging();
+    const settled = fetchWatch({
+      setup: "breakout",
+      universe: "nifty500",
+      timeframe: "1D",
+    }).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    await vi.advanceTimersByTimeAsync(RESULTS_FETCH_TIMEOUT_MS);
+    expect(await settled).toMatchObject({ kind: "timeout", message: "Breakout watch timed out" });
+  });
+
+  it("fetchSymbolChart times out a hanging dock chart fetch", async () => {
+    hanging();
+    const settled = fetchSymbolChart("RELIANCE", "1D").then(
+      () => null,
+      (err: unknown) => err,
+    );
+    await vi.advanceTimersByTimeAsync(RESULTS_FETCH_TIMEOUT_MS);
+    expect(await settled).toMatchObject({
+      kind: "timeout",
+      message: "Loading RELIANCE chart timed out",
+    });
   });
 });

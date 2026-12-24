@@ -24,6 +24,8 @@ from sqlalchemy.pool import StaticPool
 
 from db.database import SQLALCHEMY_DATABASE_URL
 
+pytestmark = pytest.mark.unit
+
 SQLITE_ONLY = pytest.mark.skipif(
     not SQLALCHEMY_DATABASE_URL.startswith("sqlite"),
     reason="SQLite-specific test"
@@ -404,6 +406,9 @@ class TestErrorHandling:
         from db.database import SessionLocal
         session = SessionLocal()
         session.close()
+        session.close()  # second close is a no-op, not an error
+        # close() returns the connection but keeps the session usable.
+        assert session.execute(text("SELECT 1")).scalar() == 1
         session.close()
 
     def test_session_operations_after_close(self):
@@ -421,6 +426,60 @@ class TestErrorHandling:
         with pytest.raises(Exception):
             gen = get_db()
             next(gen)
+
+
+class TestDbUnavailableDetection:
+    """``is_db_unavailable_error`` separates availability from real bugs."""
+
+    @pytest.mark.parametrize(
+        "message",
+        [
+            "attempt to write a readonly database",
+            "unable to open database file",
+            "database is locked",
+            "disk I/O error",
+            "database or disk is full",
+            "could not connect to server: Connection refused",
+            "server closed the connection unexpectedly",
+        ],
+    )
+    def test_availability_errors_match(self, message):
+        from sqlalchemy.exc import OperationalError
+
+        from db.database import is_db_unavailable_error
+
+        assert is_db_unavailable_error(OperationalError("SELECT 1", {}, Exception(message)))
+
+    @pytest.mark.parametrize(
+        "message",
+        [
+            "no such table: users",
+            "no such column: users.nope",
+            "UNIQUE constraint failed: users.email",
+            "syntax error",
+        ],
+    )
+    def test_schema_and_query_errors_do_not_match(self, message):
+        from sqlalchemy.exc import OperationalError
+
+        from db.database import is_db_unavailable_error
+
+        assert not is_db_unavailable_error(OperationalError("SELECT 1", {}, Exception(message)))
+
+    def test_non_db_errors_do_not_match(self):
+        from db.database import is_db_unavailable_error
+
+        assert not is_db_unavailable_error(RuntimeError("attempt to write a readonly database"))
+        assert not is_db_unavailable_error(TimeoutError("slow upstream"))
+
+    def test_pool_checkout_timeout_matches(self):
+        from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+
+        from db.database import is_db_unavailable_error
+
+        assert is_db_unavailable_error(
+            PoolTimeoutError("QueuePool limit of size 5 overflow 10 reached, connection timed out")
+        )
 
 
 class TestModuleImports:
@@ -478,11 +537,18 @@ class TestDatabaseAvailability:
 
 class TestEdgeCases:
 
-    def test_empty_query_returns_none(self):
-        from db.database import SessionLocal
-        session = SessionLocal()
+    def test_empty_query_returns_none(self, test_engine):
+        # Never use the global SessionLocal here: it is bound to the file-backed
+        # DATABASE_URL shared by every xdist worker, and the `users` table only
+        # exists there when another test (e.g. the lifespan hygiene suite) has
+        # happened to create it first - a cross-file ordering flake. The shared
+        # schema-clone engine keeps this test self-contained.
+        from sqlalchemy.orm import sessionmaker
+
+        from db.models import User
+
+        session = sessionmaker(bind=test_engine)()
         try:
-            from db.models import User
             result = session.query(User).filter_by(email="nonexistent@example.com").first()
             assert result is None
         finally:
@@ -491,7 +557,10 @@ class TestEdgeCases:
     def test_session_with_no_operations(self):
         from db.database import SessionLocal
         session = SessionLocal()
+        # Opening a session starts no transaction; close() leaves none open.
+        assert session.in_transaction() is False
         session.close()
+        assert session.in_transaction() is False
 
     def test_multiple_get_db_generators(self):
         from db.database import get_db

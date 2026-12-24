@@ -6,6 +6,7 @@ import * as palette from "@/ui/palette";
 import type { ArticleResponse, NewsItem, NewsSymbol } from "../components/news/news-types";
 import { fetchArticle } from "../api/news";
 import { chartHrefForSymbol } from "../components/common/symbolDockContext";
+import { safeExternalUrl } from "../utils/safeUrl";
 import { getSourceOptions, useNewsSourceGroups } from "../components/news/useNewsSourceGroups";
 import { useNewsList } from "../components/news/useNewsList";
 import { ArticleDetail } from "../components/news/ArticleDetail";
@@ -190,7 +191,8 @@ export default function NewsPage() {
       const exchange = symbol.instrument_key.split("|")[0]?.split("_")[0];
       navigate(chartHrefForSymbol(tradingSymbol, exchange));
     } else if (symbol.url) {
-      window.open(symbol.url, "_blank", "noopener,noreferrer");
+      const url = safeExternalUrl(symbol.url);
+      if (url) window.open(url, "_blank", "noopener,noreferrer");
     }
   };
 

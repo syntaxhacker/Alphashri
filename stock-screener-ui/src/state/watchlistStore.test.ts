@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemo, createRoot } from "solid-js";
 
 const { mockFetchWatchlist, mockSaveWatchlist, mockResetWatchlistApiCache } = vi.hoisted(() => ({
   mockFetchWatchlist: vi.fn(),
@@ -171,6 +172,30 @@ describe("loadWatchlist", () => {
     expect(symbols()).toEqual(["RELIANCE"]);
     expect(watchlistStore.error).toContain("watchlist service down");
     expect(watchlistStore.loading).toBe(false);
+  });
+
+  it("does not re-run items subscribers when a reload returns the same list", async () => {
+    server.items = [makeItem(), makeItem({ id: "item-tcs", symbol: "TCS" })];
+    let runs = 0;
+    let read!: () => unknown;
+    const dispose = createRoot((d) => {
+      const seen = createMemo(() => {
+        runs += 1;
+        return watchlistStore.items;
+      });
+      read = seen;
+      return d;
+    });
+    try {
+      read();
+      await loadWatchlist();
+      read();
+      await loadWatchlist();
+      read();
+      expect(runs).toBe(2);
+    } finally {
+      dispose();
+    }
   });
 });
 

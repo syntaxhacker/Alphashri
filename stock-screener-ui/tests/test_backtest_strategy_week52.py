@@ -20,26 +20,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-# Optional: the sim engine (default BACKTEST_ENGINE=sim) registers
-# nautilus_trader.* stand-ins in sys.modules when backtest.strategies is
-# imported below, so no test here needs the real package. A module-level
-# skip would trap the pure-math canonical tests in CI (sim venv).
-try:
-    import nautilus_trader
-except ImportError:
-    nautilus_trader = None
-
 from backtest.strategies.week52_chaser import (
     Week52HighIndicator,
     Week52ChaserStrategy,
-    Week52ChaserConfig,
-    Week52ChaserNautilusStrategy,
     calculate_adx,
     calculate_rsi,
-    get_date_from_ns,
 )
 from backtest.strategies.base import StrategyParam
 from trading.week52.defaults import ChaserDefaults
+from trading.week52_utils import get_date_from_ns
 
 pytestmark = pytest.mark.unit
 
@@ -481,61 +470,8 @@ class TestWeek52ChaserStrategyValidation:
         assert len(errors) >= 2
 
 
-class TestWeek52ChaserConfig:
-    """Tests for Week52ChaserConfig dataclass."""
-
-    def test_config_default_values(self):
-        """Test: Config has correct default values."""
-        from nautilus_trader.model import InstrumentId, BarType, Venue
-
-        instrument_id = InstrumentId.from_str("RELIANCE.SIMULATED")
-        bar_type = BarType.from_str("RELIANCE.SIMULATED-1-DAY-LAST-EXTERNAL")
-
-        config = Week52ChaserConfig(
-            instrument_id=instrument_id,
-            bar_type=bar_type,
-        )
-
-        assert config.entry_threshold_pct == ChaserDefaults.entry_threshold_pct
-        assert config.stop_loss_pct == ChaserDefaults.sl_pct
-        assert config.take_profit_pct == ChaserDefaults.tp_pct
-        assert config.enable_trailing_stop is ChaserDefaults.enable_trailing_stop
-        assert config.trailing_stop_pct == ChaserDefaults.trailing_stop_pct
-        assert config.trailing_activation_pct == ChaserDefaults.trailing_activation_pct
-        assert config.max_holding_days == ChaserDefaults.max_holding_days
-        assert config.cooldown_days == ChaserDefaults.cooldown_days
-        assert config.trade_size == 100
-        assert config.enable_filters is ChaserDefaults.enable_filters
-
-    def test_config_custom_values(self):
-        """Test: Config accepts custom values."""
-        from nautilus_trader.model import InstrumentId, BarType
-
-        config = Week52ChaserConfig(
-            instrument_id=InstrumentId.from_str("TEST.SIMULATED"),
-            bar_type=BarType.from_str("TEST.SIMULATED-1-DAY-LAST-EXTERNAL"),
-            entry_threshold_pct=5.0,
-            stop_loss_pct=2.0,
-            take_profit_pct=8.0,
-            enable_trailing_stop=True,
-            trailing_stop_pct=2.5,
-            max_holding_days=20,
-            cooldown_days=15,
-            trade_size=200,
-        )
-
-        assert config.entry_threshold_pct == 5.0
-        assert config.stop_loss_pct == 2.0
-        assert config.take_profit_pct == 8.0
-        assert config.enable_trailing_stop is True
-
-
-class TestWeek52ChaserNautilusStrategy:
-    """Tests for Week52ChaserNautilusStrategy class."""
-
-    def test_strategy_params_from_config(self):
-        """Test: Strategy reads params from config correctly."""
-        assert Week52ChaserNautilusStrategy is not None
+class TestWeek52HighIndicator:
+    """Tests for the 52W indicator and Nautilus removal invariants."""
 
     def test_52w_indicator_class_exists(self):
         """Test: 52W indicator class is available."""
@@ -555,11 +491,6 @@ class TestWeek52ChaserNautilusStrategy:
         indicator = Week52HighIndicator(period=252, min_periods=100)
         assert indicator._count == 0
         assert indicator.value is None
-
-    def test_trade_list_exists_in_strategy_class(self):
-        """Test: Strategy class has trades attribute."""
-        from backtest.strategies.week52_chaser import Week52ChaserNautilusStrategy
-        assert hasattr(Week52ChaserNautilusStrategy, '__init__')
 
 
 class TestEntryLogic:
@@ -1195,8 +1126,6 @@ class TestShared52WBoilerplate:
             shared = getattr(base_52w, name)
             assert getattr(chaser, name) is shared
             assert getattr(target, name) is shared
-        assert chaser._NAUTILUS_AVAILABLE is base_52w._NAUTILUS_AVAILABLE
-        assert target._NAUTILUS_AVAILABLE is base_52w._NAUTILUS_AVAILABLE
 
     def test_run_single_functions_use_shared_stats_only(self):
         import ast

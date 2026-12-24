@@ -26,6 +26,7 @@ sys.path.insert(0, str(_scanners_dir))
 sys.path.insert(0, str(_script_dir))
 
 import config
+from api.query_validation import FiniteFloat
 
 
 def _ci_mode() -> bool:
@@ -156,7 +157,10 @@ from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
-from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES
+
+from api.gzip_middleware import MIN_GZIP_BYTES, SizeAwareGZipMiddleware
+from api.security_headers import SecurityHeadersMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 import uvicorn
@@ -246,6 +250,64 @@ def _lazy(name: str):
         mod = importlib.import_module(module_path)
         globals()[name] = mod if attr_name is None else getattr(mod, attr_name)
     return globals()[name]
+
+
+# --- Deferred router registration -------------------------------------------
+# Importing this module must stay cheap for tests, scripts and the OpenAPI
+# export, while the running app keeps exactly the same route set as when every
+# router was mounted eagerly. Cold/rare routers are therefore queued here and
+# mounted on first use: ``_register_deferred_routers`` runs from the first ASGI
+# call (the lifespan startup included), from ``app.routes`` and from
+# ``app.openapi()``, so nothing can match a request or enumerate the schema
+# before every router is mounted. Eager registrations run at import as before;
+# deferred ones run afterwards in declaration order, and each runs once.
+_DEFERRED_REGISTRATIONS: list[tuple[str, "Callable[[], None]"]] = []
+_DEFERRED_LOCK = threading.RLock()
+_DEFERRED_DONE = 0
+
+
+def _defer_registration(label: str, register) -> None:
+    """Queue a router mount to run at startup/first use instead of import."""
+    _DEFERRED_REGISTRATIONS.append((label, register))
+
+
+def _register_deferred_routers() -> int:
+    """Run every queued mount exactly once; returns how many ran just now.
+
+    Idempotent and order-preserving. Fail-soft like the eager blocks it
+    replaces: a router that fails to import is logged and skipped.
+    """
+    global _DEFERRED_DONE
+    registered = 0
+    with _DEFERRED_LOCK:
+        while _DEFERRED_DONE < len(_DEFERRED_REGISTRATIONS):
+            label, register = _DEFERRED_REGISTRATIONS[_DEFERRED_DONE]
+            _DEFERRED_DONE += 1
+            try:
+                register()
+                registered += 1
+            except Exception:
+                _server_logger.exception("⚠️ Could not load %s API", label)
+    return registered
+
+
+class _LazyRouterFastAPI(FastAPI):
+    """FastAPI that mounts deferred routers before anything can observe them."""
+
+    @property
+    def routes(self):
+        _register_deferred_routers()
+        return super().routes
+
+    def openapi(self, *args, **kwargs):
+        if _register_deferred_routers():
+            # A schema built before the last mounts would be incomplete.
+            self.openapi_schema = None
+        return super().openapi(*args, **kwargs)
+
+    async def __call__(self, scope, receive, send):
+        _register_deferred_routers()
+        return await super().__call__(scope, receive, send)
 
 
 _news_available = False
@@ -562,6 +624,92 @@ def _pattern_live_sleep_sec(poll_interval) -> float:
     return max(1.0, boundary)
 
 
+#: Watchdog: a market-hours stretch longer than this with no successful poll
+#: cycle forces a WS reconnect and a seed reseed (stall_count in /live/status).
+_PATTERN_LIVE_WATCHDOG_MINUTES = 5.0
+_PATTERN_LIVE_WATCHDOG_ENV = "PATTERN_LIVE_WATCHDOG_MINUTES"
+
+#: Hard cap on hits buffered between flushes. A poll that raises after the sink
+#: appended (or a cancellation that re-buffers) must not let the buffer grow for
+#: the rest of an 8h session; the oldest hits are dropped past the cap.
+_PATTERN_LIVE_HIT_BUFFER_MAX = 2000
+
+
+def _pattern_live_watchdog_minutes() -> float:
+    raw = os.getenv(_PATTERN_LIVE_WATCHDOG_ENV, "").strip()
+    if not raw:
+        return _PATTERN_LIVE_WATCHDOG_MINUTES
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return _PATTERN_LIVE_WATCHDOG_MINUTES
+    return value if value > 0 else _PATTERN_LIVE_WATCHDOG_MINUTES
+
+
+def _pattern_live_monotonic() -> float:
+    """Monotonic clock seam for the stall watchdog (tests pin it)."""
+    return time.monotonic()
+
+
+def _pattern_live_trim_hit_buffer(buffer: list) -> int:
+    """Drop the oldest hits beyond ``_PATTERN_LIVE_HIT_BUFFER_MAX``; return count."""
+    overflow = len(buffer) - _PATTERN_LIVE_HIT_BUFFER_MAX
+    if overflow <= 0:
+        return 0
+    del buffer[:overflow]
+    return overflow
+
+
+def _pattern_live_prune_state(seen_prev_ts: dict, seeded_done: set, tiers) -> None:
+    """Prune poll-gate state to the current universe (tier churn must not grow it).
+
+    ``seen_prev_ts`` and ``seeded_done`` are keyed by symbol and would otherwise
+    keep every symbol that ever appeared in the tiers for the process lifetime.
+    Dropping a watermark is safe: ``RingStore.append_1m`` ignores bars at or
+    before its last stored 1m ts, and a returning symbol is re-added to
+    ``seeded_done`` by the next seed pass (its rings still exist).
+    """
+    current = set(tiers or {})
+    for sym in [s for s in seen_prev_ts if s not in current]:
+        del seen_prev_ts[sym]
+    for sym in [s for s in seeded_done if s not in current]:
+        seeded_done.discard(sym)
+
+
+def _pattern_live_ws_running(handle) -> bool:
+    """True when a WS handle is alive (or absent: nothing to watch). Never raises."""
+    if handle is None:
+        return True
+    check = getattr(handle, "is_running", None)
+    try:
+        return bool(check()) if callable(check) else True
+    except Exception:
+        return False
+
+
+def _pattern_live_ws_health(handle, now_mono: float) -> tuple[float | None, str | None]:
+    """``(seconds since the last WS frame, ISO time of it)`` from a WS handle.
+
+    ``seconds_since_last_tick`` falls back to the connection start when no
+    frame arrived yet, so a socket that connects but never delivers anything
+    is detectable. ``(None, None)`` when the handle has no heartbeat API.
+    """
+    if handle is None:
+        return None, None
+    idle = tick_at = None
+    fn = getattr(handle, "seconds_since_last_tick", None)
+    try:
+        idle = float(fn(now_mono)) if callable(fn) else None
+    except Exception:
+        idle = None
+    fn = getattr(handle, "last_tick_at", None)
+    try:
+        tick_at = fn() if callable(fn) else None
+    except Exception:
+        tick_at = None
+    return idle, tick_at
+
+
 def _pattern_live_build_tiers(live_mod, cp_config) -> dict:
     """Tier assignment for one poll cycle (cheap: universes are cached).
 
@@ -622,23 +770,88 @@ def _pattern_live_make_hit_sink(buffer: list):
                     buffer.append(cand)
                 elif isinstance(cand, (list, tuple)):
                     buffer.extend(h for h in cand if isinstance(h, dict))
+            _pattern_live_trim_hit_buffer(buffer)
         except Exception:
             pass
 
     return _sink
 
 
-def _pattern_live_append_hits_jsonl(hits, log_dir) -> int:
-    """Append hits as JSONL to ``{log_dir}/hits-YYYYMMDD.jsonl`` (DB fallback)."""
+#: DB-fallback hit JSONL bounds: rotate at 50 MB and keep the active file plus
+#: two previous segments (same tail-keeping convention as start.sh's API log
+#: rotation). A broken DB during a long live session therefore cannot fill the
+#: disk: worst case is (backups + active) * cap = 150 MB per day.
+_PATTERN_LIVE_JSONL_MAX_BYTES = 50 * 1024 * 1024
+_PATTERN_LIVE_JSONL_BACKUPS = 2
+
+
+def _pattern_live_rotate_jsonl(path, keep: int) -> None:
+    """Shift ``path`` -> ``path.1`` -> ... -> ``path.keep``, dropping the oldest."""
+    oldest = path.with_name(f"{path.name}.{keep}")
+    try:
+        oldest.unlink()
+    except FileNotFoundError:
+        pass
+    for index in range(keep - 1, 0, -1):
+        source = path.with_name(f"{path.name}.{index}")
+        if source.exists():
+            source.replace(path.with_name(f"{path.name}.{index + 1}"))
+    if path.exists():
+        path.replace(path.with_name(f"{path.name}.1"))
+
+
+def _pattern_live_append_bounded_jsonl(path, records, *, max_bytes=None, keep=None) -> int:
+    """Append JSONL ``records`` to ``path``, rotating at ``max_bytes``.
+
+    Keeps ``keep`` previous segments. Newest data wins: a single batch larger
+    than the cap keeps only its newest whole lines that fit. Returns the
+    number of records actually written (``0`` when even one line exceeds the
+    cap). Never raises for an oversized batch -- callers still handle I/O
+    errors as before.
+    """
     import json
 
+    max_bytes = _PATTERN_LIVE_JSONL_MAX_BYTES if max_bytes is None else max_bytes
+    keep = _PATTERN_LIVE_JSONL_BACKUPS if keep is None else keep
+    lines = [json.dumps(record, default=str) + "\n" for record in records]
+    if not lines:
+        return 0
+    if max_bytes <= 0:
+        with path.open("a", encoding="utf-8") as fh:
+            fh.writelines(lines)
+        return len(lines)
+    size = path.stat().st_size if path.exists() else 0
+    if size + sum(len(line.encode("utf-8")) for line in lines) > max_bytes:
+        _pattern_live_rotate_jsonl(path, keep)
+        size = 0
+    kept: list[str] = []
+    used = size
+    for line in reversed(lines):  # newest first: drop the oldest overflow
+        length = len(line.encode("utf-8"))
+        if used + length > max_bytes:
+            break
+        kept.append(line)
+        used += length
+    kept.reverse()
+    if kept:
+        with path.open("a", encoding="utf-8") as fh:
+            fh.writelines(kept)
+    return len(kept)
+
+
+def _pattern_live_append_hits_jsonl(hits, log_dir) -> int:
+    """Append hits as JSONL to ``{log_dir}/hits-YYYYMMDD.jsonl`` (DB fallback).
+
+    Size-bounded (see :func:`_pattern_live_append_bounded_jsonl`): the daily
+    file rotates instead of growing without limit while the DB is down.
+    """
     directory = PathlibPath(log_dir)
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"hits-{datetime.now(config.IST).strftime('%Y%m%d')}.jsonl"
-    with path.open("a", encoding="utf-8") as fh:
-        for hit in hits:
-            fh.write(json.dumps(hit, default=str) + "\n")
-    return len(hits)
+    # Serialize rotation+append: concurrent timeframe flushes must not
+    # interleave a rename with another writer's append.
+    with _PATTERN_LIVE_SINK_LOCK:
+        return _pattern_live_append_bounded_jsonl(path, hits)
 
 
 # Live-sink retention/counter state (process-local; a restart simply
@@ -650,6 +863,9 @@ _PATTERN_LIVE_DAY_SYMBOLS: dict[tuple[str, str], set[str]] = {}  # (date, tf) ->
 _PATTERN_LIVE_SYMBOL_NAMES: dict[str, str | None] | None = None  # symbol -> name; None = queued, "" = no name
 # Alert dedupe keys: (IST date, symbol, timeframe, pattern_id, direction, start_date).
 _PATTERN_LIVE_ALERT_SEEN: set = set()
+# Timeframes already warned about in the current DB-failure episode (a
+# successful save clears the tf, so the next episode warns once again).
+_PATTERN_LIVE_JSONL_WARNED: set[str] = set()
 
 
 def _pattern_live_reset_sink_state() -> None:
@@ -660,6 +876,7 @@ def _pattern_live_reset_sink_state() -> None:
         _PATTERN_LIVE_DAY_SYMBOLS.clear()
         _PATTERN_LIVE_SYMBOL_NAMES = None
         _PATTERN_LIVE_ALERT_SEEN.clear()
+        _PATTERN_LIVE_JSONL_WARNED.clear()
 
 
 def _pattern_live_load_symbol_names() -> dict[str, str]:
@@ -881,7 +1098,9 @@ def _pattern_live_save_hits_sync(timeframe, hits, log_dir) -> int:
     ``name`` are enriched from the cached instruments name map (fail-soft:
     nameless hits still save). A prune failure only logs (and retries next
     flush) -- it never blocks saving. On any other DB failure the same hits
-    are appended to JSONL and 0 is returned -- this never raises.
+    are appended to the size-bounded JSONL fallback and 0 is returned --
+    this never raises, and the failure warns once per episode (a successful
+    save ends the episode).
     """
     tf = str(timeframe or "1m")[:8]
     normalized = []
@@ -978,9 +1197,19 @@ def _pattern_live_save_hits_sync(timeframe, hits, log_dir) -> int:
                 print(f"[PatternsLive] hit dedupe failed tf={tf}: {de}; continuing")
         # Alerts are driven by the poll loop from a pre-flush snapshot, not
         # here -- the finally-flush path must never alert.
-        return int(_cp_store.save_hits_batch([(job_id, normalized)]) or 0)
+        saved = int(_cp_store.save_hits_batch([(job_id, normalized)]) or 0)
+        with _PATTERN_LIVE_SINK_LOCK:
+            _PATTERN_LIVE_JSONL_WARNED.discard(tf)  # episode over
+        return saved
     except Exception as e:
-        print(f"[PatternsLive] DB hit persist failed tf={tf}: {e}; falling back to JSONL")
+        with _PATTERN_LIVE_SINK_LOCK:
+            first = tf not in _PATTERN_LIVE_JSONL_WARNED
+            _PATTERN_LIVE_JSONL_WARNED.add(tf)
+        if first:
+            print(
+                f"[PatternsLive] DB hit persist failed tf={tf}: {e}; "
+                "falling back to bounded JSONL"
+            )
         try:
             _pattern_live_append_hits_jsonl(normalized, log_dir)
         except Exception as je:
@@ -1142,6 +1371,53 @@ def _pattern_live_record_status(
             int(total_symbols or 0),
             int(pool_workers or 0),
             bool(enabled),
+        )
+    except Exception:
+        pass
+
+
+def _pattern_live_record_seed_status(
+    live_mod, *, seeded_done_count, total_symbols, pause_reason=None,
+    queue_depth=0,
+) -> None:
+    """Best-effort ``live.record_seed_stats`` hook; never raises into the seed loop.
+
+    Keeps ``seeded_symbols``/``total_symbols`` and the seed queue state
+    (``seed_pause_reason``/``seed_queue_depth``) in the live status registry
+    even while no poll cycle runs -- the reported incident showed
+    ``seeded_symbols=0`` forever because only the poll loop ever recorded
+    status. Silent no-op when the live module lacks the hook.
+    """
+    fn = getattr(live_mod, "record_seed_stats", None)
+    if not callable(fn):
+        return
+    try:
+        fn(
+            int(seeded_done_count or 0),
+            int(total_symbols or 0),
+            pause_reason=pause_reason or None,
+            queue_depth=int(queue_depth or 0),
+        )
+    except Exception:
+        pass
+
+
+def _pattern_live_record_health(
+    live_mod, *, success=False, stall_count=None, ws_last_tick_at=None
+) -> None:
+    """Best-effort ``live.record_health`` hook (success/stall_count/WS tick).
+
+    Mirrors the other status hooks: a silent no-op when the live module lacks
+    the function, and it never raises into the poll loop.
+    """
+    fn = getattr(live_mod, "record_health", None)
+    if not callable(fn):
+        return
+    try:
+        fn(
+            success=bool(success),
+            stall_count=stall_count,
+            ws_last_tick_at=ws_last_tick_at,
         )
     except Exception:
         pass
@@ -1454,14 +1730,15 @@ def _upstox_api_budget_reserve_pct() -> int:
     return max(0, min(95, value))
 
 
-def _upstox_api_budget_ok(reserve_pct: int | None = None) -> bool:
-    """True while the api slice still holds the reserved budget headroom.
+def _upstox_api_budget_numbers() -> tuple[int, int, int, int] | None:
+    """``(minute_remaining, thirty_remaining, minute_cap, thirty_cap)`` for api.
 
-    Under CI/pytest there is no Redis budget fixture, so allow background work;
-    any import or probe failure also fails open.
+    ``None`` when the probe is unavailable: under CI/pytest there is no Redis
+    budget fixture, and any import/probe failure also fails open -- callers must
+    then treat background work as allowed, matching ``acquire()``'s fail-open.
     """
     if (os.getenv("CI") or "").strip() or (os.getenv("PYTEST_CURRENT_TEST") or "").strip():
-        return True
+        return None
     try:
         from upstox_trader.rate_limiter import (
             UpstoxRateLimiter,
@@ -1469,28 +1746,78 @@ def _upstox_api_budget_ok(reserve_pct: int | None = None) -> bool:
             resolve_consumer_cap,
         )
 
-        if reserve_pct is None:
-            reserve_pct = _upstox_api_budget_reserve_pct()
-        pct = max(0, min(95, int(reserve_pct)))
         minute_cap = resolve_consumer_cap("api")
         thirty_cap = resolve_consumer_30min_cap("api")
         limiter = UpstoxRateLimiter(consumer="api")
         minute_remaining = limiter.remaining_minute_budget()
         thirty_remaining = limiter.remaining_30min_budget()
-        return (
-            minute_remaining >= minute_cap * pct / 100
-            and thirty_remaining >= thirty_cap * pct / 100
-        )
     except Exception:
+        return None
+    try:
+        return (
+            int(minute_remaining),
+            int(thirty_remaining),
+            int(minute_cap),
+            int(thirty_cap),
+        )
+    except (TypeError, ValueError):
+        return None
+
+
+def _headroom_above_reserve(
+    minute_remaining: int, thirty_remaining: int,
+    minute_cap: int, thirty_cap: int, reserve_pct: int,
+) -> float:
+    """Requests the api slice can still spend before crossing the reserve.
+
+    Both windows must hold: the enforced minute value is already capped by the
+    30-min remaining, but the reserve is a share of each cap, so the smaller
+    headroom of the two wins. Negative means the reserve is already breached.
+    """
+    pct = max(0, min(95, int(reserve_pct)))
+    return min(
+        minute_remaining - minute_cap * pct / 100,
+        thirty_remaining - thirty_cap * pct / 100,
+    )
+
+
+def _upstox_api_budget_ok(reserve_pct: int | None = None) -> bool:
+    """True while the api slice still holds the reserved budget headroom.
+
+    Under CI/pytest there is no Redis budget fixture, so allow background work;
+    any import or probe failure also fails open.
+    """
+    numbers = _upstox_api_budget_numbers()
+    if numbers is None:
         return True
+    if reserve_pct is None:
+        reserve_pct = _upstox_api_budget_reserve_pct()
+    return _headroom_above_reserve(*numbers, reserve_pct) >= 0
 
 
-# Percent of the api consumer's minute and 30-min caps reserved for pattern
-# scans and interactive chart reads. Live seeding is background work and only
-# spends the leftover slice; without this reserve the ~3.6k-symbol seed walk
-# saturates the shared api budget and starves bootstrap scans/chart reads.
+# Percent of the api consumer's minute and 30-min caps live seeding tries to
+# leave untouched for pattern scans and interactive chart reads. This is a
+# target, not a hard stop: below it a pass is throttled to
+# ``_PATTERN_LIVE_SEED_TRICKLE_FETCHES`` so the live feature still progresses,
+# and seeding only stops when the api slice has no budget left at all. The
+# global ``UPSTOX_API_BUDGET_RESERVE_PCT`` guard for every other background job
+# is unchanged.
 _PATTERN_LIVE_SEED_BUDGET_RESERVE_PCT = 70
 _PATTERN_LIVE_SEED_BUDGET_RESERVE_ENV = "PATTERN_LIVE_SEED_BUDGET_RESERVE_PCT"
+
+#: Fetches one budget-limited pass may still spend once the live-seed reserve is
+#: reached. One request per pass is at most 30 requests per 30-min window
+#: (~3% of the api 900 cap): enough for the T0 head of the queue to keep moving,
+#: never enough to drain the reserve. The pass reports the limiting reason in
+#: the live status payload.
+_PATTERN_LIVE_SEED_TRICKLE_FETCHES = 1
+
+#: Cache-only seed hits one budget-exhausted pass may still rebuild. A restart
+#: re-walks the whole universe with an empty store, so the cap sits above the
+#: ~3.6k production universe (one pass rebuilds every warm ring) while still
+#: bounding a pathological queue: the walk is a single queue pass, never a
+#: restart loop, and the cap is the only way it can stop before the queue ends.
+_PATTERN_LIVE_SEED_CACHE_ONLY_MAX = 4096
 
 
 def _pattern_live_seed_budget_reserve_pct() -> int:
@@ -1505,8 +1832,46 @@ def _pattern_live_seed_budget_reserve_pct() -> int:
 
 
 def _pattern_live_seed_budget_ok() -> bool:
-    """True while the api slice still holds the reserved budget headroom."""
+    """True while the api slice still holds the live-seed reserve headroom."""
     return _upstox_api_budget_ok(_pattern_live_seed_budget_reserve_pct())
+
+
+def _pattern_live_seed_budget_slice() -> tuple[int | None, str | None]:
+    """Fetches this seed pass may spend, plus the reason it is limited.
+
+    The api consumer slice is shared with interactive reads and other
+    background jobs, so a pass never plans to spend past its own reserve:
+
+    * ``(None, None)`` -- budget unavailable (CI/pytest or a probe failure,
+      matching ``_upstox_api_budget_ok``'s fail-open): no limit.
+    * ``(headroom, None)`` -- the live-seed reserve is met; spend the headroom
+      above it.
+    * ``(trickle, "live_seed_reserve")`` -- only the global reserve is still
+      intact; throttle instead of pausing.
+    * ``(trickle, "api_budget_reserve")`` -- the global reserve is reached as
+      well; still spend one fetch so the highest-priority symbol progresses.
+    * ``(0, "api_budget_exhausted")`` -- nothing left; the pass pauses.
+
+    The reason is reported through ``GET /api/chart-patterns/live/status`` so
+    the Live pane can say why it is not producing rather than look stuck.
+    """
+    numbers = _upstox_api_budget_numbers()
+    if numbers is None:
+        return None, None
+    minute_remaining, thirty_remaining, minute_cap, thirty_cap = numbers
+    if minute_remaining <= 0 or thirty_remaining <= 0:
+        return 0, "api_budget_exhausted"
+    live_headroom = _headroom_above_reserve(
+        *numbers, _pattern_live_seed_budget_reserve_pct()
+    )
+    if live_headroom >= 1:
+        return int(live_headroom), None
+    global_headroom = _headroom_above_reserve(
+        *numbers, _upstox_api_budget_reserve_pct()
+    )
+    if global_headroom >= 1:
+        return _PATTERN_LIVE_SEED_TRICKLE_FETCHES, "live_seed_reserve"
+    return _PATTERN_LIVE_SEED_TRICKLE_FETCHES, "api_budget_reserve"
 
 
 #: Process-wide dedupe for the seed loop's recurring lines. A rescan pass
@@ -1514,7 +1879,7 @@ def _pattern_live_seed_budget_ok() -> bool:
 #: state: the tick log was dominated by identical lines. Transitions and
 #: changed counts still print.
 _pattern_seed_log_state: dict[str, object] = {
-    "paused": False,
+    "budget_reason": None,
     "last_summary": None,
     "failed": set(),
 }
@@ -1522,77 +1887,235 @@ _pattern_seed_log_state: dict[str, object] = {
 
 def _reset_pattern_seed_log_state() -> None:
     """Clear the seed-loop log dedupe (tests)."""
-    _pattern_seed_log_state["paused"] = False
+    _pattern_seed_log_state["budget_reason"] = None
     _pattern_seed_log_state["last_summary"] = None
     _pattern_seed_log_state["failed"] = set()
 
 
-async def _pattern_live_seed_pass(
-    live_mod, store, fetch_fn, tier_tfs, tiers, *, seeded_done
-) -> tuple[int, int]:
-    """One seeding pass in tier order (T0..T4); returns ``(seeded, skipped)``.
+#: Tier priority for the seed queue: T0 (the most liquid/core symbols) first,
+#: T4 last. Unknown tier labels sort after every known tier.
+_PATTERN_LIVE_TIER_RANK = {f"T{i}": i for i in range(5)}
 
-    A symbol joins ``seeded_done`` only when its seed actually landed:
-    ``seed_from_fetch`` returned ``True`` (at least one TF seeded), or all
-    its rings were already present without a fetch. A ``False`` return
-    (every TF failed/skipped inside ``live.py``, which swallows per-TF
-    errors) or a raising call leaves it unmarked so the next pass retries
-    it and polls keep excluding it meanwhile. Note ``True`` with some TFs
-    still missing still marks -- rescan passes keep attempting the missing
-    TFs regardless of the done-set (which only gates polling). Paces
-    fetches with a 0.1s sleep (the fetch path's limiter throttles too).
-    Pauses the pass (leaving the symbol unmarked for the next rescan) once
-    the api budget reserve guard trips. ``CancelledError`` always propagates.
-    Always seeds with ``bars=None`` so ``live.SEED_BARS_BY_TF`` per-TF
-    lookbacks apply.
+
+def _pattern_live_seed_queue(tiers, deprioritize=None) -> list[tuple[str, str]]:
+    """Priority queue order for one seed pass: tier T0..T4, then symbol.
+
+    ``deprioritize`` (symbols whose last seed failed) sorts after every other
+    symbol so one persistently failing T0 symbol can never starve the rest of
+    the queue when the budget slice is a single fetch.
     """
-    ordered = sorted((tiers or {}).items(), key=lambda kv: (str(kv[1]), str(kv[0])))
-    seeded = skipped = 0
-    for sym, tier in ordered:
+    deferred = deprioritize or set()
+    return sorted(
+        (tiers or {}).items(),
+        key=lambda item: (
+            str(item[0]) in deferred,
+            _PATTERN_LIVE_TIER_RANK.get(str(item[1]), len(_PATTERN_LIVE_TIER_RANK)),
+            str(item[0]),
+        ),
+    )
+
+
+def _pattern_live_seed_supports_kwarg(live_mod, name: str) -> bool:
+    """True when ``live.seed_from_fetch`` accepts the keyword ``name``.
+
+    Used for the ``stats`` out-param and the ``cache_only`` mode: older live
+    modules -- and test fakes without the parameter -- keep the legacy
+    behaviour (one-unit-per-pending-TF accounting, no cache-only walk).
+    """
+    try:
+        import inspect
+
+        params = inspect.signature(live_mod.seed_from_fetch).parameters
+    except (TypeError, ValueError, AttributeError):
+        return False
+    return name in params or any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+    )
+
+
+def _pattern_live_seed_pending(store, symbol: str, tfs) -> list[str]:
+    """Timeframes of ``symbol`` with no ring yet (a store error counts as missing)."""
+    pending = []
+    for tf in tfs:
+        try:
+            has = bool(store.has(symbol, tf))
+        except Exception:
+            has = False
+        if not has:
+            pending.append(tf)
+    return pending
+
+
+async def _pattern_live_seed_pass(
+    live_mod, store, fetch_fn, tier_tfs, tiers, *, seeded_done, status=None,
+    retry=None,
+) -> tuple[int, int]:
+    """One priority-queue seed pass; returns ``(seeded, skipped)``.
+
+    The queue is ordered T0..T4 then symbol (``_pattern_live_seed_queue``) and
+    spends at most the api budget slice available to live seeding
+    (``_pattern_live_seed_budget_slice``) on upstream fetches -- the
+    highest-priority unseeded symbols always get the slice, so a tight budget
+    throttles the walk instead of pausing it forever. A symbol whose pending
+    TFs exceed what is left of the slice is seeded partially (its first TFs
+    now, the rest next pass); the rest of the queue is left for the next pass,
+    which resumes from the same T0-first order because the rings and
+    ``seeded_done`` carry the progress.
+
+    A seed served from the candle disk cache spends no api budget (it is not
+    an upstream call), so a process restart -- which loses the in-memory rings
+    and ``seeded_done`` while the candle cache persists -- rebuilds the
+    already-seeded symbols for free and reaches the unseeded remainder in the
+    same pass instead of re-walking the done symbols at slice pace.
+
+    When the slice is already spent the walk does not stop outright: symbols
+    are still attempted cache-only (``seed_from_fetch(cache_only=True)``), so
+    a restart with an exhausted budget rebuilds every warm ring with zero
+    upstream calls and no pause. Only an upstream-needed symbol sets the
+    budget pause; cache misses are deferred, not failed. The cache-only walk
+    is one queue pass capped at ``_PATTERN_LIVE_SEED_CACHE_ONLY_MAX`` hits, so
+    it always ends (no restart loop) and never spends the slice on cache hits.
+
+    A symbol joins ``seeded_done`` only when every TF ring is present: all
+    were already there without a fetch, or the seed landed the last missing
+    ones. A partial seed (the slice ran out mid-symbol, or some TFs failed
+    inside ``live.py``) stays queued, so ``seeded + queued == total`` holds.
+    ``False``/raising leaves it unmarked so the next pass retries it and
+    polls keep excluding it meanwhile. Paces upstream fetches with a 0.1s
+    sleep (the fetch path's limiter throttles too); cache-hit seeds run
+    unpaced because they never touch the api.
+    ``CancelledError`` always propagates. Always seeds with ``bars=None`` so
+    ``live.SEED_BARS_BY_TF`` per-TF lookbacks apply.
+
+    ``status`` (optional mutable dict) is filled with this pass's queue state
+    for the live status payload: ``budget_reason`` (None when the slice fully
+    covered the queue, budget was not what stopped the drain, or the cache-only
+    cap ended the walk; otherwise the limiting reason, ``live_seed_reserve``
+    when the slice ran out above the reserve, or ``seed_failed`` when every
+    attempted seed failed), ``queue_depth`` (symbols still missing a ring
+    after the pass) and ``fetches`` (upstream fetch units attempted by
+    ``seed_from_fetch``; cache-hit seeds are not counted).
+
+    ``retry`` (optional mutable set) rotates failed symbols to the back of the
+    next pass's queue: with a one-fetch slice, a symbol whose seed keeps
+    failing would otherwise hold the head of the queue forever.
+    """
+    allowance, budget_reason = _pattern_live_seed_budget_slice()
+    if retry is not None:
+        retry.intersection_update(set(tiers or {}))
+    seeded = skipped = spent = 0
+    failed_seeds = 0
+    budget_limited = False
+    # Cache-only recovery: once the slice is spent (or was 0 on entry) the
+    # walk continues for symbols the candle cache can serve without an
+    # upstream call. The hit counter bounds it; the walk itself is one queue
+    # pass, so it always terminates.
+    cache_only_hits = 0
+    cache_only_capped = False
+    cache_only_broken = False
+    seed_stats_supported = _pattern_live_seed_supports_kwarg(live_mod, "stats")
+    cache_only_supported = _pattern_live_seed_supports_kwarg(live_mod, "cache_only")
+    # Retry rotation matters only when the slice is too small to reach the
+    # whole queue: with an unlimited pass every symbol is attempted anyway.
+    deprioritize = retry if allowance is not None else None
+    for sym, tier in _pattern_live_seed_queue(tiers, deprioritize=deprioritize):
         try:
             tfs = list(tier_tfs.get(tier) or tier_tfs.get(str(tier)) or [])
         except Exception:
             tfs = []
-        pending = []
-        for tf in tfs:
-            try:
-                has = bool(store.has(sym, tf))
-            except Exception:
-                has = False
-            if has:
-                skipped += 1
-            else:
-                pending.append(tf)
+        pending = _pattern_live_seed_pending(store, sym, tfs)
+        skipped += len(tfs) - len(pending)
         if not pending:
             if seeded_done is not None:
                 seeded_done.add(sym)
             continue
-        if not _pattern_live_seed_budget_ok():
-            if not _pattern_seed_log_state["paused"]:
-                print("[PatternsLive] seed paused: api budget reserve reached")
-                _pattern_seed_log_state["paused"] = True
-            break
-        if _pattern_seed_log_state["paused"]:
-            print("[PatternsLive] seed resumed")
-            _pattern_seed_log_state["paused"] = False
+        if seeded_done is not None:
+            # A tier change can add timeframes to an already-resolved symbol:
+            # it is queued again, so keep it out of the poll gate until they land.
+            seeded_done.discard(sym)
+        cache_only = False
+        if allowance is not None:
+            left = allowance - spent
+            if left <= 0:
+                # Slice used up. A seed served entirely by the candle cache
+                # spends nothing, so keep walking the queue cache-only while
+                # the hit cap lasts: only upstream fetches are paused.
+                if (
+                    cache_only_broken
+                    or not cache_only_supported
+                    or not seed_stats_supported
+                ):
+                    budget_limited = True
+                    continue
+                if cache_only_hits >= _PATTERN_LIVE_SEED_CACHE_ONLY_MAX:
+                    cache_only_capped = True
+                    continue
+                cache_only = True
+            elif len(pending) > left:
+                # Partial seed: finish the head symbol before moving on.
+                pending = pending[:left]
+                budget_limited = True
+        seed_stats: dict = {}
+        seed_kwargs = {"bars": None}
+        if seed_stats_supported:
+            # Lets live.seed_from_fetch report cache hits vs upstream calls.
+            seed_kwargs["stats"] = seed_stats
+        if cache_only:
+            # No upstream call on an exhausted slice: cached TFs seed, the
+            # rest are deferred to a pass with budget.
+            seed_kwargs["cache_only"] = True
         try:
             seeded_ok = await asyncio.to_thread(
                 # bars=None: per-TF SEED_BARS_BY_TF in live.py is authoritative.
-                live_mod.seed_from_fetch, store, sym, pending, fetch_fn, bars=None
+                live_mod.seed_from_fetch, store, sym, pending, fetch_fn,
+                **seed_kwargs,
             )
         except asyncio.CancelledError:
             raise
         except Exception as e:
             print(f"[PatternsLive] seed failed {sym} {pending}: {e}")
+            if retry is not None:
+                retry.add(sym)
         else:
+            if cache_only:
+                # The slice is spent: count only what the cache actually
+                # rebuilt and leave upstream-needed TFs queued for budget.
+                fetched = int(seed_stats.get("fetched", 0) or 0)
+                spent += fetched
+                landed = len(pending) - len(
+                    _pattern_live_seed_pending(store, sym, pending)
+                )
+                seeded += landed
+                if landed:
+                    cache_only_hits += 1
+                if fetched or not seed_stats:
+                    # A module that fetched despite cache_only (or reported
+                    # nothing) cannot be trusted for the rest of the pass.
+                    cache_only_broken = True
+                    budget_limited = True
+                if _pattern_live_seed_pending(store, sym, tfs):
+                    budget_limited = True
+                else:
+                    if seeded_done is not None:
+                        seeded_done.add(sym)
+                    if retry is not None:
+                        retry.discard(sym)
+                continue
             if seeded_ok:
                 seeded += len(pending)
-                if seeded_done is not None:
+                # Only a symbol with every TF ringed joins the poll gate: a
+                # partial seed stays queued, so seeded + queued == total.
+                if seeded_done is not None and not _pattern_live_seed_pending(
+                    store, sym, tfs
+                ):
                     seeded_done.add(sym)
+                if retry is not None:
+                    retry.discard(sym)
                 _pattern_seed_log_state["failed"].discard((sym, tuple(pending)))
             else:
                 # One line per (symbol, pending set): the rescan retries every
                 # minute and used to re-print the same failure for every symbol.
+                failed_seeds += 1
                 key = (sym, tuple(pending))
                 failed = _pattern_seed_log_state["failed"]
                 if key not in failed:
@@ -1603,21 +2126,91 @@ async def _pattern_live_seed_pass(
                     if len(failed) >= 512:
                         failed.pop(next(iter(failed)))
                     failed.add(key)
-        await asyncio.sleep(0.1)
+                if retry is not None:
+                    retry.add(sym)
+        # Charge the api slice for upstream attempts only: a seed rebuilt
+        # from the candle cache spends no budget, so a restart does not
+        # re-walk the done symbols at slice pace. Empty stats (an older live
+        # module, or a seed that failed before reporting) keeps the legacy
+        # one-unit-per-pending-TF accounting.
+        fetched = int(seed_stats.get("fetched", 0) or 0) if seed_stats else len(pending)
+        spent += fetched
+        if fetched:
+            await asyncio.sleep(0.1)
+
+    queue_depth = 0
+    for sym, tier in _pattern_live_seed_queue(tiers):
+        try:
+            tfs = list(tier_tfs.get(tier) or tier_tfs.get(str(tier)) or [])
+        except Exception:
+            tfs = []
+        if _pattern_live_seed_pending(store, sym, tfs):
+            queue_depth += 1
+    reason = budget_reason
+    if queue_depth and reason is None and budget_limited:
+        # The slice ran out while work remained: the live-seed reserve
+        # allotment is what stopped the drain, not a lack of work.
+        reason = "live_seed_reserve"
+    if cache_only_capped:
+        # The cache-only cap, not the budget, ended the walk: warm symbols may
+        # remain, so do not claim an upstream budget pause.
+        reason = None
+    elif queue_depth and reason is None and failed_seeds and not seeded:
+        # Attempts were made but every one failed (upstream down, credential
+        # missing, cache unwritable, ...): report that instead of a healthy-
+        # looking queue that never fills.
+        reason = "seed_failed"
+    if status is not None:
+        status.update(
+            {
+                "budget_reason": reason if queue_depth else None,
+                "queue_depth": queue_depth,
+                "fetches": spent,
+            }
+        )
+    _log_seed_budget_state(reason if queue_depth else None)
     return seeded, skipped
+
+
+def _log_seed_budget_state(budget_reason: str | None) -> None:
+    """Print budget transitions once (the rescan repeats every minute)."""
+    previous = _pattern_seed_log_state["budget_reason"]
+    if budget_reason == previous:
+        return
+    _pattern_seed_log_state["budget_reason"] = budget_reason
+    if budget_reason is None:
+        if previous is not None:
+            print("[PatternsLive] seed resumed")
+        return
+    if budget_reason == "api_budget_exhausted":
+        print("[PatternsLive] seed paused: api budget exhausted")
+    elif budget_reason == "seed_failed":
+        print("[PatternsLive] seed paused: every upstream seed attempt failed")
+    else:
+        print(f"[PatternsLive] seed throttled: {budget_reason}")
 
 
 async def _pattern_live_seed_task(
     live_mod, store, tiers, *, seeded_done=None, get_tiers=None,
     rescan_sleep_sec=60,
 ) -> None:
-    """Ring seeding in tier order (T0..T4); its own task, cancellable.
+    """Ring seeding as a T0..T4 priority queue; its own task, cancellable.
 
     Without ``get_tiers`` this is a single pass and returns. With it, the
     task loops forever: initial pass over the startup tiers, then a rescan
     of the CURRENT tiers every ``rescan_sleep_sec`` so symbols whose seed
     failed -- and symbols that enter the tiers mid-session -- get seeded on
     a later pass instead of staying dead (a 1D ring needs 60 live closes).
+    Each pass is budget-limited (``_pattern_live_seed_pass``) and reports
+    ``seed_pause_reason``/``seed_queue_depth`` into the live status registry.
+
+    ``seeded_done`` is deliberately in-memory only, like the RingStore it
+    gates: a restart rebuilds the rings from the persisted candle cache (then
+    the fetcher for cache misses), so a persisted done-set would mark symbols
+    pollable before their rings exist. Persisting the rings themselves is a
+    memory/disk design decision outside this task; the rescan already
+    re-attempts every missing ring, and cache-hit seeds are not charged to
+    the api slice, so the rebuild does not throttle the unseeded remainder.
 
     Startup tradeoff: seeding ~3.6k symbols takes a while; the poll loop
     covers only the seeded-done subset meanwhile, progressively T0 first.
@@ -1630,6 +2223,9 @@ async def _pattern_live_seed_task(
         print(f"[PatternsLive] seeding unavailable (candles import): {e}")
         return
     tier_tfs = getattr(live_mod, "TIER_TIMEFRAMES", None) or {}
+    # Symbols whose last seed failed, deprioritized next pass so a one-fetch
+    # budget slice cannot be held forever by one bad symbol.
+    seed_retry: set[str] = set()
     while True:
         if get_tiers is not None:
             try:
@@ -1639,20 +2235,35 @@ async def _pattern_live_seed_task(
                 current = tiers or {}
         else:
             current = tiers or {}
+        status: dict = {}
         seeded, skipped = await _pattern_live_seed_pass(
             live_mod, store, fetch_fn, tier_tfs, current,
-            seeded_done=seeded_done,
+            seeded_done=seeded_done, status=status, retry=seed_retry,
         )
-        summary = (seeded, skipped, len(seeded_done) if seeded_done is not None else 0)
+        depth = int(status.get("queue_depth", 0) or 0)
+        # Mutually exclusive with queue_depth: a symbol missing a ring is
+        # queued, never also counted as seeded.
+        done = len(current) - depth
+        _pattern_live_record_seed_status(
+            live_mod,
+            seeded_done_count=done,
+            total_symbols=len(current),
+            pause_reason=status.get("budget_reason"),
+            queue_depth=depth,
+        )
+        summary = (seeded, skipped, done, status.get("budget_reason"))
         if summary != _pattern_seed_log_state["last_summary"]:
+            reason = summary[3]
             print(
                 f"[PatternsLive] seeding pass complete seeded={summary[0]} "
                 f"skipped={summary[1]} done={summary[2]}"
+                + (f" paused={reason}" if reason else "")
             )
             _pattern_seed_log_state["last_summary"] = summary
         if get_tiers is None:
             return
         await asyncio.sleep(rescan_sleep_sec)
+
 
 
 async def _pattern_live_idle() -> None:
@@ -1720,13 +2331,17 @@ async def pattern_live_task():
         await _pattern_live_idle()
         return
 
-    # Detection pool (forkserver processes; None = sequential). Captured once at
-    # startup from the call-time accessor; shut down in the finally below.
+    # Detection pool (forkserver processes; None = sequential). Created once at
+    # startup, then owned by the live engine: a broken pool is disposed and
+    # lazily rebuilt through the factory (bounded attempts, backed off), and the
+    # finally below shuts down whatever pool the engine holds at exit.
     detect_workers = _cp_config.pattern_live_detect_workers()
     pool = _pattern_live_make_executor(detect_workers)
     pool_workers_status = detect_workers if pool is not None else 0
     if pool is not None:
         print("[PatternsLive] detect pool created")
+    engine.executor = pool
+    engine.executor_factory = lambda: _pattern_live_make_executor(detect_workers)
     # Cooperative poll stop for shutdown: set FIRST in the finally so an
     # in-flight poll stops appending/dispatching between chunks (and does
     # not inline-fallback the remaining chunks) instead of running a full
@@ -1753,6 +2368,19 @@ async def pattern_live_task():
     )
     outcome_state: dict = {"last_date": None}
     seen_prev_ts: dict = {}
+    # Watchdog state: monotonic stamp of the last successful poll cycle, when
+    # the current market-hours stretch was armed, recovery attempts so far and
+    # whether the current stall/WS episode was already warned about (one line
+    # each -- the loop runs every minute for 8h and must not spam the log).
+    watchdog = {
+        "last_success_mono": None,
+        "armed_at": None,
+        "stall_count": 0,
+        "warned": False,
+        "ws_warned": False,
+        "ws_warned_tick_at": None,
+        "seed_warned": False,
+    }
     first = True
     try:
         while True:
@@ -1782,6 +2410,9 @@ async def pattern_live_task():
                     print(f"[PatternsLive] EOD outcomes check failed: {e}")
 
                 if not _pattern_live_poll_allowed():
+                    # Outside market hours there is nothing to watch; re-arm
+                    # the stall window when polling resumes.
+                    watchdog["armed_at"] = None
                     continue
 
                 try:
@@ -1790,6 +2421,110 @@ async def pattern_live_task():
                     )
                 except Exception as e:
                     print(f"[PatternsLive] tier rebuild failed ({e}); keeping previous")
+
+                # --- health: bounded state, lost seed task, dead/stalled WS ---
+                # Tier churn must not grow seen_prev_ts/seeded_done over 8h.
+                _pattern_live_prune_state(seen_prev_ts, seeded_done, tiers)
+                now_mono = _pattern_live_monotonic()
+                wd_secs = _pattern_live_watchdog_minutes() * 60.0
+                recovered = False
+                if seed_task is not None and seed_task.done():
+                    exc = None if seed_task.cancelled() else seed_task.exception()
+                    if not watchdog["seed_warned"]:
+                        print(
+                            f"[PatternsLive] seed task exited ({exc!r}); restarting"
+                        )
+                        watchdog["seed_warned"] = True
+                    seeded_done.clear()
+                    seed_task = asyncio.create_task(
+                        _pattern_live_seed_task(
+                            live_mod, store, tiers,
+                            seeded_done=seeded_done, get_tiers=_current_tiers,
+                        )
+                    )
+                    recovered = True
+                elif seed_task is not None:
+                    watchdog["seed_warned"] = False
+                ws_idle, ws_tick_at = _pattern_live_ws_health(ws_handle, now_mono)
+                if ws_handle is not None and not _pattern_live_ws_running(ws_handle):
+                    if not watchdog["ws_warned"]:
+                        print(
+                            "[PatternsLive] WATCHDOG: live WS not running; "
+                            "reconnecting"
+                        )
+                        watchdog["ws_warned"] = True
+                    _pattern_live_stop_ws(ws_handle)
+                    ws_handle = _pattern_live_start_ws(tiers, store, hit_sink)
+                    if ws_handle is not None:
+                        watchdog["ws_warned"] = False
+                    _pattern_live_record_health(live_mod, ws_last_tick_at="")
+                    recovered = True
+                elif ws_idle is not None and ws_idle > wd_secs:
+                    # Thread alive but no frame: a stalled socket, not a dead
+                    # thread. Restart the connection; warn once per episode
+                    # (an episode ends when a frame actually arrives).
+                    if not watchdog["ws_warned"]:
+                        print(
+                            f"[PatternsLive] WATCHDOG: no WS frame for "
+                            f"{ws_idle / 60.0:.1f}m; restarting WS"
+                        )
+                        watchdog["ws_warned"] = True
+                        watchdog["ws_warned_tick_at"] = ws_tick_at
+                    watchdog["stall_count"] += 1
+                    _pattern_live_record_health(
+                        live_mod, stall_count=watchdog["stall_count"],
+                        ws_last_tick_at=ws_tick_at,
+                    )
+                    _pattern_live_stop_ws(ws_handle)
+                    ws_handle = _pattern_live_start_ws(tiers, store, hit_sink)
+                    _pattern_live_record_health(live_mod, ws_last_tick_at="")
+                    recovered = True
+                elif (
+                    ws_tick_at is not None
+                    and ws_tick_at != watchdog["ws_warned_tick_at"]
+                ):
+                    watchdog["ws_warned"] = False  # frames resumed: new episode
+                if ws_tick_at is not None:
+                    _pattern_live_record_health(live_mod, ws_last_tick_at=ws_tick_at)
+                if watchdog["armed_at"] is None:
+                    watchdog["armed_at"] = now_mono
+                if recovered:
+                    # A recovery just ran; give it a full watchdog window
+                    # before judging it stalled again.
+                    watchdog["armed_at"] = now_mono
+                reference = max(
+                    t
+                    for t in (watchdog["last_success_mono"], watchdog["armed_at"])
+                    if t is not None
+                )
+                if tiers and not recovered and now_mono - reference > wd_secs:
+                    if not watchdog["warned"]:
+                        print(
+                            f"[PatternsLive] WATCHDOG: no successful cycle for "
+                            f"{_pattern_live_watchdog_minutes():g}m; forcing WS "
+                            f"reconnect + reseed"
+                        )
+                        watchdog["warned"] = True
+                    watchdog["stall_count"] += 1
+                    watchdog["armed_at"] = now_mono
+                    _pattern_live_record_health(
+                        live_mod, success=False, stall_count=watchdog["stall_count"]
+                    )
+                    _pattern_live_stop_ws(ws_handle)
+                    ws_handle = _pattern_live_start_ws(tiers, store, hit_sink)
+                    # Rebuild the poll gate from actual ring presence: replace
+                    # the (possibly stuck) seed task and re-derive seeded_done.
+                    seeded_done.clear()
+                    if seed_task is not None:
+                        seed_task.cancel()
+                        await asyncio.gather(seed_task, return_exceptions=True)
+                    seed_task = asyncio.create_task(
+                        _pattern_live_seed_task(
+                            live_mod, store, tiers,
+                            seeded_done=seeded_done, get_tiers=_current_tiers,
+                        )
+                    )
+
                 if not tiers:
                     print("[PatternsLive] no tier symbols; skipping poll")
                     continue
@@ -1805,35 +2540,65 @@ async def pattern_live_task():
                     )
                     continue
                 cycle_start = time.monotonic()
-                stats = await run_pattern_live_poll_once(
-                    live_mod, engine, symbols, _pattern_live_fetch_i1(), seen_prev_ts,
-                    executor=pool, stop_event=stop_event,
-                )
-                # Snapshot before flush clears the buffer; alert after the
-                # flush (finally-flush never alerts -- see _pattern_live_maybe_alert).
+                poll_failed = False
+                try:
+                    stats = await run_pattern_live_poll_once(
+                        live_mod, engine, symbols, _pattern_live_fetch_i1(),
+                        seen_prev_ts, stop_event=stop_event,
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    poll_failed = True
+                    stats = {}
+                    print(f"[PatternsLive] poll cycle failed: {e}")
+                # Snapshot before flush clears the buffer; alert only after a
+                # completed cycle (finally-flush never alerts -- see
+                # _pattern_live_maybe_alert). The flush itself always runs, so
+                # hits sunk by a partial/failed cycle cannot pile up.
                 alert_hits = list(hit_buffer)
                 saved = await _flush_pattern_live_hits(hit_buffer, log_dir=log_dir)
-                _pattern_live_maybe_alert(alert_hits, log_dir)
+                if poll_failed:
+                    dropped = _pattern_live_trim_hit_buffer(hit_buffer)
+                    if dropped:
+                        print(
+                            f"[PatternsLive] dropped {dropped} buffered hits "
+                            "(hit buffer cap)"
+                        )
+                else:
+                    _pattern_live_maybe_alert(alert_hits, log_dir)
                 duration = time.monotonic() - cycle_start
-                print(
-                    f"[PatternsLive] poll symbols={len(symbols)} "
-                    f"appended={stats.get('appended', 0)} "
-                    f"detections={stats.get('detections', stats.get('detected', 0))} "
-                    f"gaps={stats.get('gaps', 0)} hits_saved={saved} "
-                    f"duration={duration:.1f}s"
-                )
-                if duration > 50:
+                if not poll_failed:
                     print(
-                        f"[PatternsLive] WARNING poll cycle took {duration:.1f}s "
-                        f"(>50s): the next minute boundary(s) may be missed "
-                        f"and dropped (no backfill)"
+                        f"[PatternsLive] poll symbols={len(symbols)} "
+                        f"appended={stats.get('appended', 0)} "
+                        f"detections={stats.get('detections', stats.get('detected', 0))} "
+                        f"gaps={stats.get('gaps', 0)} hits_saved={saved} "
+                        f"duration={duration:.1f}s"
                     )
-                _pattern_live_record_status(
-                    live_mod, {**stats, "duration_s": duration},
-                    seeded_done_count=len(seeded_done),
-                    total_symbols=len(tiers), pool_workers=pool_workers_status,
-                    enabled=True,
-                )
+                    if duration > 50:
+                        print(
+                            f"[PatternsLive] WARNING poll cycle took {duration:.1f}s "
+                            f"(>50s): the next minute boundary(s) may be missed "
+                            f"and dropped (no backfill)"
+                        )
+                    _pattern_live_record_status(
+                        live_mod, {**stats, "duration_s": duration},
+                        seeded_done_count=len(seeded_done),
+                        total_symbols=len(tiers), pool_workers=pool_workers_status,
+                        enabled=True,
+                    )
+                try:
+                    errors = int(stats.get("errors", 0) or 0)
+                except (TypeError, ValueError):
+                    errors = 1
+                if not poll_failed and errors == 0:
+                    watchdog["last_success_mono"] = _pattern_live_monotonic()
+                    watchdog["armed_at"] = watchdog["last_success_mono"]
+                    watchdog["warned"] = False
+                    _pattern_live_record_health(
+                        live_mod, success=True, stall_count=watchdog["stall_count"]
+                    )
             except asyncio.CancelledError:
                 break
             except Exception as e:
@@ -1862,14 +2627,19 @@ async def pattern_live_task():
         # Pool workers only compute detections inside poll_i1_once, so by
         # now detections are materialized in hit_buffer/results. Graceful
         # bounded shutdown off-loop: wait (<=1s) for in-flight batches,
-        # cancel queued work. On timeout the shutdown thread is detached
+        # cancel queued work. The engine may hold a pool rebuilt after a
+        # breakage, so shut down its current executor, not the startup one.
+        # On timeout the shutdown thread is detached
         # and may finish later (stdlib atexit still joins workers at exit;
         # stop_event above keeps that join short) -- logged, never blocking
         # shutdown further.
-        if pool is not None:
+        current_pool = getattr(engine, "executor", None)
+        if current_pool is not None:
             try:
                 await asyncio.wait_for(
-                    asyncio.to_thread(pool.shutdown, True, cancel_futures=True),
+                    asyncio.to_thread(
+                        current_pool.shutdown, True, cancel_futures=True
+                    ),
                     timeout=1,
                 )
             except asyncio.TimeoutError:
@@ -1977,10 +2747,13 @@ def resource_sample(proc_status: str = "/proc/self/status", fd_dir: str = "/proc
 
 
 async def resource_monitor_task():
-    """Log RSS/threads/fds periodically so an overnight death is diagnosable.
+    """Log RSS/threads/fds periodically and run the memory high-water valve.
 
     An OOM kill leaves nothing in the app log; the last sample before it is the
-    only in-process evidence of growth. Disable with RESOURCE_LOG_INTERVAL_SEC=0.
+    only in-process evidence of growth. The valve (api/resource_valve.py) adds
+    the bounded response: above RESOURCE_MONITOR_RSS_WARN_MB it logs one
+    structured warning and sheds rebuildable caches. Disable logging with
+    RESOURCE_LOG_INTERVAL_SEC=0; the valve is off unless its threshold is set.
     """
     import os
 
@@ -1988,20 +2761,39 @@ async def resource_monitor_task():
         interval = int(os.environ.get("RESOURCE_LOG_INTERVAL_SEC", "300"))
     except (TypeError, ValueError):
         interval = 300
-    if interval <= 0 or _ci_mode():
+    if _ci_mode():
         return
+
+    from api.resource_valve import MemoryValve
+
+    valve = MemoryValve.from_env()
+    tick = valve.check_interval_sec(interval)
+    if tick <= 0:
+        return
+    next_log = 0.0
     while True:
         try:
             sample = resource_sample()
-            print(
-                f"[resources] rss_mb={sample['rss_mb']} "
-                f"threads={sample['threads']} fds={sample['fds']}"
-            )
-            await asyncio.sleep(interval)
+            now = time.monotonic()
+            if interval > 0 and now >= next_log:
+                print(
+                    f"[resources] rss_mb={sample['rss_mb']} "
+                    f"threads={sample['threads']} fds={sample['fds']}"
+                )
+                next_log = now + interval
+            if valve.enabled:
+                # Shedding takes cache locks; keep it off the event loop.
+                event = await asyncio.to_thread(valve.observe, sample["rss_mb"])
+                if event:
+                    _server_logger.warning(
+                        "memory high-water valve: %s",
+                        json.dumps(event, sort_keys=True),
+                    )
+            await asyncio.sleep(tick)
         except asyncio.CancelledError:
             break
         except Exception:
-            await asyncio.sleep(interval)
+            await asyncio.sleep(tick)
 
 
 async def db_backup_task():
@@ -2139,10 +2931,26 @@ async def _warm_screener_cache(cache_key, provider, mode, screener, profile_filt
         _WARMING_SCREENERS.discard(cache_key)
 
 
+def _observe_task(label: str, task) -> None:
+    """Log an unretrieved exception from a long-running background task."""
+
+    def _done(t):
+        if t.cancelled():
+            return
+        exc = t.exception()
+        if exc is not None:
+            _server_logger.error(
+                "⚠️ Background task %s crashed: %s", label, exc, exc_info=exc
+            )
+
+    task.add_done_callback(_done)
+
+
 def _spawn_task(label: str, factory, *, started: str = "🔄 {label} started", failed: str = "⚠️ {label} failed: {e}"):
     """Create a background task; return None on failure (matches existing fail-soft startup)."""
     try:
         task = asyncio.create_task(factory())
+        _observe_task(label, task)
         print(started.format(label=label))
         return task
     except Exception as e:
@@ -2296,7 +3104,6 @@ async def lifespan(app: FastAPI):
     _resource_task = None
     _notifier_task = None
     ci = _ci_mode()
-    redis_connected = False
     # Scrub credential-adjacent values from broker/transport error logs.
     # Snapshot-attaches to handlers existing now, so install after
     # uvicorn's handlers exist and before the startup try; import-time
@@ -2341,7 +3148,6 @@ async def lifespan(app: FastAPI):
             get_redis_client()
             if is_cache_available():
                 _load_stats_from_redis()
-                redis_connected = True
                 print("✅ Redis cache connected")
             else:
                 print("⚠️ Redis unavailable — caching disabled")
@@ -2364,6 +3170,7 @@ async def lifespan(app: FastAPI):
                 _server_logger.exception("⚠️ News module init failed")
             try:
                 news_poller = asyncio.create_task(_lazy("news_poller_task")())
+                _observe_task("News poller", news_poller)
                 print("📰 News poller started")
             except Exception:
                 _server_logger.exception("News poller failed")
@@ -2398,6 +3205,7 @@ async def lifespan(app: FastAPI):
 
             try:
                 _touch_task = asyncio.create_task(touch_recorder_task())
+                _observe_task("52W touch recorder", _touch_task)
                 print("👆 52W touch recorder started")
             except Exception as e:
                 _server_logger.exception("⚠️ Touch recorder failed")
@@ -2454,6 +3262,7 @@ async def lifespan(app: FastAPI):
                     _maybe_task = start_nifty_md_task()
                     if asyncio.iscoroutine(_maybe_task):
                         _maybe_task = asyncio.create_task(_maybe_task)
+                        _observe_task("Nifty MD WS", _maybe_task)
                     _nifty_md_task = _maybe_task
                     print("🔌 Nifty MD WS task started")
                 else:
@@ -2471,6 +3280,7 @@ async def lifespan(app: FastAPI):
 
                 if _oi_enabled:
                     _nifty_oi_task = asyncio.create_task(nifty_oi_stream_task())
+                    _observe_task("Nifty OI stream", _nifty_oi_task)
                     print("🔌 Nifty OI websocket stream started")
                 else:
                     _nifty_oi_task = None
@@ -2492,6 +3302,7 @@ async def lifespan(app: FastAPI):
                 from api.fyers_refresh import fyers_refresh_task
 
                 _fyers_refresh_task = asyncio.create_task(fyers_refresh_task())
+                _observe_task("Fyers refresh", _fyers_refresh_task)
                 print("🔄 Fyers refresh task started")
             except Exception as e:
                 _server_logger.exception("⚠️ Fyers refresh task failed")
@@ -2506,79 +3317,51 @@ async def lifespan(app: FastAPI):
     except Exception:
         _server_logger.exception("Startup failed")
     yield
-    if prewarm:
-        prewarm.cancel()
-    if _release_sync_task:
-        _release_sync_task.cancel()
-    if _notifier_task:
-        _notifier_task.cancel()
-    if news_poller:
-        news_poller.cancel()
-    if _prefetch_task:
-        _prefetch_task.cancel()
-    if _recovery_task:
-        _recovery_task.cancel()
-    if _db_backup_task:
-        _db_backup_task.cancel()
-    if _patterns_task:
-        _patterns_task.cancel()
-    if _watch_task:
-        _watch_task.cancel()
-    if _dashboard_task:
-        _dashboard_task.cancel()
-    if _market_snapshot_task:
-        _market_snapshot_task.cancel()
-    # These tasks had no individual cancel above. Cancel and await them
-    # within a bounded budget so a stuck to_thread worker cannot hang shutdown.
-    # ``_live_patterns_task`` belongs here (not a bare cancel): its finally
-    # flushes buffered hits off-loop, and the bounded wait gives that drain --
-    # plus any detached save thread -- up to the budget to finish.
+    # Every background task goes through one bounded cancel+await: a bare
+    # cancel() schedules cancellation but never lets a task's finally-block
+    # flush/close run. ``_live_patterns_task`` in particular flushes buffered
+    # hits off-loop in its finally; the bounded wait gives that drain (and any
+    # detached save thread) up to the budget to finish. A stuck to_thread
+    # worker cannot hang shutdown because the wait is capped.
     await _shutdown_cancel_and_wait(
+        prewarm,
+        _release_sync_task,
+        _notifier_task,
+        news_poller,
+        _prefetch_task,
+        _recovery_task,
+        _db_backup_task,
+        _patterns_task,
         _live_patterns_task,
+        _watch_task,
+        _dashboard_task,
+        _market_snapshot_task,
         _nifty_futures_task,
         _sensex_futures_task,
         _options_recorder_task,
         _tick_tape_task,
+        _orderflow_auto_task,
+        _fyers_refresh_task,
+        _resource_task,
+        _touch_task,
+        _nifty_tape_task,
+        _nifty_snapshot_task,
+        _chain10s_task,
+        _nifty_stream_task,
+        _nifty_spot_task,
+        _nifty_oi_task,
+        _nifty_md_task,
+        # Request-spawned screener warms are strongly referenced and can still
+        # be awaiting a compute at shutdown; stop them before the DB/Redis
+        # teardown below instead of letting the loop close under them.
+        *_WARM_TASKS,
     )
-    if _orderflow_auto_task:
-        _orderflow_auto_task.cancel()
-        try:
-            await _orderflow_auto_task
-        except asyncio.CancelledError:  # pragma: no cover - cancellation is the point
-            pass
-    if _fyers_refresh_task:
-        _fyers_refresh_task.cancel()
-        try:
-            await _fyers_refresh_task
-        except asyncio.CancelledError:  # pragma: no cover
-            pass
-    if _resource_task:
-        _resource_task.cancel()
-    if _touch_task:
-        _touch_task.cancel()
-    if _nifty_tape_task:
-        _nifty_tape_task.cancel()
-    if _nifty_snapshot_task:
-        _nifty_snapshot_task.cancel()
-    if _chain10s_task:
-        _chain10s_task.cancel()
-    if _nifty_stream_task:
-        _nifty_stream_task.cancel()
-    if _nifty_spot_task:
-        _nifty_spot_task.cancel()
-    if _nifty_md_task is not None:
-        try:
-            _nifty_md_task.cancel()
-        except Exception:
-            pass
-        _nifty_md_task = None
+    _nifty_md_task = None
     try:
         from api.reports_api.nifty_md import stop_nifty_md_task
         stop_nifty_md_task()
     except Exception:
         pass
-    if _nifty_oi_task:
-        _nifty_oi_task.cancel()
 
     try:
         from api.bots_api.bots_router import stop_bot_process, _bot_processes
@@ -2593,9 +3376,19 @@ async def lifespan(app: FastAPI):
         pass
 
     print("📰 News poller stopped")
-    if redis_connected:
-        from cache.redis_client import close_redis
-        close_redis()
+    # Unconditional: Redis may have connected lazily after startup, and a
+    # reload must not inherit the previous cycle's sockets. close_redis() is
+    # idempotent and never dials a new connection.
+    from cache.redis_client import close_redis
+    close_redis()
+    # The startup prebuild is a daemon warmup thread with no awaitable handle;
+    # give it a bounded join so it cannot keep using the engine after dispose.
+    try:
+        from api.market_connections import join_prebuild_thread
+        if not join_prebuild_thread(1.0):
+            print("⚠️ Market connections prebuild still running after 1s; detached")
+    except Exception:
+        pass
     from db.database import engine
     engine.dispose()
     print("🔌 Redis closed, DB pool disposed")
@@ -2666,7 +3459,7 @@ Market data, screener, paper-trading and bot APIs for Indian (NSE) and US market
 - Endpoints marked with a padlock require a bearer token.
 """
 
-app = FastAPI(
+app = _LazyRouterFastAPI(
     title="Alphashri API",
     description=_API_DESCRIPTION,
     version=os.getenv("APP_VERSION", "0.1.0"),
@@ -2732,10 +3525,12 @@ def _error(
     retryable: bool | None = None,
     details=None,
     headers: dict | None = None,
+    extra: dict | None = None,
 ) -> JSONResponse:
     """Build the global error envelope, guaranteed to be JSON-safe.
 
-    Envelope: ``{"detail": {"code", "message", "hint"?, "retryable"?, "details"?}}``.
+    Envelope: ``{"detail": {"code", "message", "hint"?, "retryable"?, "details"?}}``
+    plus any client-facing context keys passed in ``extra`` (never for 5xx).
     Arbitrary detail objects are coerced to JSON-safe values; if that still
     fails we fall back to a generic body instead of letting the handler crash.
     """
@@ -2750,6 +3545,8 @@ def _error(
             payload["retryable"] = bool(retryable)
         if details is not None:
             payload["details"] = _json_safe_validation_value(details)
+        for key, value in (extra or {}).items():
+            payload.setdefault(key, value)
         content = {"detail": _json_safe_validation_value(payload)}
         # Validate with the strict encoder now: JSONResponse renders lazily,
         # so a bad value would otherwise blow up while sending the response.
@@ -2774,6 +3571,29 @@ def _detail_message(detail) -> str | None:
             if isinstance(value, str) and value.strip():
                 return value
     return None
+
+
+def _redact_client_value(value):
+    """Scrub credential-shaped strings from a value echoed to clients.
+
+    Clean text is returned byte-for-byte: ``redact_sensitive`` also
+    normalizes whitespace, so a string is only rewritten when a credential
+    pattern actually matches (multi-line clean details keep their shape).
+    """
+    if isinstance(value, str):
+        try:
+            from api.log_redaction import redact_sensitive
+        except Exception:  # pragma: no cover - redaction is optional
+            return value
+        redacted = redact_sensitive(value)
+        if redacted == " ".join(value.split()):
+            return value
+        return redacted
+    if isinstance(value, dict):
+        return {key: _redact_client_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [_redact_client_value(item) for item in value]
+    return value
 
 
 def _cors_headers_for(request: Request) -> dict:
@@ -2828,15 +3648,25 @@ async def _request_validation_exception_handler(
     )
 
 
+# Keys the envelope itself consumes; every other dict-detail key is client
+# context (``is_trading_day``, ``date``, ``symbol``, …) and is passed through
+# on 4xx only.
+_ERROR_ENVELOPE_KEYS = frozenset(
+    {"code", "message", "msg", "detail", "error", "hint", "retryable", "details"}
+)
+
+
 @app.exception_handler(HTTPException)
 async def _structured_http_exception_handler(request: Request, exc: HTTPException):
     """Normalize every HTTPException to one readable envelope.
 
     Legacy dict details ``{code, detail|message}`` become
     ``{code, message}`` and plain-string details below 500 keep FastAPI's
-    ``{"detail": ...}`` body byte-for-byte. 5xx text is never echoed: it can
-    carry internal paths, upstream bodies and token-shaped strings, so it is
-    logged server-side and replaced with a generic message.
+    ``{"detail": ...}`` body byte-for-byte. Additional dict keys survive as
+    context fields on 4xx bodies (clients read e.g. ``detail.is_trading_day``).
+    5xx text is never echoed: it can carry internal paths, upstream bodies and
+    token-shaped strings, so it is logged server-side and replaced with a
+    generic message.
     """
     status = exc.status_code
     detail = exc.detail
@@ -2858,10 +3688,20 @@ async def _structured_http_exception_handler(request: Request, exc: HTTPExceptio
             if isinstance(raw_code, str) and raw_code.strip()
             else ("internal_error" if status >= 500 else "http_error")
         )
-        message = _detail_message(detail)
-        hint = detail.get("hint")
+        message = _redact_client_value(_detail_message(detail))
+        hint = _redact_client_value(detail.get("hint"))
         retryable = detail.get("retryable")
-        details = detail.get("details")
+        details = _redact_client_value(detail.get("details"))
+        # Context keys stay available to clients on 4xx; 5xx drops them.
+        extra = (
+            {
+                key: _redact_client_value(value)
+                for key, value in detail.items()
+                if key not in _ERROR_ENVELOPE_KEYS
+            }
+            if status < 500
+            else None
+        )
 
         if status >= 500:
             _server_logger.error(
@@ -2889,6 +3729,7 @@ async def _structured_http_exception_handler(request: Request, exc: HTTPExceptio
             retryable=retryable,
             details=details,
             headers=exc.headers,
+            extra=extra,
         )
 
     if isinstance(detail, str):
@@ -2913,9 +3754,13 @@ async def _structured_http_exception_handler(request: Request, exc: HTTPExceptio
                 _GENERIC_INTERNAL_ERROR_MESSAGE,
                 headers=exc.headers,
             )
-        # Plain string details below 500 keep their existing shape.
+        # Plain string details below 500 keep their existing shape, but
+        # credential-shaped values (Bearer tokens, JWTs, cookies) are scrubbed:
+        # routes forward upstream exception text here.
         return JSONResponse(
-            status_code=status, content={"detail": detail}, headers=exc.headers
+            status_code=status,
+            content={"detail": _redact_client_value(detail)},
+            headers=exc.headers,
         )
 
     # Lists/numbers/objects: keep the legacy shape, but JSON-safe.
@@ -2938,7 +3783,9 @@ async def _structured_http_exception_handler(request: Request, exc: HTTPExceptio
             headers=exc.headers,
         )
     return JSONResponse(
-        status_code=status, content={"detail": safe_detail}, headers=exc.headers
+        status_code=status,
+        content={"detail": _redact_client_value(safe_detail)},
+        headers=exc.headers,
     )
 
 
@@ -2965,11 +3812,31 @@ async def _unhandled_exception_handler(request: Request, exc: Exception):
     """Catch-all: structured JSON error instead of Starlette's plain-text page.
 
     Exception text is logged server-side only - it can carry internal paths,
-    upstream bodies and token-shaped strings. Upstream timeouts get a 504 with
-    a retry hint; everything else is a generic 500.
+    upstream bodies and token-shaped strings. A database that is unreachable
+    or read-only is an availability problem, not a bug: it answers a retryable
+    503 instead of a 500. Upstream timeouts get a 504 with a retry hint;
+    everything else is a generic 500.
     """
-    _server_logger.exception("unhandled error on %s %s", request.method, request.url.path)
     cors_headers = _cors_headers_for(request)
+    try:
+        from db.database import is_db_unavailable_error
+    except Exception:  # pragma: no cover - db module is a core dependency
+        is_db_unavailable_error = lambda _exc: False  # noqa: E731
+    if is_db_unavailable_error(exc):
+        # One warning line, no traceback: a read-only/unreachable data dir is an
+        # operator-visible condition, and every DB request would repeat it.
+        _server_logger.warning(
+            "database unavailable on %s %s: %s", request.method, request.url.path, exc
+        )
+        return _error(
+            503,
+            "database_unavailable",
+            "The database is unavailable right now.",
+            hint="Retry shortly; if it persists, check the server's data directory.",
+            retryable=True,
+            headers={**cors_headers, "Retry-After": "5"},
+        )
+    _server_logger.exception("unhandled error on %s %s", request.method, request.url.path)
     if _is_timeout_exception(exc):
         return _error(
             504,
@@ -2987,7 +3854,7 @@ async def _unhandled_exception_handler(request: Request, exc: Exception):
     )
 
 
-def _include_api(module_path: str, router_attr: str, label: str, msg: str | None = None) -> bool:
+def _mount_api(module_path: str, router_attr: str, label: str, msg: str | None = None) -> bool:
     """Import and mount a router; fail soft and print like the existing blocks."""
     try:
         import importlib
@@ -2996,9 +3863,29 @@ def _include_api(module_path: str, router_attr: str, label: str, msg: str | None
         app.include_router(getattr(module, router_attr))
         _startup_banner(msg or f"✅ {label} API loaded")
         return True
-    except Exception as e:
+    except Exception:
         _server_logger.exception("⚠️ Could not load %s API", label)
         return False
+
+
+def _include_api(
+    module_path: str,
+    router_attr: str,
+    label: str,
+    msg: str | None = None,
+    *,
+    defer: bool = False,
+) -> bool:
+    """Mount a router now, or queue the mount for startup/first use.
+
+    Deferred mounts keep the registered route set identical: they run before
+    the first ASGI call (lifespan included), from ``app.routes`` and from
+    ``app.openapi()`` (see ``_register_deferred_routers``).
+    """
+    if defer:
+        _defer_registration(label, lambda: _mount_api(module_path, router_attr, label, msg))
+        return True
+    return _mount_api(module_path, router_attr, label, msg)
 
 
 # The saved-config PUT sends `If-Match` (base revision). It must be listed here
@@ -3060,9 +3947,13 @@ app.add_middleware(DynamicCORSMiddleware)
 # `/results` body (185 items x 500 bars): level 5 → 1.83 MB (ratio 0.257) in
 # ~208 ms vs level 9 → 1.75 MB (0.246) in ~1078 ms — 4.4% larger wire but
 # ~5x less CPU; level 6 buys only 28 KB more for ~57% more CPU than level 5.
+# SizeAwareGZipMiddleware keeps level 5 for bodies under 1 MiB and drops to
+# level 1 at or above it: on the 6.4 MB snapshot body level 1 is ~57 ms /
+# 1.33 MB vs level 5 ~195 ms / 1.05 MB, and on an 8.6 MB results body
+# ~111 ms / 2.40 MB vs ~354 ms / 1.83 MB (min-of-9, same zlib streaming call).
 app.add_middleware(
-    GZipMiddleware,
-    minimum_size=1024,
+    SizeAwareGZipMiddleware,
+    minimum_size=MIN_GZIP_BYTES,
     compresslevel=5,
     exclude_content_types=DEFAULT_EXCLUDED_CONTENT_TYPES,
 )
@@ -3070,6 +3961,11 @@ app.add_middleware(
 # Added last so it wraps CORS/GZip and measures the full request path. It is a
 # pure ASGI middleware, so SSE is observed by TTFB rather than body lifetime.
 app.add_middleware(_lazy("SlowAPIMiddleware"))
+
+# Outermost (added last): pure ASGI, it only edits response-start headers, so
+# it also covers the CORS preflight short-circuit and SlowAPI 429s without
+# touching streamed bodies. Route-set headers always win.
+app.add_middleware(SecurityHeadersMiddleware)
 
 
 @app.get("/health", tags=["health"], summary="Liveness probe")
@@ -3258,31 +4154,31 @@ async def get_screener_data(
     screener: str = Query(default='trending'),
     trend: str = Query(default=None),
     direction: str = Query(default=None),
-    min_atr_pct: float = Query(default=None),
-    min_rsi: float = Query(default=None),
-    min_score: float = Query(default=None),
-    min_vol_surge: float = Query(default=None),
-    max_52w_gap: float = Query(default=None),
-    max_52w_low_gap: float = Query(default=None),
-    max_rsi: float = Query(default=None),
-    min_stoch_k: float = Query(default=None),
-    min_gap_pct: float = Query(default=None),
-    min_volume_m: float = Query(default=None),
-    min_turnover_cr: float = Query(default=None),
-    min_wick_pct: float = Query(default=None),
-    min_interest_score: float = Query(default=None),
-    min_impact: float = Query(default=None),
-    min_cap_b: float = Query(default=None),
-    min_surge_pct: float = Query(default=None),
-    min_move_pct: float = Query(default=None),
-    max_pe: float = Query(default=None),
-    min_roe: float = Query(default=None),
-    rsi_range_min: float = Query(default=None),
-    rsi_range_max: float = Query(default=None),
-    wick_pct_range_min: float = Query(default=None),
-    wick_pct_range_max: float = Query(default=None),
-    score_range_min: float = Query(default=None),
-    score_range_max: float = Query(default=None),
+    min_atr_pct: FiniteFloat = None,
+    min_rsi: FiniteFloat = None,
+    min_score: FiniteFloat = None,
+    min_vol_surge: FiniteFloat = None,
+    max_52w_gap: FiniteFloat = None,
+    max_52w_low_gap: FiniteFloat = None,
+    max_rsi: FiniteFloat = None,
+    min_stoch_k: FiniteFloat = None,
+    min_gap_pct: FiniteFloat = None,
+    min_volume_m: FiniteFloat = None,
+    min_turnover_cr: FiniteFloat = None,
+    min_wick_pct: FiniteFloat = None,
+    min_interest_score: FiniteFloat = None,
+    min_impact: FiniteFloat = None,
+    min_cap_b: FiniteFloat = None,
+    min_surge_pct: FiniteFloat = None,
+    min_move_pct: FiniteFloat = None,
+    max_pe: FiniteFloat = None,
+    min_roe: FiniteFloat = None,
+    rsi_range_min: FiniteFloat = None,
+    rsi_range_max: FiniteFloat = None,
+    wick_pct_range_min: FiniteFloat = None,
+    wick_pct_range_max: FiniteFloat = None,
+    score_range_min: FiniteFloat = None,
+    score_range_max: FiniteFloat = None,
 ):
     profile_filters = {}
     if trend is not None:
@@ -3444,23 +4340,15 @@ async def get_screener_data(
     return response
 
 
-_include_api("api.strategy_performance", "router", "strategy performance", msg="✅ Strategy Performance API loaded at /api/strategy-performance")
+_include_api("api.strategy_performance", "router", "strategy performance", msg="✅ Strategy Performance API loaded at /api/strategy-performance", defer=True)
 
 # ======
 # Router includes — existing modules
 # ======
 
-try:
-    from api.paper_trading import router as paper_trading_router
-    app.include_router(paper_trading_router)
+_include_api("api.paper_trading", "router", "paper trading", msg="✅ Paper trading API loaded at /api/paper", defer=True)
 
-    from api.paper.live_stream import router as live_stream_router
-    app.include_router(live_stream_router)
-    _startup_banner("✅ Paper trading live stream loaded at /api/paper/live/stream")
-
-    _startup_banner("✅ Paper trading API loaded at /api/paper")
-except Exception as e:
-    _server_logger.exception("⚠️ Could not load paper trading API")
+_include_api("api.paper.live_stream", "router", "paper trading live stream", msg="✅ Paper trading live stream loaded at /api/paper/live/stream", defer=True)
 
 _include_api("api.auth", "router", "auth", msg="✅ Auth API loaded at /api/auth")
 
@@ -3468,141 +4356,138 @@ try:
     from api.strategies import router as strategies_router
     app.include_router(strategies_router)
     _startup_banner("✅ Strategies API loaded at /api/strategies")
-except ImportError as e:
-    if "nautilus" in str(e).lower():
-        _server_logger.exception("⚠️ Strategies API skipped (Nautilus Trader not installed)")
-    else:
-        _server_logger.exception("⚠️ Could not load strategies API")
 except Exception as e:
     _server_logger.exception("⚠️ Could not load strategies API")
 
-_include_api("api.market_ticker", "router", "market ticker", msg="✅ Market Ticker API loaded at /api/market-ticker")
+_include_api("api.market_ticker", "router", "market ticker", msg="✅ Market Ticker API loaded at /api/market-ticker", defer=True)
 
 _include_api("api.bots_api", "router", "bots", msg="✅ Bots API loaded at /api/bots")
 
-_include_api("api.brokers", "router", "brokers", msg="✅ Brokers API loaded at /api/brokers")
+_include_api("api.brokers", "router", "brokers", msg="✅ Brokers API loaded at /api/brokers", defer=True)
 
-_include_api("api.orderflow.router", "router", "order flow", msg="✅ Order Flow API loaded at /api/orderflow")
+_include_api("api.orderflow.router", "router", "order flow", msg="✅ Order Flow API loaded at /api/orderflow", defer=True)
 
-_include_api("api.sector", "router", "sector", msg="✅ Sector API loaded at /api/sector")
+_include_api("api.sector", "router", "sector", msg="✅ Sector API loaded at /api/sector", defer=True)
 
-_include_api("api.sector_history", "router", "sector", msg="✅ Sector History API loaded at /api/sector/history")
+_include_api("api.sector_history", "router", "sector", msg="✅ Sector History API loaded at /api/sector/history", defer=True)
 
-_include_api("api.rotation", "router", "rotation", msg="✅ Rotation API loaded at /api/rotation")
+_include_api("api.rotation", "router", "rotation", msg="✅ Rotation API loaded at /api/rotation", defer=True)
 
 # import from the SUBMODULE, not the package: `from api.value_scan import router`
 # can resolve to the module (or a stale attribute) after other imports have
 # touched the package, which silently registers an APIRouter with no routes.
-_include_api("api.value_scan.router", "router", "value scan", msg="✅ Value scan API loaded at /api/value")
-_include_api("api.levels_api.router", "router", "levels", msg="✅ Levels API loaded at /api/levels")
+_include_api("api.value_scan.router", "router", "value scan", msg="✅ Value scan API loaded at /api/value", defer=True)
+_include_api("api.levels_api.router", "router", "levels", msg="✅ Levels API loaded at /api/levels", defer=True)
 _include_api("api.market_screen.router", "router", "market screen", msg="✅ Market Screen API loaded at /api/market")
 _include_api("api.market_screen.stream", "router", "market snapshot stream", msg="✅ Market Snapshot Stream API loaded at /api/market/snapshot/stream")
 _include_api("api.screener_api.stream", "router", "screener stream", msg="✅ Screener stream API loaded")
-_include_api("api.chart_patterns_job_stream", "router", "pattern job stream", msg="✅ Pattern job stream API loaded")
-_include_api("api.market_connections", "router", "market connections", msg="✅ Market connections API loaded at /api/market/connections")
+_include_api("api.chart_patterns_job_stream", "router", "pattern job stream", msg="✅ Pattern job stream API loaded", defer=True)
+_include_api("api.market_connections", "router", "market connections", msg="✅ Market connections API loaded at /api/market/connections", defer=True)
 
-_include_api("api.options", "router", "options", msg="✅ Options API loaded at /api/options")
+_include_api("api.options", "router", "options", msg="✅ Options API loaded at /api/options", defer=True)
 
-_include_api("api.options_paper", "router", "options paper", msg="✅ Options Paper API loaded at /api/options-paper")
+_include_api("api.options_paper", "router", "options paper", msg="✅ Options Paper API loaded at /api/options-paper", defer=True)
 
-_include_api("api.options_underlying", "router", "options underlying", msg="✅ Options underlying API loaded at /api/options/underlying")
+_include_api("api.options_underlying", "router", "options underlying", msg="✅ Options underlying API loaded at /api/options/underlying", defer=True)
 
-_include_api("api.options_analytics", "router", "options analytics", msg="✅ Options analytics API loaded at /api/options/analytics")
+_include_api("api.options_analytics", "router", "options analytics", msg="✅ Options analytics API loaded at /api/options/analytics", defer=True)
 
-_include_api("api.options_contract_chart", "router", "options contract chart", msg="✅ Options contract chart API loaded at /api/options/contract-chart")
+_include_api("api.options_contract_chart", "router", "options contract chart", msg="✅ Options contract chart API loaded at /api/options/contract-chart", defer=True)
 
-_include_api("api.options_screener", "router", "F&O screener", msg="✅ F&O screener API loaded at /api/options/screener")
+_include_api("api.options_screener", "router", "F&O screener", msg="✅ F&O screener API loaded at /api/options/screener", defer=True)
 
-_include_api("api.premium_tracker", "router", "premium tracker", msg="✅ Premium Tracker API loaded at /api/options/premium-tracker")
+_include_api("api.premium_tracker", "router", "premium tracker", msg="✅ Premium Tracker API loaded at /api/options/premium-tracker", defer=True)
 
-_include_api("api.news_charts", "router", "news charts", msg="✅ News Charts API loaded at /api/news")
+_include_api("api.news_charts", "router", "news charts", msg="✅ News Charts API loaded at /api/news", defer=True)
 
-_include_api("api.holidays", "router", "holidays", msg="✅ Holidays API loaded at /api/holidays")
+_include_api("api.holidays", "router", "holidays", msg="✅ Holidays API loaded at /api/holidays", defer=True)
 
-_include_api("api.agri.router", "router", "agri", msg="✅ Agri API loaded at /api/agri")
+_include_api("api.agri.router", "router", "agri", msg="✅ Agri API loaded at /api/agri", defer=True)
 
 # ======
 # Router includes — new modules
 # ======
 
-_include_api("api.backtest_routes", "router", "backtest", msg="✅ Backtest API loaded at /api/backtest")
+_include_api("api.backtest_routes", "router", "backtest", msg="✅ Backtest API loaded at /api/backtest", defer=True)
 
 _include_api("api.chart", "router", "chart", msg="✅ Chart API loaded at /api/chart")
 
-_include_api("api.chart_patterns", "router", "chart patterns", msg="✅ Chart Patterns API loaded at /api/chart-patterns")
+_include_api("api.chart_patterns", "router", "chart patterns", msg="✅ Chart Patterns API loaded at /api/chart-patterns", defer=True)
 
-_include_api("api.pattern_images", "router", "pattern images", msg="✅ Pattern Images API loaded at /api/chart-patterns/images")
+_include_api("api.pattern_images", "router", "pattern images", msg="✅ Pattern Images API loaded at /api/chart-patterns/images", defer=True)
 
-_include_api("api.heatmap", "router", "heatmap", msg="✅ Heatmap API loaded at /api/heatmap")
+_include_api("api.heatmap", "router", "heatmap", msg="✅ Heatmap API loaded at /api/heatmap", defer=True)
 
 _include_api("api.symbols", "router", "symbols", msg="✅ Symbols API loaded at /api/symbols")
 
-_include_api("api.symbol_taxonomy", "router", "symbol taxonomy", msg="✅ Symbol taxonomy API loaded at /api/symbols/{symbol}/taxonomy")
+_include_api("api.symbol_taxonomy", "router", "symbol taxonomy", msg="✅ Symbol taxonomy API loaded at /api/symbols/{symbol}/taxonomy", defer=True)
 
-_include_api("api.news_routes", "router", "news", msg="✅ News API loaded")
+_include_api("api.news_routes", "router", "news", msg="✅ News API loaded", defer=True)
 
-try:
+def _mount_admin_and_notifications() -> None:
     from api.admin_routes import router as admin_router
     app.include_router(admin_router)
 
     from api.notifications_api import router as notifications_router
     app.include_router(notifications_router)
     _startup_banner("✅ Admin API loaded at /api/admin")
-except Exception as e:
-    _server_logger.exception("⚠️ Could not load admin API")
 
-try:
+
+def _mount_notifier() -> None:
     from api.notifier.router import router as notifier_router
     app.include_router(notifier_router)
     _startup_banner("✅ Notifier API loaded at /api/notifications")
-except Exception as e:
-    _server_logger.exception("⚠️ Could not load notifier API")
 
-_include_api("api.replay_api", "router", "replay", msg="✅ Replay API loaded at /api/replay")
 
-_include_api("api.user_configs", "router", "user-configs", msg="✅ User configs API loaded at /api/user-configs")
+_defer_registration("admin", _mount_admin_and_notifications)
 
-_include_api("api.strategy_runner_api", "router", "strategy runner", msg="✅ Strategy Runner API loaded at /api/strategy-runner")
+_defer_registration("notifier", _mount_notifier)
 
-_include_api("api.reports_api.breadth", "router", "breadth", msg="✅ Breadth API loaded at /api/reports/breadth")
+_include_api("api.replay_api", "router", "replay", msg="✅ Replay API loaded at /api/replay", defer=True)
 
-_include_api("api.reports_api.movers", "router", "index movers", msg="✅ Index Movers API loaded at /api/reports/movers")
+_include_api("api.user_configs", "router", "user-configs", msg="✅ User configs API loaded at /api/user-configs", defer=True)
 
-_include_api("api.reports_api.chain10s", "router", "10s chain", msg="✅ 10s chain API loaded at /api/reports/nifty/chain10s")
+_include_api("api.strategy_runner_api", "router", "strategy runner", msg="✅ Strategy Runner API loaded at /api/strategy-runner", defer=True)
 
-_include_api("api.reports_api.ticks", "router", "tick tape", msg="✅ Tick tape API loaded at /api/reports/nifty/ticks")
+_include_api("api.reports_api.breadth", "router", "breadth", msg="✅ Breadth API loaded at /api/reports/breadth", defer=True)
 
-_include_api("api.reports_api.options_report", "router", "options report", msg="✅ Options report API loaded at /api/reports/options")
+_include_api("api.reports_api.movers", "router", "index movers", msg="✅ Index Movers API loaded at /api/reports/movers", defer=True)
 
-_include_api("api.reports_api.options_recorder", "router", "options recorder status", msg="✅ Options recorder status API loaded at /api/reports/options/recorder/status")
+_include_api("api.reports_api.chain10s", "router", "10s chain", msg="✅ 10s chain API loaded at /api/reports/nifty/chain10s", defer=True)
 
-_include_api("api.reports_api.options_history", "router", "options history", msg="✅ Options history API loaded at /api/reports/options/...")
+_include_api("api.reports_api.ticks", "router", "tick tape", msg="✅ Tick tape API loaded at /api/reports/nifty/ticks", defer=True)
 
-_include_api("api.reports_api.options_walls", "router", "options walls", msg="✅ Options walls API loaded at /api/reports/options/{symbol}/walls")
+_include_api("api.reports_api.options_report", "router", "options report", msg="✅ Options report API loaded at /api/reports/options", defer=True)
 
-_include_api("api.debug_api", "router", "debug", msg="✅ Debug API loaded at /api/debug")
+_include_api("api.reports_api.options_recorder", "router", "options recorder status", msg="✅ Options recorder status API loaded at /api/reports/options/recorder/status", defer=True)
 
-_include_api("api.correlation", "router", "correlation", msg="✅ Correlation API loaded at /api/correlation")
+_include_api("api.reports_api.options_history", "router", "options history", msg="✅ Options history API loaded at /api/reports/options/...", defer=True)
 
-_include_api("api.poc_nq", "router", "POC NQ", msg="✅ POC NQ API loaded at /api/poc/nq")
+_include_api("api.reports_api.options_walls", "router", "options walls", msg="✅ Options walls API loaded at /api/reports/options/{symbol}/walls", defer=True)
+
+_include_api("api.debug_api", "router", "debug", msg="✅ Debug API loaded at /api/debug", defer=True)
+
+_include_api("api.correlation", "router", "correlation", msg="✅ Correlation API loaded at /api/correlation", defer=True)
+
+_include_api("api.poc_nq", "router", "POC NQ", msg="✅ POC NQ API loaded at /api/poc/nq", defer=True)
 
 _include_api("api.screener_api.dashboard", "router", "screener dashboard", msg="✅ Screener Dashboard API loaded at /api/screener/dashboard")
 
-_include_api("api.logo_routes", "router", "logos", msg="✅ Logos API loaded at /api/logos")
+_include_api("api.logo_routes", "router", "logos", msg="✅ Logos API loaded at /api/logos", defer=True)
 
-_include_api("api.reports_api.profitability", "router", "reports profitability", msg="✅ Reports profitability API loaded at /api/reports/profitability")
+_include_api("api.reports_api.profitability", "router", "reports profitability", msg="✅ Reports profitability API loaded at /api/reports/profitability", defer=True)
 
-_include_api("api.reports_api.nifty", "router", "Nifty Report", msg="✅ Nifty Report API loaded at /api/reports/nifty")
+_include_api("api.reports_api.nifty", "router", "Nifty Report", msg="✅ Nifty Report API loaded at /api/reports/nifty", defer=True)
 
-_include_api("api.reports_api.nifty_ws", "router", "Nifty WS", msg="✅ Nifty WS API loaded at /ws/nifty/report + /ws/nifty/bursts")
+_include_api("api.reports_api.nifty_ws", "router", "Nifty WS", msg="✅ Nifty WS API loaded at /ws/nifty/report + /ws/nifty/bursts", defer=True)
 
-_include_api("api.reports_api.fyers_ws", "router", "Fyers ticks WS", msg="✅ Fyers ticks WS loaded at /ws/fyers/ticks")
+_include_api("api.reports_api.fyers_ws", "router", "Fyers ticks WS", msg="✅ Fyers ticks WS loaded at /ws/fyers/ticks", defer=True)
 
 # --- Home Monitor ---
-_include_api("api.catalyst_radar.router", "router", "catalyst radar", msg="✅ Catalyst radar API loaded at /api/catalysts")
+_include_api("api.catalyst_radar.router", "router", "catalyst radar", msg="✅ Catalyst radar API loaded at /api/catalysts", defer=True)
 
 # --- Signal sections ---
-_include_api("api.sections.router", "router", "sections", msg="✅ Sections API loaded at /api/sections")
+_include_api("api.sections.router", "router", "sections", msg="✅ Sections API loaded at /api/sections", defer=True)
 
 if __name__ == '__main__':
     port = config.PORT

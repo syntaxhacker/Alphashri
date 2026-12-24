@@ -299,6 +299,58 @@ describe("buildPatternChartOption purity", () => {
   });
 });
 
+describe("buildPatternChartOption option stability", () => {
+  const trendlines = [
+    [
+      { t: CANDLES[0]!.t, price: 104 },
+      { t: CANDLES[1]!.t, price: 107 },
+    ],
+  ];
+
+  it("reuses the option for identical inputs", () => {
+    const input = { candles: CANDLES, hit: HIT, compact: true };
+    expect(buildPatternChartOption(input)).toBe(buildPatternChartOption(input));
+  });
+
+  it("shares unchanged leaves when only the hit identity changes", () => {
+    const first = buildPatternChartOption({ candles: CANDLES, hit: HIT, trendlines, compact: true });
+    const rebuilt = buildPatternChartOption({
+      candles: CANDLES,
+      hit: { ...HIT },
+      trendlines,
+      compact: true,
+    });
+    expect(rebuilt).not.toBe(first);
+    expect(rebuilt.xAxis).toBe(first.xAxis);
+    expect(rebuilt.yAxis).toBe(first.yAxis);
+    expect(rebuilt.grid).toBe(first.grid);
+    expect(rebuilt.tooltip).toBe(first.tooltip);
+    const firstSeries = seriesOf<Record<string, unknown>>(first);
+    const rebuiltSeries = seriesOf<Record<string, unknown>>(rebuilt);
+    expect(rebuiltSeries).toHaveLength(firstSeries.length);
+    expect(rebuiltSeries[0]!.itemStyle).toBe(firstSeries[0]!.itemStyle);
+    expect(rebuiltSeries[1]!.lineStyle).toBe(firstSeries[1]!.lineStyle);
+  });
+
+  it("shares the full-chart tooltip between implicit and explicit India", () => {
+    const implicit = buildPatternChartOption({ candles: CANDLES, hit: HIT });
+    const explicitIndia = buildPatternChartOption({ candles: CANDLES, hit: HIT, market: "india" });
+    expect(explicitIndia.tooltip).toBe(implicit.tooltip);
+    const usa = buildPatternChartOption({ candles: CANDLES, hit: HIT, market: "usa" });
+    expect(usa.tooltip).not.toBe(implicit.tooltip);
+  });
+
+  it("does not reuse an axis across a new candles array", () => {
+    const first = buildPatternChartOption({ candles: CANDLES, hit: HIT, compact: true });
+    const copy = CANDLES.map((candle) => ({ ...candle }));
+    const other = buildPatternChartOption({ candles: copy, hit: HIT, compact: true });
+    expect(other.xAxis).not.toBe(first.xAxis);
+    expect((other.xAxis as { data?: unknown[] }).data).toEqual(
+      (first.xAxis as { data?: unknown[] }).data,
+    );
+  });
+});
+
 describe("buildPatternChartOption performance", () => {
   it("builds the full option for 714 daily candles in under 20ms (median of 20)", () => {
     // Realistic fullscreen dock chart: 714 daily candles, naive engine
@@ -354,11 +406,13 @@ describe("buildPatternChartOption performance", () => {
       overlays,
       compact: false,
     };
-    for (let i = 0; i < 5; i++) buildPatternChartOption(input);
+    // Vary the hit identity per sample: the option memo must not turn this
+    // into a cache-hit benchmark.
+    for (let i = 0; i < 5; i++) buildPatternChartOption({ ...input, hit: { ...hit } });
     const samples: number[] = [];
     for (let i = 0; i < 20; i++) {
       const t0 = performance.now();
-      buildPatternChartOption(input);
+      buildPatternChartOption({ ...input, hit: { ...hit } });
       samples.push(performance.now() - t0);
     }
     samples.sort((a, b) => a - b);

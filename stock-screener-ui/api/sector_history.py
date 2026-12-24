@@ -9,6 +9,7 @@ sector universe lives in :mod:`api.sector_universe`.  This module owns the
 response models, analytics, payload assembly and the HTTP route.
 """
 
+import asyncio
 import logging
 from datetime import datetime
 from pathlib import Path
@@ -667,14 +668,14 @@ async def get_sector_history(
     """Monthly sector history, risk, seasonality and rank persistence."""
     cache_key = _cache_key(market, years)
     if not force:
-        cached = _load_cached_payload(cache_key, market, years)
+        cached = await asyncio.to_thread(_load_cached_payload, cache_key, market, years)
         if cached is not None:
             return cached
 
     payload: Optional[SectorHistoryResponse] = None
     try:
         closes = await _fetch_history_data(market, years, force=force)
-        payload = _build_history_payload(market, years, closes)
+        payload = await asyncio.to_thread(_build_history_payload, market, years, closes)
     except Exception:
         logger.warning(
             "Sector history fetch failed for %s/%sY", market, years, exc_info=True
@@ -682,14 +683,16 @@ async def get_sector_history(
 
     if payload is not None and _coverage_is_adequate(payload, market):
         try:
-            _write_cache(cache_key, payload.model_dump())
+            await asyncio.to_thread(_write_cache, cache_key, payload.model_dump())
         except Exception:
             logger.warning("Sector history cache write failed for %s", cache_key)
         return payload
 
     # A failed or partial refresh must not replace/serve a degraded snapshot
     # for a day: fall back to the last complete cache regardless of TTL.
-    stale = _load_cached_payload(cache_key, market, years, stale=True)
+    stale = await asyncio.to_thread(
+        _load_cached_payload, cache_key, market, years, stale=True
+    )
     if stale is not None:
         return stale
 

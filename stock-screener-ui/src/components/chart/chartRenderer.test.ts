@@ -358,4 +358,12 @@ describe("formatTooltip", () => {
     const result = formatTooltip(params, zeroCandles, true);
     expect(result).toContain("0");
   });
+
+  it("escapes API candle date and time in the tooltip HTML", () => {
+    const payload = `<img src=x onerror="alert(1)">`;
+    const poisoned = [makeCandle({ date: payload, time_str: payload })];
+    const html = formatTooltip([{ seriesType: "candlestick", dataIndex: 0 }], poisoned, true);
+    expect(html).not.toContain("<img");
+    expect(html.match(/&lt;img/g)).toHaveLength(2);
+  });
 });

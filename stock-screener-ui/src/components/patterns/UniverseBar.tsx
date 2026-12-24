@@ -1,11 +1,12 @@
-import { formatAgeLong, formatNumberIN, parseUtcTimestampMs } from "@/utils/ui-helpers";
-import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
+import { formatNumberIN, parseUtcTimestampMs } from "@/utils/ui-helpers";
+import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
 import type { JSX } from "solid-js";
 import { Box, Divider, Text, Textarea, Tooltip, useDebouncedValue } from "@/ui";
 import { cn } from "@/ui/cn";
 import {
   IconAlertTriangle,
   IconBellRinging,
+  IconChevronRight,
   IconClipboardText,
   IconPencil,
   IconPlayerPlay,
@@ -19,8 +20,11 @@ import {
   type LiveLoopStatus,
 } from "@/state/chartPatterns";
 import { JobStatus } from "./JobStatus";
+import { formatLiveStatusText, liveLoopStatusView } from "./liveLoopStatus";
 import { parseSymbolList } from "./parseSymbolList";
 import { useLiveStatus } from "./useLiveStatus";
+
+export { formatLiveStatusText };
 
 export interface UniverseBarProps {
   universes: Universe[];
@@ -48,40 +52,6 @@ export function isLiveLoopStale(status: LiveLoopStatus | null, nowMs: number = D
   if (!status?.last_poll_at) return false;
   const lastPoll = parseUtcTimestampMs(status.last_poll_at);
   return !Number.isNaN(lastPoll) && nowMs - lastPoll > 120_000;
-}
-
-/** Compact live-loop health line; "" hides the badge (no status yet). */
-export function formatLiveStatusText(
-  status: LiveLoopStatus | null,
-  nowMs: number = Date.now(),
-): string {
-  if (!status) return "";
-  const lastPoll = status.last_poll_at ? parseUtcTimestampMs(status.last_poll_at) : NaN;
-  if (Number.isNaN(lastPoll)) return "Live loop starting…";
-  const agoSec = Math.max(0, Math.floor((nowMs - lastPoll) / 1000));
-  const ago = agoSec < 60 ? `${agoSec}s ago` : formatAgeLong(agoSec * 1000);
-  const seeding =
-    status.seeded_symbols != null &&
-    status.total_symbols != null &&
-    status.seeded_symbols < status.total_symbols
-      ? `seeding ${formatNumberIN(status.seeded_symbols)}/${formatNumberIN(status.total_symbols)}`
-      : null;
-  if (agoSec > 120) {
-    return `Live loop stopped · last poll ${ago}` + (seeding ? ` · ${seeding}` : "");
-  }
-  const parts = [`poll ${ago}`];
-  if (status.seeded_symbols != null) {
-    parts.push(
-      status.total_symbols != null
-        ? `seeded ${formatNumberIN(status.seeded_symbols)}/${formatNumberIN(status.total_symbols)}`
-        : `seeded ${formatNumberIN(status.seeded_symbols)}`,
-    );
-  }
-  if (seeding) parts.push(seeding);
-  if (status.detections_per_min != null) {
-    parts.push(`${formatNumberIN(Math.round(status.detections_per_min))} det/min`);
-  }
-  return `Live loop: ${parts.join(" · ")}`;
 }
 
 /** Trailing integer of a registry label ("NIFTY 50" → 50), commas stripped. */
@@ -258,26 +228,95 @@ export function UniverseBar(props: UniverseBarProps) {
   // Live-loop health: poll only while the live scope is active; any failure
   // (or a null/non-ok response) clears the signal so the badge hides.
   const liveStatus = useLiveStatus(liveActive);
-  const liveStatusText = createMemo(() => formatLiveStatusText(liveStatus()));
-  const liveStatusStale = createMemo(() => isLiveLoopStale(liveStatus()));
+  const liveStatusView = createMemo(() => liveLoopStatusView(liveStatus()));
 
-  // The pill group scrolls horizontally (no wrap): when live becomes active,
-  // bring its pill into view so the scope discovery isn't one row down.
-  let wasLiveActive = false;
-  createEffect(() => {
-    const live = liveActive();
-    if (live && !wasLiveActive) {
-      wasLiveActive = true;
+  // The pill group scrolls horizontally (no wrap): when the active universe
+  // changes (mount/URL hydration included), bring its pill into view so the
+  // selected scope is never one hidden scroll away.
+  let scopeEl: HTMLDivElement | undefined;
+  const [scopeOverflow, setScopeOverflow] = createSignal(false);
+  const [scopeAtEnd, setScopeAtEnd] = createSignal(false);
+
+  // Same overflow read as FilterStatusRow: 1px tolerances keep sub-pixel
+  // rounding at the seam from flickering the affordance on and off.
+  const measureScope = () => {
+    const el = scopeEl;
+    if (!el) return;
+    const overflows = el.scrollWidth > el.clientWidth + 1;
+    setScopeOverflow(overflows);
+    setScopeAtEnd(overflows && el.scrollLeft + el.clientWidth >= el.scrollWidth - 1);
+  };
+
+  const scrollScope = () => {
+    const el = scopeEl;
+    if (!el) return;
+    const step = Math.max(120, Math.round(el.clientWidth * 0.6));
+    el.scrollLeft += scopeAtEnd() ? -step : step;
+    measureScope();
+  };
+
+  // The catalog arriving and the active scope changing can each fire several
+  // times inside one render frame, and every measurement reads layout, which
+  // forces the whole results table to re-layout. Coalesce to one read per
+  // frame; the frame reads the live element, so the last trigger still wins.
+  let measureFrame = 0;
+  let pendingScrollTo: string | null = null;
+  const runScheduledMeasure = () => {
+    measureFrame = 0;
+    const scrollTo = pendingScrollTo;
+    pendingScrollTo = null;
+    if (scrollTo !== null) {
       try {
-        document
-          .querySelector(`[data-testid="patterns-universe-${liveUniverse()}"]`)
-          ?.scrollIntoView?.({ block: "nearest", inline: "center" });
+        scopeEl
+          ?.querySelector<HTMLElement>(`[data-testid="patterns-universe-${scrollTo}"]`)
+          ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       } catch {
         // Best-effort: environments without layout may not implement it.
       }
+    }
+    measureScope();
+  };
+  const scheduleMeasure = (scrollTo: string | null = null) => {
+    if (scrollTo !== null) pendingScrollTo = scrollTo;
+    if (measureFrame !== 0) return;
+    if (typeof requestAnimationFrame !== "function") {
+      runScheduledMeasure();
       return;
     }
-    wasLiveActive = live;
+    measureFrame = requestAnimationFrame(runScheduledMeasure);
+  };
+  onCleanup(() => {
+    if (measureFrame !== 0) cancelAnimationFrame(measureFrame);
+    measureFrame = 0;
+  });
+
+  onMount(() => {
+    const el = scopeEl;
+    if (!el) return;
+    measureScope();
+    // The catalog arrives async and the group is capped at its wrapper width,
+    // so its box can stay put while its content grows: observe both.
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureScope) : undefined;
+    resizeObserver?.observe(el);
+    el.addEventListener("scroll", measureScope, { passive: true });
+    window.addEventListener("resize", measureScope);
+    onCleanup(() => {
+      resizeObserver?.disconnect();
+      el.removeEventListener("scroll", measureScope);
+      window.removeEventListener("resize", measureScope);
+    });
+  });
+
+  createEffect(() => {
+    void props.universes.length;
+    void props.customSymbolCount;
+    scheduleMeasure();
+  });
+
+  createEffect(() => {
+    const id = props.universe;
+    scheduleMeasure(id);
   });
 
   const [bellOn, setBellOn] = createSignal(isLiveBellEnabled());
@@ -286,7 +325,7 @@ export function UniverseBar(props: UniverseBarProps) {
     <Box className="sticky top-0 z-[5] min-w-0 shrink-0 bg-fin-surface pb-1">
       <Box
         data-testid="patterns-universe-bar"
-        className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-fin-border bg-fin-surface"
+        className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-fin-border bg-fin-surface"
       >
         <Text
           size="xs"
@@ -296,12 +335,16 @@ export function UniverseBar(props: UniverseBarProps) {
           Scope
         </Text>
 
-        <Box
-          role="group"
-          aria-label="Scan scope"
-          className="inline-flex max-w-full min-w-0 flex-nowrap items-stretch gap-0.5 overflow-x-auto rounded-xl border border-fin-border bg-fin-surface-alt p-0.5 [&::-webkit-scrollbar]:hidden"
-          style={{ "scrollbar-width": "none" }}
-        >
+        <Box className="flex min-w-0 flex-1 items-center gap-1">
+          {/* Native div (like FilterStatusRow's lane) so the scroll ref is a
+              real DOM node in both the app and the mocked-@/ui tests. */}
+          <div
+            ref={(el) => (scopeEl = el)}
+            role="group"
+            aria-label="Scan scope"
+            className="inline-flex max-w-full min-w-0 flex-nowrap items-center gap-1 overflow-x-auto rounded-fin [&::-webkit-scrollbar]:hidden"
+            style={{ "scrollbar-width": "none" }}
+          >
           <For each={props.universes}>
             {(u) => {
               const active = () => props.universe === u.id;
@@ -317,7 +360,7 @@ export function UniverseBar(props: UniverseBarProps) {
                     "inline-flex shrink-0 cursor-pointer appearance-none items-baseline gap-1 whitespace-nowrap rounded-fin border-0 px-1 py-[3px] font-[inherit] text-ui-micro leading-[1.25] transition-colors max-[899px]:min-h-6 max-[899px]:items-center",
                     "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fin-text",
                     active()
-                      ? "bg-fin-primary/12 font-semibold text-fin-primary shadow-[inset_0_0_0_1px_var(--color-fin-primary)]"
+                      ? "bg-fin-primary/12 font-semibold text-[var(--ui-badge-primary-text)] shadow-[inset_0_0_0_1px_var(--color-fin-primary)]"
                       : "font-medium text-fin-text-muted hover:bg-fin-surface hover:text-fin-text",
                   )}
                 >
@@ -328,7 +371,7 @@ export function UniverseBar(props: UniverseBarProps) {
                     <span
                       className={cn(
                         "text-ui-micro font-medium tabular-nums",
-                        active() ? "text-fin-primary" : "text-fin-text-muted",
+                        active() ? "text-[var(--ui-badge-primary-text)]" : "text-fin-text-muted",
                       )}
                     >
                       {formatNumberIN(u.count)}
@@ -350,7 +393,7 @@ export function UniverseBar(props: UniverseBarProps) {
               "inline-flex shrink-0 cursor-pointer appearance-none items-center gap-1 whitespace-nowrap rounded-fin border-0 px-1 py-[3px] font-[inherit] text-ui-micro leading-[1.25] transition-colors max-[899px]:min-h-6",
               "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fin-text",
               customActive()
-                ? "bg-fin-primary/12 font-semibold text-fin-primary shadow-[inset_0_0_0_1px_var(--color-fin-primary)]"
+                ? "bg-fin-primary/12 font-semibold text-[var(--ui-badge-primary-text)] shadow-[inset_0_0_0_1px_var(--color-fin-primary)]"
                 : "font-medium text-fin-text-muted hover:bg-fin-surface hover:text-fin-text",
             )}
           >
@@ -360,13 +403,30 @@ export function UniverseBar(props: UniverseBarProps) {
               <span
                 className={cn(
                   "text-ui-micro font-medium tabular-nums",
-                  customActive() ? "text-fin-primary" : "text-fin-text-muted",
+                  customActive() ? "text-[var(--ui-badge-primary-text)]" : "text-fin-text-muted",
                 )}
               >
                 {formatNumberIN(customSymbolCount())}
               </span>
             </Show>
           </button>
+          </div>
+          {/* The hidden scrollbar leaves clipped pills with no affordance:
+              one chevron scrolls the strip (and flips back at the end). */}
+          <Show when={scopeOverflow()}>
+            <button
+              type="button"
+              aria-label={scopeAtEnd() ? "Scroll universes left" : "Scroll universes right"}
+              data-testid="patterns-universe-scroll"
+              onClick={scrollScope}
+              className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-fin-text-muted transition-colors hover:bg-fin-surface-alt hover:text-fin-text"
+            >
+              <IconChevronRight
+                size={14}
+                className={scopeAtEnd() ? "rotate-180" : undefined}
+              />
+            </button>
+          </Show>
         </Box>
 
         <Show when={liveActive()}>
@@ -379,16 +439,25 @@ export function UniverseBar(props: UniverseBarProps) {
           >
             Live — updates automatically during market hours
           </Text>
-          <Show when={liveStatusText()}>
-            <span
-              data-testid="patterns-live-status"
-              className={cn(
-                "shrink-0 whitespace-nowrap text-ui-micro tabular-nums",
-                liveStatusStale() ? "text-fin-warning" : "text-fin-text-muted",
-              )}
-            >
-              {liveStatusText()}
-            </span>
+          <Show when={liveStatusView()}>
+            {(view) => (
+              <span
+                data-testid="patterns-live-status"
+                data-live-state={view().state}
+                title={view().detail}
+                className={cn(
+                  "inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-ui-micro tabular-nums",
+                  view().textClass,
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  data-testid="patterns-live-status-dot"
+                  className={cn("inline-block size-1.5 shrink-0 rounded-full", view().dotClass)}
+                />
+                {view().text}
+              </span>
+            )}
           </Show>
           <button
             type="button"
@@ -404,7 +473,7 @@ export function UniverseBar(props: UniverseBarProps) {
             className={cn(
               "inline-flex size-6 shrink-0 items-center justify-center rounded border transition-colors",
               bellOn()
-                ? "border-fin-border bg-fin-primary/12 text-fin-primary"
+                ? "border-fin-border bg-fin-primary/12 text-[var(--ui-badge-primary-text)]"
                 : "border-fin-border bg-transparent text-fin-text-muted hover:text-fin-text",
             )}
           >
@@ -427,7 +496,7 @@ export function UniverseBar(props: UniverseBarProps) {
           </Tooltip>
         </Show>
 
-        <Box className="ml-auto flex min-w-0 shrink-0 flex-nowrap items-center justify-end gap-1.5">
+        <Box className="ml-auto flex min-w-0 shrink-0 flex-nowrap items-center justify-end gap-2">
           <Box
             data-testid="patterns-job-status-wrap"
             data-visible={showStatus() ? "true" : "false"}
@@ -450,7 +519,7 @@ export function UniverseBar(props: UniverseBarProps) {
             aria-disabled={scanDisabled() || undefined}
             data-testid="patterns-scan-again"
             className={cn(
-              "inline-flex h-6 min-w-[96px] items-center justify-center gap-1 whitespace-nowrap rounded-fin px-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed",
+              "inline-flex h-[30px] min-w-[96px] items-center justify-center gap-1 whitespace-nowrap rounded-fin px-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed",
               // Live scope is persistently disabled: muted surface tokens so it
               // reads inactive instead of an orange fill at reduced opacity.
               liveActive()
@@ -471,7 +540,7 @@ export function UniverseBar(props: UniverseBarProps) {
       <Show when={props.error}>
         <Box
           role="alert"
-          className="mt-1.5 flex items-center gap-1 rounded-fin border-l-[3px] border-fin-negative bg-fin-surface-alt px-1.5 py-[3px] text-fin-negative"
+          className="mt-2 flex items-center gap-1 rounded-fin border-l-[3px] border-fin-negative bg-fin-surface-alt px-2 py-1 text-fin-negative"
         >
           <IconAlertTriangle size={14} />
           <Text size="xs" c="error" data-testid="patterns-status-line">

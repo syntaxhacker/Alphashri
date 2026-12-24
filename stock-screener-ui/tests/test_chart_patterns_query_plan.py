@@ -81,7 +81,12 @@ def test_dedupe_group_by_uses_covering_index_without_temp_btree(test_db_engine):
                     for row in conn.execute(text("EXPLAIN QUERY PLAN " + sql))
                 )
             assert "USE TEMP B-TREE FOR GROUP BY" not in plan.upper(), filters
-            assert "ix_ph_dedupe_identity" in plan, filters
+            # Either identity-ordered covering index is correct: the
+            # symbol-leading one for symbol-scoped reads, the timeframe-leading
+            # one for page/summary reads. Both avoid the temp B-tree.
+            assert (
+                "ix_ph_dedupe_identity" in plan or "ix_ph_tf_dedupe" in plan
+            ), filters
     finally:
         session.close()
 
@@ -93,3 +98,18 @@ def test_scan_stamp_lookup_uses_covering_index(test_db_engine):
         )
     assert "ix_pj_universe_tf_status_fin" in plan
     assert "TEMP B-TREE" not in plan.upper()
+
+
+def test_live_day_window_uses_job_created_index(test_db_engine):
+    # The live readers bind created_at to one window and walk a job's hits by
+    # id; without (job_id, created_at, id) every hit of every live job is read.
+    query = (
+        "SELECT id FROM pattern_hits WHERE job_id='j' "
+        "AND created_at >= '2026-01-01' AND created_at < '2026-01-02' "
+        "AND id > 0 ORDER BY id"
+    )
+    with test_db_engine.connect() as conn:
+        plan = " | ".join(
+            str(row[3]) for row in conn.execute(text("EXPLAIN QUERY PLAN " + query))
+        )
+    assert "ix_ph_job_created" in plan, plan

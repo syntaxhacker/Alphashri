@@ -52,23 +52,33 @@ import {
 } from "./marketTreemap";
 import type { CurrencyCode } from "@/config/currency";
 import type { MarketRow } from "@/types/marketScreener";
-import { ThemeBoard } from "./ThemeBoard";
-import { Range52View } from "./Range52View";
-import { Sector52BreadthView } from "./Sector52BreadthView";
-import { RelVolView } from "./RelVolView";
-import { BarRaceView } from "./BarRaceView";
-import { SectorPeriodView, SECTOR_PERIODS } from "./SectorPeriodView";
-import { RadarView } from "./RadarView";
-import { CorrelationMatrixView } from "./CorrelationMatrixView";
-import { MarketFlowView } from "./MarketFlowView";
-// Connections is the heaviest visualization (sankey + tree selector + its own
-// API types) and only mounts when the user picks it, but the registry below is
-// evaluated with the rest of this module on every Market visit. Keep it in its
-// own chunk so the common route never pays for a rare interaction.
+// Every non-default vis only mounts when the user picks it, but the registry
+// below is evaluated with the rest of this module on every Market visit. Load
+// each one on demand so the default heatmap route does not carry the whole
+// visualization catalogue (Quadrant alone pulls its five scatter subviews).
+const ThemeBoard = lazy(() => import("./ThemeBoard").then((m) => ({ default: m.ThemeBoard })));
+const Range52View = lazy(() => import("./Range52View").then((m) => ({ default: m.Range52View })));
+const Sector52BreadthView = lazy(() =>
+  import("./Sector52BreadthView").then((m) => ({ default: m.Sector52BreadthView })),
+);
+const RelVolView = lazy(() => import("./RelVolView").then((m) => ({ default: m.RelVolView })));
+const BarRaceView = lazy(() => import("./BarRaceView").then((m) => ({ default: m.BarRaceView })));
+const RadarView = lazy(() => import("./RadarView").then((m) => ({ default: m.RadarView })));
+const CorrelationMatrixView = lazy(() =>
+  import("./CorrelationMatrixView").then((m) => ({ default: m.CorrelationMatrixView })),
+);
+const MarketFlowView = lazy(() =>
+  import("./MarketFlowView").then((m) => ({ default: m.MarketFlowView })),
+);
+const QuadrantView = lazy(() =>
+  import("./QuadrantView").then((m) => ({ default: m.QuadrantView })),
+);
+const SectorPeriodView = lazy(() =>
+  import("./SectorPeriodView").then((m) => ({ default: m.SectorPeriodView })),
+);
 const ConnectionsView = lazy(() =>
   import("./ConnectionsView").then((m) => ({ default: m.ConnectionsView })),
 );
-import { QuadrantView } from "./QuadrantView";
 
 export interface MarketMapViewProps {
   rows: MarketRow[];
@@ -264,23 +274,33 @@ export interface VisRenderProps {
   onQuadrantPresetChange?: (preset: QuadrantPreset) => void;
 }
 
+/** Holds a code-split vis while its chunk loads (mirrors the connections entry). */
+const suspended =
+  (View: (props: VisRenderProps) => JSX.Element) =>
+  (props: VisRenderProps) => (
+    <Suspense fallback={null}>
+      <View {...props} />
+    </Suspense>
+  );
+
 export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Element> = {
   heatmap: (props) => <MarketMapView {...props} defaultGroupBy="sector" />,
-  themes: (props) => <ThemeBoard {...props} />,
-  flow: (props) => <MarketFlowView {...props} />,
-  range52: (props) => <Range52View {...props} rangeMode="range" />,
-  sector52: (props) => <Sector52BreadthView {...props} />,
-  quadrant: (props) => <QuadrantView {...props} />,
-  relvol: (props) => <RelVolView {...props} />,
-  race: (props) => <BarRaceView {...props} />,
-  sectorperiod: (props) => <SectorPeriodView {...props} periods={SECTOR_PERIODS} />,
-  radar: (props) => <RadarView {...props} />,
-  corrmatrix: (props) => <CorrelationMatrixView {...props} />,
-  connections: (props) => (
+  themes: suspended(ThemeBoard),
+  flow: suspended(MarketFlowView),
+  range52: (props) => (
     <Suspense fallback={null}>
-      <ConnectionsView {...props} />
+      <Range52View {...props} rangeMode="range" />
     </Suspense>
   ),
+  sector52: suspended(Sector52BreadthView),
+  quadrant: suspended(QuadrantView),
+  relvol: suspended(RelVolView),
+  race: suspended(BarRaceView),
+  // periods defaults to SECTOR_PERIODS inside SectorPeriodView.
+  sectorperiod: suspended(SectorPeriodView),
+  radar: suspended(RadarView),
+  corrmatrix: suspended(CorrelationMatrixView),
+  connections: suspended(ConnectionsView),
 };
 
 const EMPTY: MarketRow[] = [];
@@ -397,8 +417,10 @@ export function tileLogoSizePx(input: {
  * values produce the same key, so cached options survive them.
  *
  * `sector` is the grouped builder's grouping key (a reclassification must
- * rebuild the sector option even when no metric moved) and `price` is read by
- * the tile tooltip; both are part of the content, not just the row identity.
+ * rebuild the sector option even when no metric moved). `price` is NOT part of
+ * it: price only feeds the tooltip, never tile area or hue, so a price-only
+ * poll must keep the cached layout. `withLivePrices` reads the current row
+ * price at hover time, so the tooltip still quotes the latest tick.
  */
 function stocksSignature(
   rows: readonly MarketTreemapRow[],
@@ -407,11 +429,42 @@ function stocksSignature(
   return (rows ?? [])
     .map(
       (row) =>
-        `${row.symbol}:${row.name}:${row.sector}:${row.price}:${row.logoid ?? ""}:${metricList
+        `${row.symbol}:${row.name}:${row.sector}:${row.logoid ?? ""}:${metricList
           .map((metric) => getRawMetricValue(row, metric.value))
           .join(",")}`,
     )
     .join("|");
+}
+
+interface TreemapTooltip {
+  formatter?: (params: { data?: Record<string, unknown>; [key: string]: unknown }) => string;
+  [key: string]: unknown;
+}
+
+/**
+ * Wraps a treemap tooltip formatter so the hovered tile quotes the row's
+ * current price. The option itself is cached by `stocksSignature` (which
+ * excludes price), so without this a price-only poll would leave the tooltip
+ * showing the price captured when the layout was last rebuilt.
+ */
+function withLivePrices(
+  tooltip: TreemapTooltip | undefined,
+  priceOf: (symbol: string) => number | null | undefined,
+): TreemapTooltip | undefined {
+  const format = tooltip?.formatter;
+  if (!tooltip || typeof format !== "function") return tooltip;
+  return {
+    ...tooltip,
+    formatter: (params) => {
+      const datum = params?.data;
+      const name = datum?.name;
+      const price = typeof name === "string" ? priceOf(name) : undefined;
+      // undefined = no row for this node (a sector parent): keep the datum.
+      // null = the row lost its quote: patch it so the Price line disappears.
+      if (!datum || price === undefined || price === datum.price) return format(params);
+      return format({ ...params, data: { ...datum, price } });
+    },
+  };
 }
 
 function percentileOfSorted(sorted: number[], p: number): number {
@@ -516,6 +569,13 @@ function MarketTreemapCanvas(props: {
     for (const stock of props.stocks) {
       bySymbol.set(stock.symbol, getRawMetricValue(stock, props.colorMetric));
     }
+    return bySymbol;
+  });
+  // Read lazily by the tooltip wrapper, so a poll that only moved prices still
+  // quotes them without invalidating the cached option.
+  const priceBySymbol = createMemo(() => {
+    const bySymbol = new Map<string, number | null>();
+    for (const stock of props.stocks) bySymbol.set(stock.symbol, stock.price);
     return bySymbol;
   });
   const colorConfig = createMemo(() => resolveStockMetric(props.metrics, props.colorMetric));
@@ -794,7 +854,11 @@ function MarketTreemapCanvas(props: {
     };
 
     const series = [mainSeries, logoSeries];
-    const nextOption = { ...props.built, series };
+    const tooltip = withLivePrices(
+      props.built.tooltip as TreemapTooltip | undefined,
+      (symbol) => priceBySymbol().get(symbol),
+    );
+    const nextOption = { ...props.built, ...(tooltip ? { tooltip } : {}), series };
     optionCache = {
       built: builtNow,
       colorMetric: props.colorMetric,
@@ -1119,6 +1183,12 @@ function SectorTreemapCanvas(props: {
   const hasTiles = createMemo(() => (props.option.series[0].data ?? []).length > 0);
 
   const colorDomain = createMemo(() => marketColorDomain(props.stocks, props.metric, props.colorDomains));
+  // Read lazily by the tooltip wrapper (same contract as the flat canvas).
+  const priceBySymbol = createMemo(() => {
+    const bySymbol = new Map<string, number | null>();
+    for (const stock of props.stocks) bySymbol.set(stock.symbol, stock.price);
+    return bySymbol;
+  });
 
   // The colour domain is derived from the stocks array, which is a fresh
   // identity every poll even when the values are identical. Key the decorated
@@ -1406,6 +1476,10 @@ function SectorTreemapCanvas(props: {
       ],
       data: logoData,
     };
+    const tooltip = withLivePrices(
+      props.option.tooltip as TreemapTooltip | undefined,
+      (symbol) => priceBySymbol().get(symbol),
+    );
     const mainSeries = {
       ...props.option.series[0],
       data,
@@ -1419,6 +1493,7 @@ function SectorTreemapCanvas(props: {
     };
     const nextOption = {
       ...props.option,
+      ...(tooltip ? { tooltip } : {}),
       series: [mainSeries, logoSeries],
     } as ReturnType<typeof buildSectorTreemapOption>["option"];
     coloredCache = {

@@ -1,5 +1,6 @@
 import { createStore, produce } from "solid-js/store";
 import { getStoredUser } from "../auth";
+import { onSessionReset } from "../session";
 
 export type NotificationType = "success" | "error" | "warning" | "info";
 
@@ -154,3 +155,8 @@ export function resetSurgeAcknowledgement(): void {
   );
   forgetPersistedSeen();
 }
+
+onSessionReset(() => {
+  clearAllNotifications();
+  resetSurgeAcknowledgement();
+});

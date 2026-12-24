@@ -369,11 +369,10 @@ class TestNotificationsApi:
                 "screener_id": "s1",
                 "screen_label": "L1",
             })
-        assert r.status_code == 200
+        assert r.status_code == 500
         data = r.json()
-        assert data["status"] == "error"
-        assert "secret" not in data["detail"]
-        assert "disk I/O error" not in data["detail"]
+        assert "secret" not in str(data)
+        assert "disk I/O error" not in str(data)
         assert mock_db.rollback.called
         assert mock_db.close.called
 

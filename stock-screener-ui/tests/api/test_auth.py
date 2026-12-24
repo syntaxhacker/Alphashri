@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Optional
+import bcrypt
 import jwt
 
 import pytest
@@ -561,6 +562,52 @@ class TestGetCurrentUser:
         response = client.get(
             "/api/auth/me",
             headers={"Authorization": "Bearer invalid.token"}
+        )
+
+        assert response.status_code == 401
+
+    def test_get_user_with_alg_none_token_returns_401(
+        self, client: TestClient
+    ):
+        """An unsigned forged token (alg=none) must never be trusted."""
+        import base64
+        import json
+        import time as _time
+
+        def segment(data: dict) -> str:
+            return base64.urlsafe_b64encode(
+                json.dumps(data, separators=(",", ":")).encode()
+            ).rstrip(b"=").decode()
+
+        forged = (
+            f"{segment({'alg': 'none', 'typ': 'JWT'})}."
+            f"{segment({'sub': '1', 'type': 'access', 'exp': int(_time.time()) + 3600})}."
+        )
+
+        response = client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {forged}"},
+        )
+
+        assert response.status_code == 401
+
+    def test_get_user_with_token_signed_by_another_key_returns_401(
+        self, client: TestClient
+    ):
+        """A well-formed token signed with an attacker key fails the signature."""
+        forged = jwt.encode(
+            {
+                "sub": "1",
+                "type": "access",
+                "exp": datetime.utcnow() + timedelta(hours=1),
+            },
+            "attacker-controlled-key",
+            algorithm="HS256",
+        )
+
+        response = client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {forged}"},
         )
 
         assert response.status_code == 401
@@ -1263,6 +1310,238 @@ class TestLoginThrottle:
         }).status_code == 200
         assert ("account", test_user.email.lower()) not in auth._login_failures
 
+    def test_parallel_logins_cannot_burst_past_the_limit(
+        self, tmp_path, monkeypatch
+    ):
+        """The login slot is reserved atomically, like register and refresh.
+
+        Eight simultaneous wrong-password logins with a limit of three must
+        spend bcrypt only three times. Counting failures after the fact let
+        every request pass the pre-check before any of them recorded one.
+        """
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+
+        from fastapi import HTTPException
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+        from starlette.requests import Request
+
+        from api import auth
+        from db.database import Base
+
+        auth.reset_login_throttle()
+        monkeypatch.setattr(auth, "LOGIN_MAX_ATTEMPTS", 3)
+
+        engine = create_engine(
+            f"sqlite:///{tmp_path / 'login-burst.db'}",
+            connect_args={"timeout": 30},
+        )
+        Base.metadata.create_all(engine)
+        SessionLocal = sessionmaker(bind=engine)
+
+        seed = SessionLocal()
+        try:
+            seed.add(User(
+                email="burst@example.com", hashed_password="x", is_active=True
+            ))
+            seed.commit()
+        finally:
+            seed.close()
+
+        workers, limit = 8, 3
+        barrier = threading.Barrier(limit)
+        counts_lock = threading.Lock()
+        entered: list[int] = []
+        statuses: list[int] = []
+
+        def counted_verify(password, hashed):
+            with counts_lock:
+                entered.append(1)
+            barrier.wait(timeout=5)
+            return False
+
+        monkeypatch.setattr(auth, "verify_password", counted_verify)
+
+        def attempt():
+            session = SessionLocal()
+            try:
+                try:
+                    auth.login(
+                        auth.UserLogin(email="burst@example.com", password="wrong"),
+                        Request({
+                            "type": "http",
+                            "method": "POST",
+                            "path": "/api/auth/login",
+                            "headers": [],
+                            "client": ("10.9.8.7", 1234),
+                        }),
+                        session,
+                    )
+                    status_code = 200
+                except HTTPException as exc:
+                    status_code = exc.status_code
+                except Exception:
+                    status_code = 500
+            finally:
+                session.close()
+            with counts_lock:
+                statuses.append(status_code)
+
+        try:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for future in [pool.submit(attempt) for _ in range(workers)]:
+                    future.result(timeout=30)
+        finally:
+            engine.dispose()
+            auth.reset_login_throttle()
+
+        assert len(entered) == limit
+        assert statuses.count(429) == workers - limit
+        assert not auth._login_inflight
+
+
+class TestAuthWriteThrottle:
+    """Register and refresh reuse the login sliding window, in their own scopes.
+
+    Both endpoints spend real work per call (bcrypt for register, a JWT decode
+    plus session rotation for refresh), so they reserve a slot per request
+    instead of counting failures like login.
+    """
+
+    @pytest.fixture
+    def counted_hash(self, monkeypatch):
+        """Spy on register's bcrypt call, hashing at cost 4 to keep tests fast."""
+        from api import auth
+
+        hashed: list[str] = []
+
+        def counting_hash(password):
+            hashed.append(password)
+            return bcrypt.hashpw(
+                password.encode("utf-8"), bcrypt.gensalt(rounds=4)
+            ).decode("utf-8")
+
+        monkeypatch.setattr(auth, "hash_password", counting_hash)
+        return hashed
+
+    @staticmethod
+    def _register(client, email):
+        return client.post("/api/auth/register", json={
+            "email": email,
+            "password": VALID_PASSWORD,
+        })
+
+    def test_rapid_registrations_hit_429_and_stop_hashing(
+        self, client: TestClient, monkeypatch, counted_hash
+    ):
+        from api import auth
+
+        monkeypatch.setattr(auth, "LOGIN_MAX_ATTEMPTS", 3)
+
+        for i in range(3):
+            response = self._register(client, f"burst-{i}@example.com")
+            assert response.status_code == 201, response.text
+        assert len(counted_hash) == 3
+
+        limited = self._register(client, "burst-extra@example.com")
+        assert limited.status_code == 429
+        assert int(limited.headers["Retry-After"]) > 0
+        # Rejected before bcrypt: the CPU-exhaustion path is closed.
+        assert len(counted_hash) == 3
+
+    def test_register_limit_is_per_client_ip(
+        self, client: TestClient, monkeypatch, counted_hash
+    ):
+        from api import auth
+
+        monkeypatch.setattr(auth, "LOGIN_MAX_ATTEMPTS", 2)
+        current = {"ip": "198.51.100.1"}
+        monkeypatch.setattr(auth, "_client_ip", lambda request: current["ip"])
+
+        for i in range(2):
+            assert self._register(client, f"ip-a-{i}@example.com").status_code == 201
+        assert self._register(client, "ip-a-extra@example.com").status_code == 429
+
+        current["ip"] = "198.51.100.2"
+        assert self._register(client, "ip-b-0@example.com").status_code == 201
+
+    def test_register_lockout_does_not_lock_login_or_refresh(
+        self, client: TestClient, test_user: User, test_password: str,
+        monkeypatch, counted_hash
+    ):
+        from api import auth
+
+        monkeypatch.setattr(auth, "LOGIN_MAX_ATTEMPTS", 2)
+        for i in range(2):
+            assert self._register(client, f"scope-{i}@example.com").status_code == 201
+        assert self._register(client, "scope-extra@example.com").status_code == 429
+
+        login = client.post("/api/auth/login", json={
+            "email": test_user.email,
+            "password": test_password,
+        })
+        assert login.status_code == 200, login.text
+
+        refreshed = client.post("/api/auth/refresh", json={
+            "refresh_token": login.json()["refresh_token"],
+        })
+        assert refreshed.status_code == 200, refreshed.text
+
+    def test_rapid_refreshes_hit_429_before_rotation(
+        self, client: TestClient, db: Session, test_user: User, monkeypatch
+    ):
+        from api import auth
+
+        monkeypatch.setattr(auth, "LOGIN_MAX_ATTEMPTS", 3)
+        rotated: list[str] = []
+        real_rotate = auth._rotate_refresh_session
+
+        def counting_rotate(session, jti, user_id):
+            rotated.append(jti)
+            return real_rotate(session, jti, user_id)
+
+        monkeypatch.setattr(auth, "_rotate_refresh_session", counting_rotate)
+
+        for _ in range(3):
+            token = auth.create_refresh_token(test_user.id, db)
+            response = client.post("/api/auth/refresh", json={"refresh_token": token})
+            assert response.status_code == 200, response.text
+        assert len(rotated) == 3
+
+        extra = auth.create_refresh_token(test_user.id, db)
+        limited = client.post("/api/auth/refresh", json={"refresh_token": extra})
+        assert limited.status_code == 429
+        assert int(limited.headers["Retry-After"]) > 0
+        # Rejected before the session is consumed.
+        assert len(rotated) == 3
+
+    def test_refresh_limit_is_per_client_ip(
+        self, client: TestClient, db: Session, test_user: User, monkeypatch
+    ):
+        from api import auth
+
+        monkeypatch.setattr(auth, "LOGIN_MAX_ATTEMPTS", 2)
+        current = {"ip": "203.0.113.1"}
+        monkeypatch.setattr(auth, "_client_ip", lambda request: current["ip"])
+
+        for _ in range(2):
+            token = auth.create_refresh_token(test_user.id, db)
+            assert client.post(
+                "/api/auth/refresh", json={"refresh_token": token}
+            ).status_code == 200
+
+        token = auth.create_refresh_token(test_user.id, db)
+        assert client.post(
+            "/api/auth/refresh", json={"refresh_token": token}
+        ).status_code == 429
+
+        current["ip"] = "203.0.113.2"
+        token = auth.create_refresh_token(test_user.id, db)
+        assert client.post(
+            "/api/auth/refresh", json={"refresh_token": token}
+        ).status_code == 200
+
 
 class TestClientIpTrust:
     """X-Forwarded-For only counts when the socket peer is a trusted proxy."""
@@ -1368,3 +1647,120 @@ class TestLoginEnumeration:
         })
         assert response.status_code == 401
         assert seen == [auth._DUMMY_PASSWORD_HASH]
+
+
+class TestAuthEmailNormalisation:
+    """Email is one account regardless of case, on write and on lookup."""
+
+    def test_register_stores_lowercased_email(self, client: TestClient, db: Session):
+        response = client.post("/api/auth/register", json={
+            "email": "Mixed.Case@Example.COM",
+            "password": VALID_PASSWORD,
+        })
+        assert response.status_code == 201, response.text
+
+        user = db.query(User).filter(User.email == "mixed.case@example.com").first()
+        assert user is not None
+        assert user.display_name == "mixed.case"
+
+    def test_register_duplicate_is_case_insensitive(self, client: TestClient):
+        first = client.post("/api/auth/register", json={
+            "email": "Dup.Case@Example.com",
+            "password": VALID_PASSWORD,
+        })
+        assert first.status_code == 201, first.text
+
+        second = client.post("/api/auth/register", json={
+            "email": "dup.case@example.com",
+            "password": VALID_PASSWORD,
+        })
+        assert second.status_code == 400
+
+    def test_login_is_case_insensitive(self, client: TestClient):
+        registered = client.post("/api/auth/register", json={
+            "email": "Login.Case@Example.com",
+            "password": VALID_PASSWORD,
+        })
+        assert registered.status_code == 201, registered.text
+
+        for email in ("login.case@example.com", "LOGIN.CASE@EXAMPLE.COM"):
+            response = client.post("/api/auth/login", json={
+                "email": email,
+                "password": VALID_PASSWORD,
+            })
+            assert response.status_code == 200, (email, response.text)
+
+
+class TestAuthRegisterCommit:
+    def test_register_commit_goes_through_sqlite_lock_retry(
+        self, client: TestClient, monkeypatch
+    ):
+        import db.database as database
+
+        seen_sessions = []
+        real = database.retry_on_sqlite_lock
+
+        def recording(fn, *, session=None, **kwargs):
+            seen_sessions.append(session)
+            return real(fn, session=session, **kwargs)
+
+        monkeypatch.setattr(database, "retry_on_sqlite_lock", recording)
+
+        response = client.post("/api/auth/register", json={
+            "email": "retry-register@example.com",
+            "password": VALID_PASSWORD,
+        })
+        assert response.status_code == 201, response.text
+        assert seen_sessions and seen_sessions[0] is not None
+
+    def test_register_unique_race_is_400_not_500(self, client: TestClient, monkeypatch):
+        from sqlalchemy.exc import IntegrityError
+
+        import db.database as database
+
+        def losing_insert(fn, *, session=None, **kwargs):
+            raise IntegrityError("INSERT", {}, Exception("UNIQUE constraint failed: users.email"))
+
+        monkeypatch.setattr(database, "retry_on_sqlite_lock", losing_insert)
+
+        response = client.post("/api/auth/register", json={
+            "email": "race-register@example.com",
+            "password": VALID_PASSWORD,
+        })
+        assert response.status_code == 400
+        assert response.json()["detail"] == "Registration failed"
+
+
+class TestAuthSessionPruning:
+    def test_login_prunes_expired_sessions_but_keeps_live_ones(
+        self, client: TestClient, db: Session
+    ):
+        registered = client.post("/api/auth/register", json={
+            "email": "prune@example.com",
+            "password": VALID_PASSWORD,
+        })
+        assert registered.status_code == 201, registered.text
+        user = db.query(User).filter(User.email == "prune@example.com").one()
+
+        expired = UserSession(
+            id="expired-session",
+            user_id=user.id,
+            expires_at=datetime.utcnow() - timedelta(days=1),
+        )
+        live = UserSession(
+            id="live-session",
+            user_id=user.id,
+            expires_at=datetime.utcnow() + timedelta(days=1),
+        )
+        db.add_all([expired, live])
+        db.commit()
+
+        response = client.post("/api/auth/login", json={
+            "email": "prune@example.com",
+            "password": VALID_PASSWORD,
+        })
+        assert response.status_code == 200, response.text
+
+        remaining = {row.id for row in db.query(UserSession).filter(UserSession.user_id == user.id)}
+        assert "expired-session" not in remaining
+        assert "live-session" in remaining

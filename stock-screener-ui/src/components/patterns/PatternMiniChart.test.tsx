@@ -24,13 +24,14 @@ const { animateMock, staggerMock } = vi.hoisted(() => {
 
 vi.mock("animejs", () => ({ animate: animateMock, stagger: staggerMock }));
 
-const { setChartOption, resizeChart, disposeChart, initChart, loadEchartsSpy } = vi.hoisted(() => {
+const { setChartOption, resizeChart, disposeChart, clearChart, initChart, loadEchartsSpy } = vi.hoisted(() => {
   const setChartOption = vi.fn();
   const resizeChart = vi.fn();
   const disposeChart = vi.fn();
-  const initChart = vi.fn(() => ({ setOption: setChartOption, resize: resizeChart, dispose: disposeChart }));
+  const clearChart = vi.fn();
+  const initChart = vi.fn(() => ({ setOption: setChartOption, resize: resizeChart, dispose: disposeChart, clear: clearChart }));
   const loadEchartsSpy = vi.fn(async () => ({ init: initChart }));
-  return { setChartOption, resizeChart, disposeChart, initChart, loadEchartsSpy };
+  return { setChartOption, resizeChart, disposeChart, clearChart, initChart, loadEchartsSpy };
 });
 
 vi.mock("@/utils/loadEcharts", () => ({
@@ -200,7 +201,7 @@ interface FallbackOption {
 
 describe("PatternMiniChart", () => {
   beforeEach(() => {
-    for (const spy of [setChartOption, resizeChart, disposeChart, initChart, loadEchartsSpy, buildMock, animateMock, staggerMock]) {
+    for (const spy of [setChartOption, resizeChart, disposeChart, clearChart, initChart, loadEchartsSpy, buildMock, animateMock, staggerMock]) {
       spy.mockClear();
     }
     buildMock.mockImplementation(() => ({ mocked: "mini-chart" } as never));
@@ -251,7 +252,7 @@ describe("PatternMiniChart", () => {
     expect(summary).toHaveTextContent("breakout ₹112.60");
     expect(summary).toHaveTextContent("target ₹129.60");
     expect(summary).toHaveTextContent("stop ₹102.50");
-    expect(summary).toHaveTextContent("confidence 78%");
+    expect(summary).toHaveTextContent("confidence 78.4%");
   });
 
   test("enables ECharts aria with the chart description", async () => {
@@ -502,6 +503,33 @@ describe("PatternMiniChart", () => {
     expect(initChart).toHaveBeenCalledTimes(1);
   });
 
+  test("selection toggles never clear the painted pattern or re-init the chart", async () => {
+    let setAnimate!: (value: boolean) => void;
+    render(() => {
+      const [animate, set] = createSignal(false);
+      setAnimate = set;
+      return <PatternMiniChart hit={makeHit({ candles: [candle("2026-09-01", 100, 102)] })} animate={animate()} />;
+    });
+    await waitFor(() => expect(setChartOption).toHaveBeenCalledTimes(1));
+    expect(initChart).toHaveBeenCalledTimes(1);
+
+    // Selecting overlays the animated layer: the pattern option stays painted
+    // and the instance is untouched, so the card never loses its pattern view.
+    setAnimate(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(clearChart).not.toHaveBeenCalled();
+    expect(disposeChart).not.toHaveBeenCalled();
+    expect(setChartOption).toHaveBeenCalledTimes(1);
+
+    // Deselecting needs no repaint either: the same option is still on screen.
+    setAnimate(false);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(clearChart).not.toHaveBeenCalled();
+    expect(initChart).toHaveBeenCalledTimes(1);
+    expect(setChartOption).toHaveBeenCalledTimes(1);
+    expect(disposeChart).not.toHaveBeenCalled();
+  });
+
   test("ignores an ECharts module that resolves after unmount", async () => {
     let resolveLoad!: (lib: unknown) => void;
     loadEchartsSpy.mockImplementation(
@@ -584,6 +612,23 @@ describe("PatternMiniChart moving averages", () => {
     expect(animateMock).not.toHaveBeenCalled();
     const path = screen.getByTestId("patterns-ma-20-IRCON-falling_wedge");
     expect(path.getAttribute("style") ?? "").not.toContain("stroke-dashoffset");
+  });
+
+  test("MA legend is HTML text at the 12px scale, not stretched SVG text", async () => {
+    render(() => <PatternMiniChart hit={makeHit({ candles: trendingCandles(205) })} animate />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-ma-legend-IRCON-falling_wedge")).toBeInTheDocument(),
+    );
+    const legend = screen.getByTestId("patterns-ma-legend-IRCON-falling_wedge");
+    // The chart svg fills the slot with preserveAspectRatio="none"
+    // (300x88 viewBox over a 144px slot), so SVG text rendered ~1.64x too
+    // tall (~20px) - the legend must live outside it.
+    expect(legend.closest("svg")).toBeNull();
+    expect(legend.className).toContain("text-ui-micro");
+    expect(legend).toHaveTextContent("MA20");
+    expect(legend).toHaveTextContent("MA50");
+    expect(legend).toHaveTextContent("MA200");
   });
 
   test("does not animate when the card is not selected", async () => {

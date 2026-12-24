@@ -354,4 +354,36 @@ describe("WorkspaceToolbar", () => {
     expect(asOfSegmentClasses).not.toContain("min-w-[128px]");
     expect(screen.getByTestId("options-toolbar-spot").className).toContain("text-ui-display");
   });
+
+  it("dates a closed-market chain by its session instead of the request time", () => {
+    renderWithProviders(() => (
+      <WorkspaceToolbar
+        symbol="NIFTY"
+        asOf="2026-12-24T01:11:00+05:30"
+        asOfSessionDate="2026-12-23"
+        status="snapshot"
+      />
+    ));
+
+    const value = screen.getByTestId("options-toolbar-as-of");
+    expect(value).toHaveTextContent("23 Dec");
+    expect(value).not.toHaveTextContent("01:11");
+    expect(value.parentElement?.children[0]).toHaveAttribute(
+      "title",
+      "Quotes not live (market closed) · last completed session 2026-12-23 · chain fetched 2026-12-24T01:11:00+05:30",
+    );
+  });
+
+  it("keeps the clock while the chain is live even when a session date is known", () => {
+    renderWithProviders(() => (
+      <WorkspaceToolbar
+        symbol="NIFTY"
+        asOf="2026-12-24T10:11:00+05:30"
+        asOfSessionDate="2026-12-24"
+        status="live"
+      />
+    ));
+
+    expect(screen.getByTestId("options-toolbar-as-of")).toHaveTextContent("10:11 IST");
+  });
 });

@@ -420,9 +420,17 @@ class PaperTrader:
             reason=position.metadata.get('entry_reason', '') if hasattr(position, 'metadata') else '',
         )
 
-        exit_value = actual_exit_price * position.quantity
-        self.cash += exit_value - total_costs
-        self.margin_used -= position.entry_price * position.quantity
+        entry_value = position.entry_price * position.quantity
+        # Opening reserved the entry notional as margin (cash -= entry_value,
+        # margin_used += entry_value) for BOTH sides. Closing therefore
+        # releases that margin and settles the trade's own P&L:
+        #   cash += entry_value + pnl - costs
+        # For a LONG that is exit_value - costs (the sale proceeds). For a
+        # SHORT it is entry_value + (entry - exit) * qty - costs: the old
+        # `cash += exit_value - costs` moved a short's cash *opposite* to its
+        # P&L (a profitable short drained the account by twice its gain).
+        self.cash += entry_value + pnl - total_costs
+        self.margin_used -= entry_value
 
         del self.positions[symbol]
 
@@ -632,7 +640,11 @@ class PaperTrader:
             for pos in self.positions.values()
         )
 
-        total_value = self.cash + total_position_value
+        # Equity = cash + reserved margin + unrealized P&L. For a long this is
+        # identical to cash + position_value; for a short the position's market
+        # value is a liability, so adding it as an asset inverted the P&L
+        # (a profitable short showed a loss).
+        total_value = self.cash + self.margin_used + total_unrealized_pnl
 
         self._ensure_aggregates()
         realized_pnl = self._realized_total

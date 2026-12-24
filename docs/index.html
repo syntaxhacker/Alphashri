@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alphashri docs index</title>
+<style>
+  :root {
+    --ink: #14171a;
+    --muted: #5b6570;
+    --line: #dde2e7;
+    --bg: #f6f8fa;
+    --card: #ffffff;
+    --accent: #0b5cad;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 900px; margin: 0 auto; padding: 32px 20px 72px; }
+  h1 { font-size: 2.2rem; line-height: 1.1; margin: 0 0 6px; letter-spacing: -0.02em; }
+  p.lead { color: var(--muted); margin: 0 0 8px; }
+  p.meta { color: var(--muted); font-size: 0.85rem; margin: 0 0 8px; }
+  h2 {
+    font-size: 1.2rem;
+    margin: 36px 0 12px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid var(--line);
+  }
+  h2 .count { color: var(--muted); font-weight: 400; font-size: 0.9rem; }
+  ul.docs { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  ul.docs li {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 16px;
+  }
+  ul.docs a { color: var(--accent); font-weight: 650; text-decoration: none; }
+  ul.docs a:hover { text-decoration: underline; }
+  ul.docs p { margin: 4px 0 0; color: var(--muted); font-size: 0.92rem; }
+  ul.docs code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82rem; color: var(--ink); }
+  p.empty { color: var(--muted); font-size: 0.92rem; margin: 0; }
+  footer { margin-top: 40px; color: var(--muted); font-size: 0.82rem; border-top: 1px solid var(--line); padding-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+
+  <h1>Alphashri docs index</h1>
+  <p class="lead">Every tracked HTML document under <code>docs/</code> and <code>stock-screener-ui/docs/</code>.</p>
+  <p class="meta">Built from <code>git ls-files</code> - build output and <code>dist/</code> are excluded. Links are relative to this file.</p>
+
+  <h2>Ops <span class="count">2</span></h2>
+  <ul class="docs">
+    <li>
+      <a href="./live_ops.html">Live patterns ops</a>
+      <p>Runbook for keeping the live chart-pattern loop healthy until 20:00 IST - start/restart, monitor states, watchdog, WS dedupe and storage bounds. <code>docs/live_ops.html</code></p>
+    </li>
+    <li>
+      <a href="./backtest_ops.html">Backtest ops</a>
+      <p>Runbook for submitting, reading and recovering backtest runs on the candle engine - run flow, worker queue, <code>/run</code> fields, walk-forward, Monte Carlo, failure modes and where results live. <code>docs/backtest_ops.html</code></p>
+    </li>
+  </ul>
+
+  <h2>QA / a11y <span class="count">2</span></h2>
+  <ul class="docs">
+    <li>
+      <a href="../stock-screener-ui/docs/route_sweep.html">Alphashri route sweep - QA status</a>
+      <p>Sweep of all 18 sidebar routes at 1600x1000 with per-route verdicts, failed API calls, console errors and screenshot references. <code>stock-screener-ui/docs/route_sweep.html</code></p>
+    </li>
+    <li>
+      <a href="../stock-screener-ui/docs/live_smoke.html">Live patterns loop - read-only smoke check</a>
+      <p>Read-only smoke check of the live loop - <code>/live/status</code> payload fields, last-hour app log and in-memory bounds, ending in a verdict. <code>stock-screener-ui/docs/live_smoke.html</code></p>
+    </li>
+  </ul>
+
+  <h2>Security <span class="count">1</span></h2>
+  <ul class="docs">
+    <li>
+      <a href="./security_review.html">Alphashri security review - perf/next-wave (2026-12-23)</a>
+      <p>Security review of the perf/next-wave commit cluster - auth, WebSocket origin, SSRF/CORS, output hardening and dependencies, with a live probe log and documented residual risks. <code>docs/security_review.html</code></p>
+    </li>
+  </ul>
+
+  <h2>Research <span class="count">0</span></h2>
+  <p class="empty">No tracked HTML documents in this group.</p>
+
+  <h2>Changelog <span class="count">0</span></h2>
+  <p class="empty">No tracked HTML documents in this group - changelog entries live in <code>changelog/*.md</code>.</p>
+
+  <footer>
+    Index of tracked HTML docs only; generated pages under build output are intentionally left out.
+  </footer>
+
+</main>
+</body>
+</html>

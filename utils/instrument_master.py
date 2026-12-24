@@ -30,6 +30,11 @@ DEFAULT_INSTRUMENT_PATH = (
 
 _LOCK = threading.Lock()
 _ENTRIES: dict[tuple[str, int, int], "_Entry"] = {}
+#: Versions being parsed right now, keyed like ``_ENTRIES``.  The first caller
+#: for a key decodes outside the lock; the rest wait for it instead of each
+#: decoding the same ~48 MB file, and readers of an already-cached version
+#: never touch this.
+_INFLIGHT: dict[tuple[str, int, int], threading.Event] = {}
 
 
 class _Entry:
@@ -42,6 +47,53 @@ class _Entry:
         self.views: dict[str, object] = {}
 
 
+class _ValuePool:
+    """Share repeated string values while the master is decoded.
+
+    ``json.load`` allocates a fresh object for every value occurrence, so the
+    ~48 MB master became ~1.16 M string objects (~58 MB) even though only
+    ~285 K are distinct and the repeated ones (``"NSE_EQ"`` 91 K times,
+    exchange, underlying keys, ...) carry ~42 MB of duplicates.  Values are
+    immutable and the rows are shared read-only, so equal values can be the
+    same object.  The pool is only needed during the decode: every shared
+    value stays referenced by its rows, and the singleton map is dropped at
+    :meth:`finish` instead of pinning ~250 K unique strings.
+    """
+
+    __slots__ = ("_seen", "_shared", "shared")
+
+    def __init__(self):
+        self._seen: dict[str, str] = {}
+        self._shared: dict[str, str] = {}
+        self.shared = 0
+
+    def __call__(self, row: dict) -> dict:
+        shared = self._shared
+        seen = self._seen
+        for key, value in row.items():
+            if type(value) is not str:
+                continue
+            canon = shared.get(value)
+            if canon is not None:
+                row[key] = canon
+                self.shared += 1
+            elif value in seen:
+                canon = seen.pop(value)
+                shared[value] = canon
+                row[key] = canon
+                self.shared += 1
+            else:
+                seen[value] = value
+        return row
+
+    def finish(self) -> None:
+        # Singletons are owned by their row already; repeated values are
+        # owned by every row that shares them.  Neither map needs to outlive
+        # the decode.
+        self._seen.clear()
+        self._shared.clear()
+
+
 def _resolved(path) -> Path:
     return Path(path if path is not None else DEFAULT_INSTRUMENT_PATH).resolve()
 
@@ -49,6 +101,9 @@ def _resolved(path) -> Path:
 def _entry(path, strict: bool = False) -> "_Entry | None":
     """Return the cached entry for ``path``, parsing it once if needed.
 
+    The JSON decode runs outside ``_LOCK``: one caller per file version parses
+    while the others wait on that version's in-flight event, so a slow parse
+    never blocks readers of an already-cached version and never runs twice.
     ``strict`` re-raises read/parse errors (for callers that had their own
     error branch) instead of reporting the file as unavailable.
     """
@@ -59,14 +114,27 @@ def _entry(path, strict: bool = False) -> "_Entry | None":
         return None
 
     key = (str(resolved), stat.st_mtime_ns, stat.st_size)
-    with _LOCK:
-        entry = _ENTRIES.get(key)
-        if entry is not None:
-            return entry
+    while True:
+        with _LOCK:
+            entry = _ENTRIES.get(key)
+            if entry is not None:
+                return entry
+            inflight = _INFLIGHT.get(key)
+            if inflight is None:
+                inflight = threading.Event()
+                _INFLIGHT[key] = inflight
+                break  # this caller owns the parse; the rest wait below
+        # Never hold the lock while waiting for (or doing) the decode.
+        inflight.wait()
+        # The owner either published the entry or failed without caching; a
+        # failure leaves the next waiter free to retry.
 
+    try:
         try:
+            pool = _ValuePool()
             with open(resolved, encoding="utf-8") as fh:
-                rows = json.load(fh)
+                rows = json.load(fh, object_hook=pool)
+            pool.finish()
         except (OSError, ValueError):
             if strict:
                 raise
@@ -77,12 +145,23 @@ def _entry(path, strict: bool = False) -> "_Entry | None":
             return None
 
         entry = _Entry(rows)
-        # Keep only the newest version of this path: the file is huge and old
-        # versions must not pin memory for the process lifetime.
-        for old_key in [k for k in _ENTRIES if k[0] == key[0]]:
-            _ENTRIES.pop(old_key, None)
-        _ENTRIES[key] = entry
+        with _LOCK:
+            # Keep only the newest version of this path: the file is huge and
+            # old versions must not pin memory for the process lifetime.  A
+            # stale parse that finishes late must not evict a newer entry.
+            for old_key in [
+                k
+                for k in _ENTRIES
+                if k[0] == key[0] and k != key and k[1] <= key[1]
+            ]:
+                _ENTRIES.pop(old_key, None)
+            _ENTRIES[key] = entry
         return entry
+    finally:
+        with _LOCK:
+            if _INFLIGHT.get(key) is inflight:
+                del _INFLIGHT[key]
+        inflight.set()
 
 
 def load_instruments(path=None, strict: bool = False) -> list:

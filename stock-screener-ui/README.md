@@ -306,8 +306,11 @@ After migration:
 | `DASHBOARD_SPARK_BUDGET_RESERVE_PCT` | `50` | Percent of the Upstox api budget reserved for interactive reads; dashboard spark fetches are skipped below it |
 | `NIFTY_SPOT_V3_UNAVAILABLE_TTL_SEC` | `300` | After a NIFTY spot v3 404, skip v3 for this many seconds and fall back to v2/ws; `0` disables the cache |
 | `RESOURCE_LOG_INTERVAL_SEC` | `300` | Seconds between `[resources]` RSS/threads/fds log samples; `0` disables (skipped in CI) |
+| `RESOURCE_MONITOR_RSS_WARN_MB` | `0` (off) | High-water RSS threshold in MB for the memory valve: one structured warning + one shed of rebuildable in-memory caches per crossing, re-armed on recovery; `0` disables |
+| `RESOURCE_MONITOR_RSS_WARN_COOLDOWN_SEC` | `300` | Minimum seconds between two memory-valve actions (a fast re-cross is throttled) |
+| `RESOURCE_MONITOR_RSS_INTERVAL_SEC` | `30` | RSS check cadence while the memory valve is enabled (capped by `RESOURCE_LOG_INTERVAL_SEC`) |
 | `OPTIONS_PAPER_PASSWORD` | legacy default in `options_paper/book.py` | Password for the dedicated options-paper account created by `python -m options_paper.runner setup` |
-| `BACKTEST_ENGINE` | `candle` (unset) | Backtest engine; `sim` forces the legacy rollback (restart required) |
+| `BACKTEST_ENGINE` | `candle` (unset) | Retired engine selector: candle is the only engine. Explicit `candle` is accepted for one release; any other value errors |
 
 ### Recordings Archive
 

@@ -16,7 +16,9 @@ import { getOwner, onCleanup } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 import { showNotification } from "@/ui/notifications";
 import { isAbortError } from "../api/apiError";
+import { deepEqual } from "../utils/equality";
 import { getAccessToken } from "./auth";
+import { onSessionReset } from "./session";
 import { getSseLeaderState, startSseLeaderElection, subscribeSseLeader } from "./sseLeader";
 import {
   PollingTransport,
@@ -184,14 +186,30 @@ function toastForNewEvent(event: NotifierEvent): void {
   }
 }
 
+/**
+ * Rebuild the id mirror and drop toast-dedupe ids for events that fell out of
+ * the retained window. Without the prune `toastedEventIds` grows for the whole
+ * session even though `eventIds`/`events` are capped at `MAX_RETAINED_EVENTS`.
+ */
+function rebuildEventIds(nextEvents: NotifierEvent[]): void {
+  eventIds.clear();
+  for (const event of nextEvents) eventIds.add(event.id);
+  for (const id of toastedEventIds) {
+    if (!eventIds.has(id)) toastedEventIds.delete(id);
+  }
+}
+
 function mergePollPage(page: NotifierEvent[]): void {
   const newEvents = page.filter((event) => !eventIds.has(event.id));
   const pageIds = new Set(page.map((event) => event.id));
   const retained = notifierStore.events.filter((event) => !pageIds.has(event.id));
   const nextEvents = [...page, ...retained].slice(0, MAX_RETAINED_EVENTS);
-  setNotifierStore("events", nextEvents);
-  eventIds.clear();
-  for (const event of nextEvents) eventIds.add(event.id);
+  // The poll re-delivers the newest page every 15s (and the tombstone path can
+  // race it); when the merged feed is content-equal, replacing the array would
+  // wake every events subscriber (drawer grouping, badge memos, For lists) for
+  // nothing. Keeping the old array also keeps row identities stable.
+  if (!deepEqual(nextEvents, notifierStore.events)) setNotifierStore("events", nextEvents);
+  rebuildEventIds(nextEvents);
   if (hasSeededEvents) {
     // Page order is newest-first; toast oldest arrival first.
     for (const event of [...newEvents].reverse()) {
@@ -391,8 +409,7 @@ export function loadMoreNotifierEvents(): Promise<boolean> {
       const older = page.events.filter((event) => !eventIds.has(event.id));
       const nextEvents = [...notifierStore.events, ...older].slice(0, MAX_RETAINED_EVENTS);
       setNotifierStore("events", nextEvents);
-      eventIds.clear();
-      for (const event of nextEvents) eventIds.add(event.id);
+      rebuildEventIds(nextEvents);
       setNotifierStore("cursor", page.next_cursor);
       setNotifierStore("unreadCount", boundedUnread(page.unread_count));
       setNotifierStore("error", null);
@@ -742,3 +759,5 @@ export function __resetNotifierStore(): void {
   resetNotifierApiCache();
   setNotifierStore(createInitialState());
 }
+
+onSessionReset(__resetNotifierStore);

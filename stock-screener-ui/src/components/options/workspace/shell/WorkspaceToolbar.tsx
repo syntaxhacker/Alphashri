@@ -26,6 +26,19 @@ function formatChainAsOfCompact(iso: string): string {
   return `${time} IST`;
 }
 
+/** Date-only session day ("2026-12-23" -> "23 Dec") without a timezone shift. */
+function formatSessionDay(date: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  if (!year || !month || !day) return date;
+  const at = new Date(Date.UTC(year, month - 1, day));
+  const label = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "UTC",
+    day: "2-digit",
+    month: "short",
+  }).format(at);
+  return label;
+}
+
 const STATUS_INK: Record<string, string> = {
   live: OPTIONS_PROFIT,
   delayed: OPTIONS_WARN,
@@ -38,6 +51,13 @@ export interface WorkspaceToolbarProps {
   /** Day change in percent units (0.42 = +0.42%); omitted when the feed has none. */
   spotChangePct?: number | null;
   asOf?: string;
+  /**
+   * IST session date the chain quotes belong to. When the chain is not live
+   * (market closed/pre-open) the AS-OF segment dates itself from this instead
+   * of presenting the request time as the data time. Optional so existing
+   * callers/doubles keep the clock label.
+   */
+  asOfSessionDate?: string | null;
   expiry?: string;
   /** Calendar days to expiry; omitted when unknown. */
   dte?: number | null;
@@ -83,7 +103,24 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
   // Any meta segment present -> hero keeps its two-line height floor;
   // no segments (loading) -> hero shrinks to the spot row, no void band.
   const hasMeta = () =>
-    Boolean(props.asOf || props.expiry) || ivText() != null || expectedMoveText() != null;
+    Boolean(asOfValue() || props.expiry) || ivText() != null || expectedMoveText() != null;
+  // A closed-market chain is a snapshot of the last session: the request time
+  // in `timestamp` must not be presented as the data time. Live keeps the
+  // clock; otherwise the session date owns the label and the title says why.
+  const sessionOnly = () => status() !== "live" && Boolean(props.asOfSessionDate);
+  const asOfValue = () => {
+    if (sessionOnly()) return formatSessionDay(props.asOfSessionDate!);
+    return props.asOf ? formatChainAsOfCompact(props.asOf) : null;
+  };
+  const asOfTitle = () => {
+    if (sessionOnly()) {
+      const why = status() === "delayed" ? "market pre-open" : "market closed";
+      return `Quotes not live (${why}) · last completed session ${props.asOfSessionDate}${
+        props.asOf ? ` · chain fetched ${props.asOf}` : ""
+      }`;
+    }
+    return props.asOf ? `Chain as of ${props.asOf}` : "";
+  };
 
 
   return (
@@ -148,8 +185,8 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
           <Box className="contents lg:flex lg:flex-wrap lg:items-center lg:gap-x-2 lg:gap-y-1">
           {/* D6: no chain timestamp -> no segment at all (same omission rule
               as IV / ±1σ), never a "CHAIN AS OF —" placeholder. */}
-          <Show when={props.asOf}>
-            {(asOf) => (
+          <Show when={asOfValue()}>
+            {(value) => (
               <Box className="flex shrink-0 items-center gap-1 overflow-hidden whitespace-nowrap lg:min-w-0 lg:shrink">
                 {/* No hard segment floor (n1 r2): at lg the segment may shrink
                     (lg:min-w-0 lg:shrink), but its min-content by construction
@@ -168,7 +205,7 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                   c={OPTIONS_MUTED}
                   tt="uppercase"
                   className="shrink-0 whitespace-nowrap"
-                  title={`Chain as of ${asOf()}`}
+                  title={asOfTitle()}
                 >
                   AS OF
                 </Text>
@@ -178,9 +215,9 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                   size="xs"
                   c={OPTIONS_TEXT}
                   className="font-mono tabular-nums whitespace-nowrap min-w-[72px] lg:truncate"
-                  title={asOf()}
+                  title={props.asOf ?? props.asOfSessionDate ?? ""}
                 >
-                  {formatChainAsOfCompact(asOf())}
+                  {value()}
                 </Text>
               </Box>
             )}

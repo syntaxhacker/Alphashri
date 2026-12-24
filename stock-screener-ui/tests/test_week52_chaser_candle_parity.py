@@ -863,9 +863,9 @@ def test_candle_matches_variant_goldens(fake_fetch, monkeypatch, case_id, overri
 
 def test_adapter_direct_matches_golden(fake_fetch, monkeypatch):
     from backtest.adapters.week52_chaser import CandleData, Week52ChaserCandleAdapter
-    from backtest.utils import normalize_df_for_nautilus
+    from backtest.utils import normalize_ohlcv_utc
 
-    df_copy = normalize_df_for_nautilus(_make_frame())
+    df_copy = normalize_ohlcv_utc(_make_frame())
     trades = Week52ChaserCandleAdapter().run_on_candles(
         CandleData.from_frame(df_copy), dict(PARAMS), SYMBOL
     )
@@ -874,6 +874,36 @@ def test_adapter_direct_matches_golden(fake_fetch, monkeypatch):
     assert _tuples(trades) == EXPECTED_TRADE_TUPLES
     _assert_real_hold_minutes(trades)
     assert len(trades) == 33
+
+
+def test_candle_filters_veto_zero_volume_baseline():
+    """Volume-less data fails closed, like the live gate's non-positive veto.
+
+    The volume filter is a lower bound (volume >= 1.8 x 20d average); with an
+    all-zero baseline the comparison is vacuously true and every bar passes.
+    The live signal generator vetoes a non-positive ``avg_volume_20d``
+    (``trading/week52_chaser_signals.py:_check_filters``), so the backtest
+    must too -- otherwise a volume-less frame trades freely.
+    """
+    from backtest.adapters.week52_chaser import CandleData, Week52ChaserCandleAdapter
+    from backtest.utils import normalize_ohlcv_utc
+
+    frame = _make_frame()
+    params = dict(PARAMS, enable_filters=True)
+    adapter = Week52ChaserCandleAdapter()
+
+    with_volume = adapter.run_on_candles(
+        CandleData.from_frame(normalize_ohlcv_utc(frame)), dict(params), SYMBOL
+    )
+    assert with_volume, "fixture must produce a filtered trade with real volume"
+
+    zero_volume = frame.assign(volume=0.0)
+    assert (
+        adapter.run_on_candles(
+            CandleData.from_frame(normalize_ohlcv_utc(zero_volume)), dict(params), SYMBOL
+        )
+        == []
+    )
 
 
 def _make_volume_nan_probe_frame() -> pd.DataFrame:
@@ -935,10 +965,10 @@ def test_candle_filter_lookup_error_fails_closed_and_continues(monkeypatch, capl
     # raises, mirroring a corrupt lookup input.
     import backtest.adapters.week52_chaser as chaser_adapter
     from backtest.adapters.week52_chaser import CandleData, Week52ChaserCandleAdapter
-    from backtest.utils import normalize_df_for_nautilus
+    from backtest.utils import normalize_ohlcv_utc
 
     logger_name = "backtest.strategies.week52_chaser"
-    normalized = normalize_df_for_nautilus(_make_frame(seed=2))
+    normalized = normalize_ohlcv_utc(_make_frame(seed=2))
     candles = CandleData.from_frame(normalized)
     params = dict(PARAMS)
     params.update(enable_filters=True, cooldown_days=1)

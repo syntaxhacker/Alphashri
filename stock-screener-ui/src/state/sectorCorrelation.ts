@@ -57,6 +57,22 @@ export const CORRELATION_FETCH_TIMEOUT_MS = 15_000;
 // loading state (the shared isLoading would flip false while the new one runs).
 let requestGeneration = 0;
 
+/**
+ * Test-only teardown (`__resetX` convention): restore defaults and advance the
+ * generation so any in-flight fetch from the previous test cannot repopulate
+ * the shared store when its late continuation resolves.
+ */
+export function __resetSectorCorrelationStore(): void {
+  requestGeneration += 1;
+  market = "india";
+  lookbackDays = 90;
+  data = null;
+  isLoading = false;
+  error = null;
+  apiError = null;
+  notify(["market", "lookbackDays", "data", "isLoading", "error", "apiError"]);
+}
+
 export async function fetchCorrelationData() {
   const generation = ++requestGeneration;
   // Start and settle each publish one field-scoped notification instead of the

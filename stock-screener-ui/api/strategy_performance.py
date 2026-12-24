@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from fastapi import APIRouter, Depends
+from typing import Annotated
+from fastapi import APIRouter, Depends, Query
 from api.auth import get_current_user
 import config
 from db.database import SessionLocal
@@ -13,7 +14,7 @@ router = APIRouter(prefix="/api/strategy-performance", tags=["strategy-performan
 
 @router.get("")
 def get_strategy_performance(
-    days: int = 30,
+    days: Annotated[int, Query(ge=1, le=36500)] = 30,
     user: User = Depends(get_current_user),
 ):
     user_id = user.id if hasattr(user, 'id') else 1

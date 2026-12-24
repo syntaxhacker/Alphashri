@@ -6,6 +6,7 @@ import type { NiftyReport } from "@/types/niftyReport";
 import { REPLAY_STUB_REPORT } from "./niftyReplay";
 import { scorePreMove, scorePreMoveDown } from "./niftyPreMove";
 import {
+  BREADTH_POLL_MS,
   CHAIN10S_POLL_MS,
   PREMOVE_ALERT_COOLDOWN_MS,
   PREMOVE_FLIP_WINDOW_MS,
@@ -505,6 +506,131 @@ describe("createNiftyReportStore", () => {
       dispose();
     } finally {
       vi.mocked(marketClock.isDerivativesOpenIst).mockReturnValue(true);
+      vi.useRealTimers();
+    }
+  });
+
+  test("report pollers: request counts per minute", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = build();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.data.booted()).toBe(true);
+      const pollers = {
+        blasts: vi.mocked(api.fetchNiftyBlasts),
+        breadth: vi.mocked(api.fetchBreadth),
+        chain10s: vi.mocked(api.fetchChain10sSummary),
+        liveNifty: vi.mocked(api.fetchLiveNifty),
+        replayDates: vi.mocked(api.fetchNiftyReplayDates),
+      };
+      const before = Object.fromEntries(
+        Object.entries(pollers).map(([name, mock]) => [name, mock.mock.calls.length]),
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+      const perMinute = Object.fromEntries(
+        Object.entries(pollers).map(([name, mock]) => [
+          name,
+          mock.mock.calls.length - (before[name] ?? 0),
+        ]),
+      );
+      // Before FE-02 the blast feed polled every 3s (20/min) and the badge
+      // clock ran at a fixed 1 Hz (60 Date.now reads/min, probed in
+      // NiftyDataFreshness.test.tsx). The other loops already ran at their
+      // current cadence; the 15s generic poll is documented as intentional.
+      const beforePerMinute = { blasts: 20, breadth: 1, chain10s: 6, liveNifty: 0, replayDates: 0 };
+      const afterPerMinute = { blasts: 12, breadth: 1, chain10s: 6, liveNifty: 0, replayDates: 0 };
+      const total = (counts: Record<string, number>) =>
+        Object.values(counts).reduce((sum, n) => sum + n, 0);
+      expect(perMinute).toEqual(afterPerMinute);
+      expect(total(perMinute)).toBeLessThan(total(beforePerMinute));
+      dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("hidden tab: report pollers issue no requests", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = build();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.data.booted()).toBe(true);
+      const pollers = {
+        blasts: vi.mocked(api.fetchNiftyBlasts),
+        breadth: vi.mocked(api.fetchBreadth),
+        chain10s: vi.mocked(api.fetchChain10sSummary),
+        liveNifty: vi.mocked(api.fetchLiveNifty),
+        replayDates: vi.mocked(api.fetchNiftyReplayDates),
+      };
+      const before = Object.fromEntries(
+        Object.entries(pollers).map(([name, mock]) => [name, mock.mock.calls.length]),
+      );
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      // Two minutes covers the 60s breadth tick and the 30s session-close
+      // ticks as well as the 5s/10s loops.
+      await vi.advanceTimersByTimeAsync(2 * BREADTH_POLL_MS);
+      const whileHidden = Object.fromEntries(
+        Object.entries(pollers).map(([name, mock]) => [
+          name,
+          mock.mock.calls.length - (before[name] ?? 0),
+        ]),
+      );
+      expect(whileHidden).toEqual({
+        blasts: 0,
+        breadth: 0,
+        chain10s: 0,
+        liveNifty: 0,
+        replayDates: 0,
+      });
+      dispose();
+    } finally {
+      delete (document as { hidden?: boolean }).hidden;
+      vi.useRealTimers();
+    }
+  });
+
+  test("hidden tab: generic poll and burst loop issue no requests", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(api.fetchOptionsLive).mockResolvedValue(liveReport());
+      vi.mocked(api.fetchOptionsTape).mockResolvedValue(
+        null as unknown as Awaited<ReturnType<typeof api.fetchOptionsTape>>,
+      );
+      vi.mocked(api.fetchOptionsBursts).mockResolvedValue([]);
+      vi.mocked(api.fetchOptionsChain10s).mockResolvedValue([]);
+      vi.mocked(api.fetchOptionsReplayDates).mockResolvedValue([]);
+      vi.mocked(api.fetchOptionsExpiries).mockResolvedValue([]);
+
+      const { store, dispose } = build();
+      store.selection.handleSymbolChange("SENSEX");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.fetchOptionsLive).toHaveBeenCalledTimes(1);
+
+      const pollers = {
+        live: vi.mocked(api.fetchOptionsLive),
+        tape: vi.mocked(api.fetchOptionsTape),
+        bursts: vi.mocked(api.fetchOptionsBursts),
+        chain10s: vi.mocked(api.fetchOptionsChain10s),
+        breadth: vi.mocked(api.fetchBreadth),
+      };
+      const before = Object.fromEntries(
+        Object.entries(pollers).map(([name, mock]) => [name, mock.mock.calls.length]),
+      );
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      // 30s: two 15s generic ticks and one 30s burst tick would have fired.
+      await vi.advanceTimersByTimeAsync(GENERIC_POLL_MS * 2);
+      const whileHidden = Object.fromEntries(
+        Object.entries(pollers).map(([name, mock]) => [
+          name,
+          mock.mock.calls.length - (before[name] ?? 0),
+        ]),
+      );
+      expect(whileHidden).toEqual({ live: 0, tape: 0, bursts: 0, chain10s: 0, breadth: 0 });
+      dispose();
+    } finally {
+      delete (document as { hidden?: boolean }).hidden;
       vi.useRealTimers();
     }
   });
@@ -1130,6 +1256,37 @@ describe("createNiftyReportStore", () => {
 
       dispose();
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("generic live poll issues no requests while the tab is hidden", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(api.fetchOptionsLive).mockResolvedValue(liveReport());
+      vi.mocked(api.fetchOptionsTape).mockResolvedValue(
+        null as unknown as Awaited<ReturnType<typeof api.fetchOptionsTape>>,
+      );
+      vi.mocked(api.fetchOptionsBursts).mockResolvedValue([]);
+      vi.mocked(api.fetchOptionsReplayDates).mockResolvedValue([]);
+      vi.mocked(api.fetchOptionsExpiries).mockResolvedValue([]);
+
+      const { store, dispose } = build();
+      store.selection.handleSymbolChange("SENSEX");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.fetchOptionsLive).toHaveBeenCalledTimes(1);
+
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      await vi.advanceTimersByTimeAsync(GENERIC_POLL_MS);
+      expect(api.fetchOptionsLive, "no request while hidden").toHaveBeenCalledTimes(1);
+
+      delete (document as { hidden?: boolean }).hidden;
+      await vi.advanceTimersByTimeAsync(GENERIC_POLL_MS);
+      expect(api.fetchOptionsLive, "next visible tick refreshes").toHaveBeenCalledTimes(2);
+
+      dispose();
+    } finally {
+      delete (document as { hidden?: boolean }).hidden;
       vi.useRealTimers();
     }
   });

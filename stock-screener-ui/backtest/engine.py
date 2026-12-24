@@ -1,7 +1,7 @@
 """
 Backtest Engine
 
-High-level wrapper for running backtests with NautilusTrader.
+High-level wrapper for running backtests through the strategy registry.
 """
 
 from typing import Dict, List, Optional

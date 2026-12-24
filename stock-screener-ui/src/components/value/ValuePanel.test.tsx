@@ -688,12 +688,12 @@ describe("ValuePanel — preset gallery entry", () => {
     const clear = screen.getByTestId("value-preset-clear-DEEP");
     expect(clear).toBeEnabled();
     clear.focus();
+    const callsBeforeClear = mockValueScan.mock.calls.length;
     fireEvent.click(clear);
-    await waitFor(
-      () => expect(mockValueScan.mock.calls.at(-1)?.[0]?.preset).toBeUndefined(),
-      { timeout: 3000 },
-    );
     await waitFor(() => expect(select.value).toBe(""));
+    // Clearing returns to the initial filter key, which is still fresh in the
+    // navigation cache: the cached payload is restored without a refetch.
+    expect(mockValueScan.mock.calls.length).toBe(callsBeforeClear);
     expect(select.selectedOptions[0]?.textContent).toBe("No preset");
     expect(screen.queryByTestId("value-preset-current")).toBeNull();
     // The focused Clear button disables itself; focus moves to search instead
@@ -718,12 +718,15 @@ describe("ValuePanel — preset gallery entry", () => {
       { timeout: 3000 },
     );
     expect(screen.queryByTestId("market-preset-gallery")).toBeNull();
+    const select = within(screen.getByTestId("value-preset-select")).getByRole(
+      "combobox",
+    ) as HTMLSelectElement;
     fireEvent.click(screen.getByTestId("value-preset-gallery"));
+    const callsBeforeClear = mockValueScan.mock.calls.length;
     fireEvent.click(screen.getByTestId("value-preset-clear-YIELD"));
-    await waitFor(
-      () => expect(mockValueScan.mock.calls.at(-1)?.[0]?.preset).toBeUndefined(),
-      { timeout: 3000 },
-    );
+    // Back to the initial filter key: served from the fresh navigation cache.
+    await waitFor(() => expect(select.value).toBe(""));
+    expect(mockValueScan.mock.calls.length).toBe(callsBeforeClear);
   });
 
   test("manual gallery bounds are the real value-scan filters", async () => {

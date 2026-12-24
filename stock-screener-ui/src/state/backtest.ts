@@ -58,6 +58,8 @@ export interface BacktestState {
   tradeHistorySymbol: string | null;
 
   error: string | null;
+  /** Retry-After of a 429 that produced `error`; null for every other failure. */
+  errorRetryAfterMs: number | null;
 }
 
 const initialBacktestState: BacktestState = {
@@ -103,6 +105,7 @@ const initialBacktestState: BacktestState = {
   tradeHistorySymbol: null,
 
   error: null,
+  errorRetryAfterMs: null,
 };
 
 let state: BacktestState = { ...initialBacktestState };
@@ -300,12 +303,27 @@ export function setRunning(isRunning: boolean) {
 }
 
 export function setProgress(progress: Partial<BacktestProgress>) {
-  state = { ...state, progress: { ...state.progress, ...progress } };
+  const current = state.progress;
+  const next = { ...current, ...progress };
+  // The progress poll runs every second while the backend only advances per
+  // symbol, so most frames repeat the previous one. A no-op write still fans
+  // out to every subscriber and re-runs the page's whole reactive graph
+  // (progress panel, run card, live region); content equality at the store
+  // boundary keeps duplicate frames silent.
+  if (
+    next.current === current.current &&
+    next.total === current.total &&
+    next.message === current.message &&
+    next.running === current.running
+  ) {
+    return;
+  }
+  state = { ...state, progress: next };
   notify();
 }
 
-export function setError(error: string | null) {
-  state = { ...state, error, isRunning: false };
+export function setError(error: string | null, errorRetryAfterMs: number | null = null) {
+  state = { ...state, error, errorRetryAfterMs, isRunning: false };
   notify();
 }
 

@@ -55,6 +55,7 @@ class BotStatusResponse(BaseModel):
     running: bool
     pid: Optional[int] = None
     status_unknown: bool = False
+    crashed: bool = False
     portfolio: Optional[dict] = None
     strategies: Optional[Dict[str, dict]] = None
     positions: Optional[List[dict]] = None

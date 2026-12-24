@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, renderHook } from "@solidjs/testing-library";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { useNiftyBlasts } from "./useNiftyBlasts";
+import { BLAST_POLL_MS, useNiftyBlasts } from "./useNiftyBlasts";
 import { fetchNiftyBlasts } from "@/api/reportNifty";
 import { flashAlertTitle, playAlertSound } from "./alertSound";
 
@@ -57,7 +57,7 @@ describe("useNiftyBlasts", () => {
 
     const fresh = blast({ t: "2026-10-26T12:29:00+05:30", delta: -16, label: "SPOT ↓ -16.0 pts / 10s", bias: "bear" });
     vi.mocked(fetchNiftyBlasts).mockResolvedValue([fresh]);
-          await vi.advanceTimersByTimeAsync(3000);
+          await vi.advanceTimersByTimeAsync(BLAST_POLL_MS);
     expect(result.blast()?.bias).toBe("bear");
     expect(playAlertSound).toHaveBeenCalledWith("critical");
     expect(flashAlertTitle).toHaveBeenCalledWith("SPOT ↓ -16.0 pts / 10s");
@@ -86,7 +86,7 @@ describe("useNiftyBlasts", () => {
 
     const fresh = blast({ t: "2026-10-26T12:29:00+05:30", delta: -16, bias: "bear" });
     vi.mocked(fetchNiftyBlasts).mockResolvedValue([fresh]);
-    await vi.advanceTimersByTimeAsync(3000);
+    await vi.advanceTimersByTimeAsync(BLAST_POLL_MS);
 
     expect(onBlast).toHaveBeenCalledTimes(1);
     expect(onBlast).toHaveBeenCalledWith(fresh);
@@ -107,7 +107,7 @@ describe("useNiftyBlasts", () => {
         detail: "24,410.6 → 24,445.4",
       }),
     ]);
-          await vi.advanceTimersByTimeAsync(3000);
+          await vi.advanceTimersByTimeAsync(BLAST_POLL_MS);
 
     expect(result.blast()).toBeNull();
     expect(playAlertSound).not.toHaveBeenCalled();
@@ -128,7 +128,7 @@ describe("useNiftyBlasts", () => {
         label: "SPOT ↑ +60.0 pts / 30s",
       }),
     ]);
-          await vi.advanceTimersByTimeAsync(3000);
+          await vi.advanceTimersByTimeAsync(BLAST_POLL_MS);
     expect(result.blast()?.delta).toBe(60);
     expect(playAlertSound).toHaveBeenCalledTimes(1);
     expect(onBlast).toHaveBeenCalledTimes(1);
@@ -140,7 +140,7 @@ describe("useNiftyBlasts", () => {
         label: "SPOT ↑ +70.0 pts / 30s",
       }),
     ]);
-          await vi.advanceTimersByTimeAsync(3000);
+          await vi.advanceTimersByTimeAsync(BLAST_POLL_MS);
     expect(result.blast()?.delta).toBe(60);
     expect(playAlertSound).toHaveBeenCalledTimes(1);
     // Cooldown-suppressed blasts never reach the trail either.
@@ -160,9 +160,68 @@ describe("useNiftyBlasts", () => {
         t: "2026-10-26T12:30:00+05:30",
       }),
     ]);
-          await vi.advanceTimersByTimeAsync(3000);
+          await vi.advanceTimersByTimeAsync(BLAST_POLL_MS);
     expect(result.blast()?.kind).toBe("volume");
     expect(playAlertSound).toHaveBeenCalledWith("alert");
+  });
+
+  test("poll cadence: blast requests per minute", async () => {
+    vi.useFakeTimers();
+    vi.mocked(fetchNiftyBlasts).mockResolvedValue([]);
+    renderHook(() => useNiftyBlasts(() => true));
+    await vi.advanceTimersByTimeAsync(0);
+    const initial = vi.mocked(fetchNiftyBlasts).mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    const perMinute = vi.mocked(fetchNiftyBlasts).mock.calls.length - initial;
+    const before = 60_000 / 3_000; // pre-FE-02 cadence: 3s -> 20/min
+    const after = 60_000 / BLAST_POLL_MS; // 5s -> 12/min
+    expect(perMinute).toBe(after);
+    expect(perMinute).toBeLessThan(before);
+  });
+
+  test("skips a poll while the previous request is still in flight", async () => {
+    vi.useFakeTimers();
+    vi.mocked(fetchNiftyBlasts).mockResolvedValue([]);
+    let resolve!: (rows: Awaited<ReturnType<typeof fetchNiftyBlasts>>) => void;
+    vi.mocked(fetchNiftyBlasts).mockImplementationOnce(
+      () => new Promise((r) => { resolve = r; }),
+    );
+    renderHook(() => useNiftyBlasts(() => true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchNiftyBlasts).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(BLAST_POLL_MS * 2);
+    expect(fetchNiftyBlasts, "overlapping polls are skipped").toHaveBeenCalledTimes(1);
+
+    resolve([]);
+    await vi.advanceTimersByTimeAsync(BLAST_POLL_MS);
+    expect(fetchNiftyBlasts).toHaveBeenCalledTimes(2);
+  });
+
+  test("pauses polls while hidden and catches up when visible", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(fetchNiftyBlasts).mockResolvedValue([]);
+      renderHook(() => useNiftyBlasts(() => true));
+      await vi.advanceTimersByTimeAsync(0);
+      const calls = () => vi.mocked(fetchNiftyBlasts).mock.calls.length;
+      const visible = calls();
+
+      const setHidden = (hidden: boolean) => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+        document.dispatchEvent(new Event("visibilitychange"));
+      };
+      setHidden(true);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(calls(), "no polls while the tab is hidden").toBe(visible);
+
+      setHidden(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls(), "one catch-up poll on becoming visible").toBe(visible + 1);
+    } finally {
+      delete (document as { hidden?: boolean }).hidden;
+      vi.useRealTimers();
+    }
   });
 
   test("does nothing while disabled", async () => {

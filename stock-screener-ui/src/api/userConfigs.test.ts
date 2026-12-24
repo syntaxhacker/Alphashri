@@ -108,6 +108,23 @@ describe("putUserConfig", () => {
     expect(error.status).toBe(422);
     expect(error.code).toBe("config_too_large");
   });
+
+  test("a structured envelope keeps both its code and its message", async () => {
+    mockFetch.mockResolvedValue(
+      response(
+        false,
+        { detail: { code: "config_too_large", message: "Config exceeds 64 KB." } },
+        422,
+      ),
+    );
+
+    const error = (await putUserConfig("market.filters", {}).catch(
+      (e: unknown) => e,
+    )) as UserConfigError;
+    expect(error.status).toBe(422);
+    expect(error.code).toBe("config_too_large");
+    expect(error.message).toBe("Config exceeds 64 KB.");
+  });
 });
 
 describe("deleteUserConfig", () => {

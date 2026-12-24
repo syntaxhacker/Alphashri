@@ -3,7 +3,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("../state/auth", async () => (await import("./apiTestMocks")).fetchWithAuthModuleMock());
 
 import { fetchWithAuth } from "../state/auth";
-import { buildWatchQuery, fetchWatch, fetchWatchSetups, clearPatternsApiCache } from "./chartPatterns";
+import { ApiError } from "./apiError";
+import {
+  buildWatchQuery,
+  fetchWatch,
+  fetchWatchSetups,
+  clearPatternsApiCache,
+  WATCH_FETCH_TIMEOUT_MS,
+} from "./chartPatterns";
 import { errorResponse, okResponse } from "./apiTestMocks";
 
 const mockedFetch = vi.mocked(fetchWithAuth);
@@ -118,5 +125,30 @@ describe("fetchWatch", () => {
     await expect(
       fetchWatch({ setup: "breakout", universe: "nifty500", timeframe: "1D" }),
     ).rejects.toThrow("watch failed");
+  });
+
+  it("times out a hanging REST snapshot and aborts its signal", async () => {
+    vi.useFakeTimers();
+    try {
+      mockedFetch.mockReturnValue(new Promise(() => {}));
+      const settled = fetchWatch({
+        setup: "breakout",
+        universe: "nifty500",
+        timeframe: "1D",
+      }).then(
+        () => null,
+        (err: unknown) => err,
+      );
+      await vi.advanceTimersByTimeAsync(WATCH_FETCH_TIMEOUT_MS - 1);
+      expect(mockedFetch.mock.calls.length).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      const err = await settled;
+      expect(err).toBeInstanceOf(ApiError);
+      expect(err).toMatchObject({ kind: "timeout", message: "Breakout watch timed out" });
+      const signal = (mockedFetch.mock.calls[0][1] as { signal?: AbortSignal } | undefined)?.signal;
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

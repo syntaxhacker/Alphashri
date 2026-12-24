@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backtest ops</title>
+<style>
+  :root {
+    --ink: #14171a;
+    --muted: #5b6570;
+    --line: #dde2e7;
+    --bg: #f6f8fa;
+    --card: #ffffff;
+    --ok: #0a7a3d;
+    --warn: #9a5b00;
+    --bad: #b3261e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 940px; margin: 0 auto; padding: 32px 20px 72px; }
+  h1 { font-size: 2.6rem; line-height: 1.1; margin: 0 0 6px; letter-spacing: -0.02em; }
+  h2 {
+    font-size: 1.6rem;
+    margin: 40px 0 12px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid var(--line);
+  }
+  h3 { font-size: 0.95rem; margin: 0 0 8px; text-transform: uppercase; letter-spacing: 0.05em; }
+  p.lead { color: var(--muted); font-size: 1.1rem; margin: 0; }
+  ul { margin: 0; padding-left: 20px; }
+  li { margin: 5px 0; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  code { background: #eef1f4; padding: 1px 5px; border-radius: 4px; font-size: 0.92em; }
+  pre {
+    margin: 10px 0;
+    padding: 12px 14px;
+    background: #14171a;
+    color: #eef1f4;
+    border-radius: 8px;
+    overflow-x: auto;
+    font-size: 0.92rem;
+  }
+  pre code { background: none; padding: 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  tr:last-child td { border-bottom: 0; }
+  .ok { color: var(--ok); font-weight: 650; }
+  .warn { color: var(--warn); font-weight: 650; }
+  .bad { color: var(--bad); font-weight: 650; }
+  .note { border-left: 4px solid var(--warn); background: #fff8e8; padding: 10px 14px; border-radius: 0 8px 8px 0; }
+  .muted { color: var(--muted); }
+  nav.toc { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 18px 0 0; font-size: 0.92rem; }
+  nav.toc a { color: var(--muted); text-decoration: none; border-bottom: 1px dotted var(--line); }
+  nav.toc a:hover { color: var(--ink); }
+</style>
+</head>
+<body>
+<main>
+
+  <h1>Backtest ops</h1>
+  <p class="lead">Submit, read and recover backtest runs. The candle engine is the only engine.</p>
+  <table>
+    <thead>
+      <tr><th>Verified</th><th>Commit</th><th>Environment</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>2026-12-23</td><td><code>b4d722e3b</code></td><td>Source read at this commit (<code>perf/next-wave</code>); <code>GET /api/backtest/strategies</code> and <code>/costs</code> checked against the running dev app (API <code>:8765</code>, UI <code>:5173</code>, QA login)</td></tr>
+    </tbody>
+  </table>
+  <p class="muted">Every field name, default and limit below was read from the code at the commit above. If this page and the running app disagree, the code wins &mdash; re-verify before trusting a stale line.</p>
+
+  <nav class="toc">
+    <a href="#flow">Run flow</a>
+    <a href="#worker">Worker &amp; queue</a>
+    <a href="#run-fields">/run fields</a>
+    <a href="#wfo">Walk-forward</a>
+    <a href="#montecarlo">Monte Carlo</a>
+    <a href="#failures">Failure modes</a>
+    <a href="#engine">Engine behaviour</a>
+    <a href="#storage">Results &amp; logs</a>
+    <a href="#limits">Limits</a>
+    <a href="#commands">Commands</a>
+  </nav>
+
+  <h2 id="flow">How a run flows</h2>
+  <p class="muted">One HTTP request is one run. There is no job id, no durable job table and no cancel endpoint in the backtest path.</p>
+  <table>
+    <thead>
+      <tr><th>#</th><th>Stage</th><th>Code</th><th>What happens</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>1</td><td>Submit</td><td><code>api/backtest_routes.py:run_backtest</code></td><td><code>POST /api/backtest/run</code> with bearer auth. Query <code>include_chart_data</code> defaults to <code>false</code>. The body is <code>BacktestRunRequest</code>.</td></tr>
+      <tr><td>2</td><td>Credential preflight</td><td><code>api/upstox_token.py:get_upstox_token</code></td><td>Reads <code>UPSTOX_ANALYTICS_TOKEN</code>; <span class="bad">503</span> <code>upstox_credential_missing</code> when unset or blank. Runs before any cache lookup.</td></tr>
+      <tr><td>3</td><td>Cache lookup</td><td><code>backtest/api.py:build_backtest_cache_key</code></td><td>Redis key <code>backtest:{user_id}:{strategy}:{md5[:16]}</code>. A hit returns <code>from_cache: true</code>, refills the in-memory cache, and only writes history if asked.</td></tr>
+      <tr><td>4</td><td>Validate</td><td><code>backtest/api.py:handle_run_backtest</code></td><td>Symbols non-empty and &le; 100 (deduped, order kept), <code>days</code> 1..3650, params object with finite numbers, known strategy, timeframe guards, then <code>validate_params</code>.</td></tr>
+      <tr><td>5</td><td>Execute</td><td><code>asyncio.to_thread(handle_run_backtest)</code> &rarr; <code>strategy.run</code> &rarr; <code>run_backtests</code></td><td>The request thread runs the strategy. The process pool is forced off for API requests (<code>PROCESS_POOL_ENABLED=False</code>), so symbols run one by one; each candle fetch goes through the shared Upstox request queue.</td></tr>
+      <tr><td>6</td><td>Aggregate</td><td><code>backtest/stats.py:compute_stats</code></td><td>Per-symbol rows and pooled totals from the same trade dicts. A successful zero-trade symbol still gets a row; failed symbols go to <code>skipped_stocks</code>.</td></tr>
+      <tr><td>7</td><td>Persist</td><td><code>backtest_routes.py</code> + <code>backtest/api.py:save_backtest_result</code></td><td>In-memory cache always (per user). Redis only when Redis is up and <code>totals.trades &gt; 0</code> (TTL 24h). A <code>backtest_results</code> DB row only when <code>save_to_history</code>.</td></tr>
+      <tr><td>8</td><td>Read results</td><td><code>_base_backtest_response</code></td><td>Response plus <code>/results</code>, <code>/chart/{symbol}</code> and <code>/history</code>. Charts come from the in-memory cache, so they do not survive a restart.</td></tr>
+    </tbody>
+  </table>
+  <div class="note">
+    <ul>
+      <li>All symbols failing is an <span class="bad">HTTP 400</span> (<code>Backtest failed for all symbols: ...</code>), never a 200 with an empty payload. Some failing is a 200 with <code>skipped_stocks</code>.</li>
+      <li>The run is synchronous: the POST stays open until the run finishes. Closing the tab does not stop it &mdash; the worker thread keeps going and there is no cancel route.</li>
+      <li><code>days</code> is a calendar-day lookback, not trading days. Strategies fetch extra warm-up (ORB: <code>days + 30</code> days; 52W family: <code>max(days + 400, 500)</code> days) and then filter trades to the window.</li>
+    </ul>
+  </div>
+
+  <h2 id="worker">Worker &amp; queue</h2>
+  <div class="grid">
+    <div class="card">
+      <h3>Request side</h3>
+      <ul>
+        <li>No admission control: each POST occupies one API worker thread.</li>
+        <li>UI disables <em>Run</em> while running and polls <code>GET /progress</code> every 1000 ms.</li>
+        <li><code>progress_state</code> is one shared dict for all users: <code>{current, total, message, updated, running}</code>. Concurrent runs overwrite each other's progress.</li>
+        <li>In-memory results are per user (<code>backtest_cache[user_id]</code>); two runs by the same user clobber each other's chart cache.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Process side</h3>
+      <ul>
+        <li>API requests run symbols sequentially (pool disabled deliberately: a spawn pool inside uvicorn can hang).</li>
+        <li>CLI/tests leave the pool on: up to <code>min(4, cpu_count, symbols)</code> workers.</li>
+        <li>Market data fetches share the process-wide Upstox queue (below), also used by bots, scanners and other pages.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>Upstox request queue (<code>upstox_trader/queued_rate_limiter.py</code>)</h3>
+  <table>
+    <thead>
+      <tr><th>Bound</th><th>Default</th><th>Knob</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>In-flight HTTP requests (worker threads)</td><td>20</td><td><code>UPSTOX_RL_MAX_WORKERS</code></td></tr>
+      <tr><td>Pending queue cap</td><td>0 = unbounded; callers block, requests are never dropped</td><td><code>max_pending</code> constructor arg</td></tr>
+      <tr><td>Max wait for a rate-limit slot</td><td>30s, then <code>LocalRateLimitTimeout</code> (a <code>requests.Timeout</code>)</td><td><code>max_wait_time</code></td></tr>
+      <tr><td>HTTP connect/read timeout</td><td>30s</td><td>per-call <code>timeout</code> kwarg</td></tr>
+      <tr><td>Global rate budget</td><td>50/s, 500/min, 1600/30min</td><td><code>UPSTOX_RL_GLOBAL_30MIN_CAP</code> (30-min window only, clamped to 2000)</td></tr>
+      <tr><td>API consumer slice</td><td>120/min, 900/30min</td><td><code>UPSTOX_RL_CAP_API</code>, <code>UPSTOX_RL_CAP30_API</code></td></tr>
+      <tr><td>Consumer id for the API process</td><td><code>api</code> (<code>start.sh</code> default)</td><td><code>UPSTOX_RL_CONSUMER</code></td></tr>
+      <tr><td>429 circuit breaker wait</td><td>up to 10s, then <code>CircuitOpenError</code></td><td><code>_CIRCUIT_WAIT_MAX</code></td></tr>
+    </tbody>
+  </table>
+  <p class="muted">Queue depth is not exposed over HTTP. A saturated queue shows up as runs that keep getting slower and per-symbol timeout skips, not as a rejection.</p>
+
+  <h2 id="run-fields">/run fields</h2>
+  <table>
+    <thead>
+      <tr><th>Field</th><th>Default</th><th>Why it matters</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>strategy</code></td><td><code>'orb'</code></td><td>Registry id from <code>GET /api/backtest/strategies</code>. Unknown id &rarr; 400.</td></tr>
+      <tr><td><code>variation_id</code></td><td><code>null</code></td><td>Echoed in the response and stored with history; no engine effect.</td></tr>
+      <tr><td><code>symbols</code></td><td>required</td><td>1..100 after order-preserving dedupe. More &rarr; 400 <code>Too many symbols (max 100)</code>.</td></tr>
+      <tr><td><code>params</code></td><td><code>{}</code></td><td>Strategy overrides (schema from <code>/strategies</code>). Non-finite numbers are rejected with a field path.</td></tr>
+      <tr><td><code>days</code></td><td><code>90</code></td><td>1..3650 (<code>MAX_BACKTEST_DAYS</code>). Out of range: 422 at the route, 400 from the handler.</td></tr>
+      <tr><td><code>include_costs</code></td><td><code>true</code></td><td>Stamped into <code>params</code>. Switches aggregate stats between <code>net = gross - costs</code> and <code>net = gross</code>. Candle adapters still book costs into each trade's <code>net_pnl</code> (week42 reads the flag), so <code>false</code> changes the summary, not the stored per-trade net.</td></tr>
+      <tr><td><code>save_to_history</code></td><td><code>false</code></td><td>Writes the run to the <code>backtest_results</code> table and returns <code>saved_uuid</code>.</td></tr>
+      <tr><td><code>log_to_journal</code></td><td><code>false</code></td><td>Logs trades to the trade journal. Journal failure is non-fatal: the run still returns with <code>journal_error</code>.</td></tr>
+      <tr><td><code>include_chart_data</code> (query)</td><td><code>false</code></td><td>Adds <code>candles</code> and the built <code>chart_data</code> to the response. The UI always sends <code>true</code>; omit for small scripted calls.</td></tr>
+    </tbody>
+  </table>
+  <p class="muted">Response: <code>strategy</code>, <code>variation_id</code>, <code>config</code> (<code>{symbols, days, params}</code>), <code>results</code>, <code>totals</code>, <code>stats</code> (canonical pooled stats incl. <code>edge</code> buckets), <code>skipped_stocks</code>, <code>run_time</code>, <code>saved_uuid</code>; plus <code>from_cache</code> on a hit and <code>candles</code>/<code>chart_data</code> when requested.</p>
+
+  <h2 id="wfo">Walk-forward</h2>
+  <p class="muted"><code>POST /api/backtest/walkforward</code> &mdash; rolling validation on the candle adapters; parameters are chosen on each train window and applied to the next test window.</p>
+  <table>
+    <thead>
+      <tr><th>Field</th><th>Default</th><th>Why it matters</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>strategy_id</code></td><td><code>'orb'</code></td><td><code>strategy</code> is accepted as an alias; explicit <code>strategy_id</code> wins.</td></tr>
+      <tr><td><code>symbols</code></td><td>required</td><td>Non-empty, &le; 100.</td></tr>
+      <tr><td><code>params</code></td><td><code>{}</code></td><td>Base params merged under every grid entry.</td></tr>
+      <tr><td><code>param_grid</code></td><td><code>[{}]</code></td><td>&le; 50 override dicts. Entries must not vary <code>timeframe</code> (fetch is once per request).</td></tr>
+      <tr><td><code>days</code></td><td><code>90</code></td><td>1..365. Ignored for week42 ids (full cached history, mirroring their <code>run()</code>).</td></tr>
+      <tr><td><code>start</code>/<code>end</code></td><td>both or neither</td><td>Override <code>days</code>; span &le; 400 days intraday, &le; 4000 days daily.</td></tr>
+      <tr><td><code>train_bars</code>/<code>test_bars</code>/<code>step_bars</code> <em>or</em> <code>train_days</code>/<code>test_days</code>/<code>step_days</code></td><td>required set</td><td>Exactly one complete set; all values &gt; 0. Mixing bars and days is rejected.</td></tr>
+      <tr><td><code>warmup_bars</code></td><td>daily <code>250</code>; intraday <code>max(20, min(750, ceil(750 / tf)))</code></td><td>&ge; 0. Bars of history before the first window.</td></tr>
+      <tr><td><code>warmup_days</code></td><td><code>null</code></td><td>Day mode only; wins over <code>warmup_bars</code> when both are given.</td></tr>
+      <tr><td><code>include_costs</code></td><td><code>true</code></td><td>Stamped into merged params.</td></tr>
+      <tr><td><code>score</code></td><td><code>'net_pnl'</code></td><td>The only supported preset; anything else is a 400.</td></tr>
+      <tr><td><code>save_to_history</code>, <code>log_to_journal</code></td><td><code>false</code></td><td>Not supported in v1: <code>true</code> is a 400 before any cache lookup.</td></tr>
+    </tbody>
+  </table>
+  <div class="grid">
+    <div class="card">
+      <h3>Caps</h3>
+      <ul>
+        <li>Planned windows: <code>10000</code> cumulative across symbols.</li>
+        <li>Estimated adapter calls: <code>10000</code>.</li>
+        <li>Timeframe: &le; <code>10080</code> minutes.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Result fields</h3>
+      <ul>
+        <li><code>config</code>: strategy, requested_strategy, symbols, days, start, end, params, param_grid, window_mode, the train/test/step fields, warmup_bars, warmup_days, include_costs, timeframe, score.</li>
+        <li><code>totals</code>: <code>oos_net_pnl</code>, <code>oos_gross_pnl</code>, <code>oos_trades</code>, <code>windows</code>, <code>symbols_tested</code>, <code>symbols_succeeded</code>, <code>symbols_skipped</code>.</li>
+        <li>Also: <code>per_symbol</code>, <code>oos_trades</code>, <code>skipped_symbols</code>, <code>cache_key</code>, <code>run_time</code>.</li>
+      </ul>
+    </div>
+  </div>
+  <p class="muted">WFO Redis cache TTL is 24h, written only when <code>oos_trades &gt; 0</code>.</p>
+
+  <h2 id="montecarlo">Monte Carlo</h2>
+  <p class="muted"><code>POST /api/backtest/montecarlo</code> &mdash; resamples an already-finished run's per-trade net P&amp;L. Pure analytics, no market data, no persistence.</p>
+  <table>
+    <thead>
+      <tr><th>Field</th><th>Default</th><th>Range / notes</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>trade_pnl</code></td><td>required</td><td>1..10000 finite numbers; booleans and strings rejected.</td></tr>
+      <tr><td><code>n_sims</code></td><td><code>1000</code></td><td>1..10000 at the route (engine allows up to 100000).</td></tr>
+      <tr><td><code>method</code></td><td><code>'bootstrap'</code></td><td><code>bootstrap</code> (with replacement) or <code>permutation</code> (horizon must be null or the trade count).</td></tr>
+      <tr><td><code>seed</code></td><td><code>42</code></td><td>&ge; 0; same seed reproduces the output.</td></tr>
+      <tr><td><code>initial_equity</code></td><td><code>100000.0</code></td><td>&gt; 0.</td></tr>
+      <tr><td><code>ruin_threshold</code></td><td><code>0.5</code></td><td>&ge; 0 fraction of initial equity.</td></tr>
+      <tr><td><code>horizon</code></td><td><code>null</code></td><td>1..10000; defaults to the trade count.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="failures">Failure modes</h2>
+  <table>
+    <thead>
+      <tr><th>You see</th><th>Where</th><th>Cause</th><th>Do</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><span class="bad">503</span> <code>upstox_credential_missing</code></td><td><code>/run</code>, <code>/walkforward</code></td><td><code>UPSTOX_ANALYTICS_TOKEN</code> unset or blank (no fallback source).</td><td>Reconnect Upstox in Settings &rarr; Brokers / set the token, then retry.</td></tr>
+      <tr><td><span class="bad">422</span> pydantic detail</td><td><code>/run</code>, <code>/walkforward</code>, <code>/montecarlo</code></td><td>Missing <code>symbols</code>, <code>days</code> outside the route range, wrong types, missing window fields.</td><td>Fix the request body; 422 is schema-level, not the engine.</td></tr>
+      <tr><td><span class="bad">400</span> <code>No symbols provided</code></td><td><code>/run</code></td><td>Empty symbol list.</td><td>Add at least one symbol.</td></tr>
+      <tr><td><span class="bad">400</span> <code>Too many symbols (max 100)</code></td><td><code>/run</code></td><td>More than 100 after dedupe.</td><td>Split into several runs.</td></tr>
+      <tr><td><span class="bad">400</span> <code>Unknown strategy: X</code></td><td><code>/run</code></td><td>Bad strategy id.</td><td>Use an id from <code>GET /api/backtest/strategies</code>.</td></tr>
+      <tr><td><span class="bad">400</span> <code>days must be between 1 and 3650</code></td><td><code>/run</code></td><td>Out-of-range <code>days</code> reaching the handler.</td><td>Use 1..3650.</td></tr>
+      <tr><td><span class="bad">400</span> <code>Invalid parameters: ...</code></td><td><code>/run</code></td><td>Non-finite number, bad timeframe, or a strategy <code>validate_params</code> failure (e.g. ORB <code>or_minutes</code> outside 15..120).</td><td>Read the detail; the param name is in it.</td></tr>
+      <tr><td><span class="bad">400</span> <code>Backtest failed for all symbols: SYM: No data; ...</code></td><td><code>/run</code></td><td>Every symbol was skipped (bad ticker, empty window, provider down, daily timeframe on an intraday strategy).</td><td>Check symbol spelling and data availability; retry one symbol; widen <code>days</code>.</td></tr>
+      <tr><td><span class="bad">400</span> <code>Backtest execution failed</code></td><td><code>/run</code></td><td>Unhandled exception during the run; the detail stays server-side.</td><td><code>grep -i backtest stock-screener-ui/logs/alphashri.log</code> for the traceback; retry; restart the API if it repeats.</td></tr>
+      <tr><td><span class="warn">200</span> with <code>skipped_stocks</code></td><td><code>/run</code></td><td>Some symbols failed; the rest ran. Totals cover only the symbols that ran.</td><td>Read each <code>{symbol, error}</code>; rerun the bad ones after fixing.</td></tr>
+      <tr><td><code>No data</code> / <code>No bars</code> / <code>No data in date range</code> / <code>no data / short history</code></td><td>per symbol</td><td>Symbol not found, empty frame, or too few bars for the strategy's lookback.</td><td>Check the ticker, widen <code>days</code>, or pick a strategy with a smaller lookback.</td></tr>
+      <tr><td><code>Insufficient bars for SMC: ...</code> / <code>Insufficient bars for EMA crossover: ...</code></td><td>per symbol</td><td>The timeframe cannot fit enough bars per session for the configured lookback / EMA period.</td><td>Use a smaller timeframe or smaller lookback / EMA periods.</td></tr>
+      <tr><td><code>Rate limit queue exceeded max wait time (30.0s)</code></td><td>per symbol</td><td>No Upstox rate-limit slot within 30s (budget shared with bots/scanners).</td><td>Wait, run fewer symbols, or check what else is spending the Upstox budget.</td></tr>
+      <tr><td><code>Upstox 429 circuit breaker open ...</code></td><td>per symbol</td><td>Repeated 429/timeouts opened the shared circuit.</td><td>Wait for the circuit to close; reduce concurrent load. Do not hammer retries.</td></tr>
+      <tr><td>&ldquo;Queue full&rdquo;</td><td>&mdash;</td><td>No bounded backtest queue exists: the Upstox queue is unbounded by default and blocks the caller instead of rejecting.</td><td>Expect slowness, not an error. Run one backtest at a time; concurrent runs share one progress dict and clobber per-user chart cache.</td></tr>
+      <tr><td><span class="bad">404</span> <code>No chart data for SYM</code> / <code>No trade data for SYM</code></td><td><code>/chart/{symbol}</code></td><td>No run in this process (restart lost it) or the symbol produced no trades.</td><td>Re-run the backtest, then open the chart.</td></tr>
+      <tr><td><span class="bad">422</span> unsupported timeframe</td><td><code>/chart/{symbol}?tf=</code></td><td><code>tf</code> not one of 1, 5, 15, 30, 60, 240, 1440, 10080, 43200 minutes.</td><td>Pick a supported timeframe.</td></tr>
+      <tr><td><span class="bad">503</span> <code>No {tf} chart data available for SYM</code></td><td><code>/chart/{symbol}?tf=</code></td><td>Live provider and all local fallbacks came back empty.</td><td>Retry, use another timeframe, or check the candle cache.</td></tr>
+      <tr><td><span class="bad">500</span> <code>chart_data_build_failed</code></td><td><code>/chart/{symbol}</code></td><td>Builder exception; traceback in the log.</td><td>Retry once; if it persists, choose another timeframe or symbol.</td></tr>
+      <tr><td><span class="bad">404</span> <code>Backtest not found</code></td><td><code>/history/{uuid}</code></td><td>Wrong uuid or another user's run (detail and delete are user-scoped).</td><td>Use the uuid from <code>/history</code> while logged in as the owner.</td></tr>
+      <tr><td><span class="bad">400</span> <code>save_to_history=true is not supported for walk-forward v1 ...</code></td><td><code>/walkforward</code></td><td>WFO results are not saved or journaled in v1.</td><td>Drop the flag.</td></tr>
+      <tr><td><span class="bad">400</span> <code>window spec required ...</code> / <code>provide either bar-based windows ...</code></td><td><code>/walkforward</code></td><td>No complete window set, or bars and days mixed.</td><td>Send exactly one complete set.</td></tr>
+      <tr><td><span class="bad">400</span> <code>Walk-forward failed for all symbols: ...</code></td><td><code>/walkforward</code></td><td>Every symbol failed to fetch or plan.</td><td>Check symbols/data first; then window sizes.</td></tr>
+      <tr><td><span class="bad">400</span> cap messages (planned windows / adapter calls / span / param_grid / symbols)</td><td><code>/walkforward</code></td><td>Request too large.</td><td>Reduce symbols, grid or window count; see limits below.</td></tr>
+      <tr><td><span class="bad">400</span> Monte Carlo <code>ValueError</code> / <span class="bad">422</span></td><td><code>/montecarlo</code></td><td>Non-finite P&amp;L, booleans, permutation with a bad horizon, or a route cap exceeded.</td><td>Clean <code>trade_pnl</code>; lower <code>n_sims</code>/<code>horizon</code>.</td></tr>
+      <tr><td><code>running: true</code> stays set</td><td><code>/progress</code></td><td>A run is still executing (including after the client gave up). It is a single shared flag, not per-user.</td><td>Wait for the run; restarting the API resets it. There is no cancel endpoint.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="engine">Engine behaviour to trust</h2>
+  <div class="grid">
+    <div class="card">
+      <h3>One engine</h3>
+      <ul>
+        <li><code>BACKTEST_ENGINE</code> unset or <code>candle</code>: candle engine runs.</li>
+        <li>Any other value: <code>RuntimeError</code> at import (<code>backtest/strategies/__init__.py</code>) and <code>ValueError</code> from <code>backtest.adapters.get_engine_name()</code>.</li>
+        <li>The sim shim and the nautilus runtime are deleted; there is no rollback switch.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Gap fills</h3>
+      <ul>
+        <li><code>_level_exit</code> (<code>adapters/pattern_trade.py</code>) and <code>_exit_for_bar</code> (<code>adapters/trendline_fvg.py</code>) check the bar open against SL/TP first.</li>
+        <li>Open beyond a level &rarr; fill at the open (the first print), so a gap through the target cannot be undone by a later dip to the stop.</li>
+        <li>Only when the open is inside both levels does the stop win the same-bar tie.</li>
+        <li><code>candle_engine.first_hit</code> keeps the same conservative tie rule and fills at the level.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Zero-volume veto</h3>
+      <ul>
+        <li><code>filters_pass</code> (<code>adapters/week52_chaser.py</code>) vetoes NaN ADX/RSI/volume baseline/volume.</li>
+        <li>A 20d volume baseline <code>&lt;= 0</code> is vetoed, matching the live gate: volume-less data fails closed instead of passing vacuously.</li>
+        <li>Veto reasons log at debug on the legacy logger; threshold vetoes are silent.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Short P&amp;L accounting</h3>
+      <ul>
+        <li><code>build_trade_record</code> (<code>candle_engine.py</code>): SHORT gross = <code>(entry - exit) * qty</code>; LONG = <code>(exit - entry) * qty</code>.</li>
+        <li><code>calculate_trading_costs(..., side=side)</code>: a SHORT's sell leg is the entry (STT) and its buy leg is the exit (stamp duty).</li>
+        <li><code>net = gross - total_costs</code>; <code>net_pnl_pct = net / (entry * qty) * 100</code>.</li>
+        <li>Cost rates: brokerage 0.03% (cap ₹20/order), STT 0.025% sell, exchange 0.00297%, SEBI 0.0001%, stamp 0.003% buy, GST 18% on brokerage+exchange+SEBI, DP ₹0 intraday.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 id="storage">Where results and logs live</h2>
+  <table>
+    <thead>
+      <tr><th>Store</th><th>Location / key</th><th>Holds</th><th>Lifetime</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>In-memory run cache</td><td><code>_backtest_handler.backtest_cache[user_id]</code></td><td>candles, chart_data, config, results, strategy</td><td>Process lifetime; overwritten by the next run</td></tr>
+      <tr><td>Progress</td><td><code>_backtest_handler.progress_state</code></td><td>current, total, message, updated, running</td><td>Process lifetime, shared by all users</td></tr>
+      <tr><td>Redis run cache</td><td><code>backtest:{user}:{strategy}:{md5-16}</code></td><td>base response + candles + chart_data</td><td>24h TTL; written only when trades &gt; 0</td></tr>
+      <tr><td>Redis history list</td><td><code>backtest:{user}:history:list</code></td><td><code>/history</code> payload</td><td>30s TTL; invalidated on save/delete</td></tr>
+      <tr><td>Redis history detail</td><td><code>backtest:{user}:history:detail:{uuid}</code></td><td><code>/history/{uuid}</code> payload</td><td>300s TTL; deleted with the row</td></tr>
+      <tr><td>SQLite history</td><td><code>backtest_results</code> table (<code>BacktestResult</code>)</td><td>uuid, user, strategy id/name, variation, parameters, symbols, total_pnl, total_pnl_pct, win_rate, total_trades, sharpe_ratio, max_drawdown_pct, results_json, totals_json, chart_data_json, created_at</td><td>Until the user deletes it</td></tr>
+      <tr><td>Formatted chart cache</td><td><code>_formatted_chart_cache</code></td><td>built chart payloads for cache hits</td><td>8 entries, 300s</td></tr>
+      <tr><td>Timeframe chart cache</td><td><code>_chart_tf_cache</code></td><td>per-timeframe chart payloads</td><td>32 entries, 60s</td></tr>
+      <tr><td>Logs</td><td><code>stock-screener-ui/logs/alphashri.log</code> (+ <code>.1</code>)</td><td>server tracebacks, veto debug lines, token warnings</td><td>Rotated at 5 MiB (<code>API_LOG_MAX_BYTES</code>); operator-managed</td></tr>
+      <tr><td>Trade journal</td><td>trading journal DB</td><td>trades when <code>log_to_journal</code></td><td>Journal retention</td></tr>
+    </tbody>
+  </table>
+  <div class="note">
+    <ul>
+      <li>Restarting the API wipes progress, the in-memory run cache and every chart; saved history stays in SQLite.</li>
+      <li>Redis is optional: when it is unavailable runs still work, they just are not cached (<code>is_cache_available()</code> is false). Default URL <code>redis://localhost:6379/0</code> (<code>REDIS_URL</code>).</li>
+      <li>The run cache key hashes sorted symbols, params (with <code>include_costs</code>), days, variation and the cost flag, so a changed param is a different entry &mdash; old entries expire by TTL.</li>
+    </ul>
+  </div>
+
+  <h2 id="limits">Limits reference</h2>
+  <table>
+    <thead>
+      <tr><th>Limit</th><th>Value</th><th>Where</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>/run</code> days</td><td>1..3650</td><td><code>MAX_BACKTEST_DAYS</code></td></tr>
+      <tr><td><code>/run</code> symbols</td><td>100</td><td><code>handle_run_backtest</code></td></tr>
+      <tr><td>History page size</td><td>1..500</td><td><code>HISTORY_MAX_PAGE_SIZE</code></td></tr>
+      <tr><td>Walk-forward days</td><td>1..365</td><td><code>_parse_body</code></td></tr>
+      <tr><td>Walk-forward symbols / grid / span / windows / calls / timeframe</td><td>100 / 50 / 400 intraday, 4000 daily / 10000 / 10000 / 10080 min</td><td><code>walkforward_api</code></td></tr>
+      <tr><td>Monte Carlo (route)</td><td>10000 trades, 10000 sims, 10000 horizon</td><td><code>backtest_routes</code></td></tr>
+      <tr><td>Upstox queue</td><td>20 workers, unbounded pending, 30s slot wait, 50/s &amp; 500/min global</td><td><code>queued_rate_limiter</code>, <code>rate_limiter</code></td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="commands">Commands</h2>
+  <pre><code>cd stock-screener-ui
+./start.sh                        # API :8765 + UI :5173
+
+TOKEN=$(curl -s -X POST localhost:8765/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"qa@test.com","password":"qa123"}' \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+
+# run (chart data included; drop the query for a small response)
+curl -s -X POST "localhost:8765/api/backtest/run?include_chart_data=true" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"strategy":"orb","symbols":["RELIANCE"],"days":30,"params":{},"include_costs":true}'
+
+# progress / last results / chart
+curl -s -H "Authorization: Bearer $TOKEN" localhost:8765/api/backtest/progress
+curl -s -H "Authorization: Bearer $TOKEN" localhost:8765/api/backtest/results
+curl -s -H "Authorization: Bearer $TOKEN" "localhost:8765/api/backtest/chart/RELIANCE?tf=15"
+
+# history
+curl -s -H "Authorization: Bearer $TOKEN" "localhost:8765/api/backtest/history?limit=20&amp;offset=0"
+curl -s -H "Authorization: Bearer $TOKEN" localhost:8765/api/backtest/history/&lt;uuid&gt;
+curl -s -X DELETE -H "Authorization: Bearer $TOKEN" localhost:8765/api/backtest/history/&lt;uuid&gt;
+
+# walk-forward (bar windows)
+curl -s -X POST localhost:8765/api/backtest/walkforward \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"strategy_id":"orb","symbols":["RELIANCE"],"params":{},"train_bars":100,"test_bars":50,"step_bars":50}'
+
+# logs
+tail -f logs/alphashri.log</code></pre>
+  <p class="muted">Read-only checks: <code>/api/backtest/strategies</code> and <code>/costs</code> need no auth; everything else needs the bearer token.</p>
+
+</main>
+</body>
+</html>

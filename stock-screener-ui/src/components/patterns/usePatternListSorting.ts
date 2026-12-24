@@ -7,7 +7,8 @@ import type { SortEntry } from "@/components/common/TanStackTable";
  * survives the remounts a timeframe switch can cause (the results surface
  * swaps to its placeholder when the new timeframe has no rows, unmounting
  * the table). Header clicks stay table-local: they never write the rail
- * `filters.sort`/URL. Two events reseed from the rail sort: the rail sort
+ * `filters.sort` (PatternsContainer mirrors the lifted sorting to `tsort=`).
+ * Two events reseed from the rail sort: the rail sort
  * itself changes (Filters modal), and the view leaves List (List↔Grid/Matrix
  * reset, per the documented table-local contract). All-timeframes is not a
  * view change — it renders in place with `view()` still "list" — so entering
@@ -42,6 +43,13 @@ export function usePatternListSorting(sort: Accessor<string | undefined>, view: 
 
   return {
     sorting,
+    // Raw URL adoption: set an exact header sort and sync the rail-sort guard
+    // so a same-commit `sort` change (a popped URL carrying both `sort=` and
+    // `tsort=`) cannot reseed over the explicit header sort afterwards.
+    adoptSorting: (next: SortEntry[], railSort: string | undefined = sort()) => {
+      prevSort = railSort;
+      setSorting(next);
+    },
     // Programmatic reseed from a rail sort (Filters modal Apply). Bypasses
     // the toggle guard below via the internal setter, so reseeding to
     // `distance` can legitimately clear to [].

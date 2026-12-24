@@ -264,7 +264,6 @@ test.describe("Backtest Features", () => {
 
   test.describe("Chart Zoom Functionality", () => {
     test("should display zoom dropdown with All, 30D, 7D, 1D options", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       // A run stages Results; the zoom control lives in the Chart stage.
       await page.locator('[data-testid="panel-toggle-chart"]').click();
@@ -282,7 +281,6 @@ test.describe("Backtest Features", () => {
 
   test.describe("Chart Symbol Tabs", () => {
     test("should display symbol tabs when multiple symbols in results", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await page.locator('[data-testid="panel-toggle-chart"]').click();
       await expect(page.locator('[data-testid="stage-body-chart"]')).toBeVisible();
@@ -292,7 +290,6 @@ test.describe("Backtest Features", () => {
     });
 
     test("should switch chart when clicking different symbol tab", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await page.locator('[data-testid="panel-toggle-chart"]').click();
       await expect(page.locator('[data-testid="stage-body-chart"]')).toBeVisible();
@@ -323,7 +320,6 @@ test.describe("Backtest Features", () => {
 
   test.describe("Results Table Sorting", () => {
     test("should sort results when clicking column header", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await expect(page.locator('[data-testid="results-table"]')).toBeVisible();
       await ensureResultsPanelOpen(page);
@@ -345,7 +341,6 @@ test.describe("Backtest Features", () => {
     });
 
     test("should toggle sort direction when clicking same column twice", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await ensureResultsPanelOpen(page);
       const netPnlHeader = page.locator('[data-testid="results-table"] th', {
@@ -383,7 +378,6 @@ test.describe("Backtest Features", () => {
 
   test.describe("Backtest Progress", () => {
     test("@smoke should have working run backtest button", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await expect(page.locator('[data-testid="results-summary"]')).toBeVisible();
     });
@@ -391,27 +385,23 @@ test.describe("Backtest Features", () => {
 
   test.describe("Results Summary", () => {
     test("should display Net PnL in summary", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await expect(page.locator('[data-testid="results-summary"]')).toBeVisible();
       await expect(page.locator('[data-testid="summary-net-pnl"]')).toBeVisible();
     });
 
     test("should display Costs in summary", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await page.getByTestId("summary-more-stats-toggle").click();
       await expect(page.locator('[data-testid="summary-costs"]')).toBeVisible();
     });
 
     test("should display Win Rate in summary", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await expect(page.locator('[data-testid="summary-wr"]')).toBeVisible();
     });
 
     test("should display Trades count in summary", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await expect(page.locator('[data-testid="summary-trades"]')).toBeVisible();
     });
@@ -446,7 +436,6 @@ test.describe("Backtest Features", () => {
 
   test.describe("Chart Legend", () => {
     test("should display chart legend", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await ensureResultsPanelOpen(page);
       const firstRow = page.locator('[data-testid^="result-row-"]').first();
@@ -469,7 +458,6 @@ test.describe("Backtest Features", () => {
 
   test.describe("Trade History Sorting", () => {
     test("should sort trade history by time", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await openTradeHistoryForReliance(page);
       // TanStackTable renders native <th> headers — the time column header is "Entry"
@@ -482,7 +470,6 @@ test.describe("Backtest Features", () => {
     });
 
     test("should sort trade history by P&L", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await openTradeHistoryForReliance(page);
       const pnlHeader = page.locator('[data-testid="trade-history-table"] th', {
@@ -496,7 +483,6 @@ test.describe("Backtest Features", () => {
 
   test.describe("Trade History Details", () => {
     test("should display trade summary in history panel", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await withTradeHistoryPanel(page, async () => {
         await expect(page.locator('[data-testid="trade-summary-pnl"]')).toBeVisible();
@@ -506,7 +492,6 @@ test.describe("Backtest Features", () => {
     });
 
     test("should close trade history panel", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await withTradeHistoryPanel(page, async () => {
         const closeBtn = page.locator('[data-testid="close-trade-history-btn"]');
@@ -522,37 +507,31 @@ test.describe("Backtest Features", () => {
 
   test.describe("Results Table Details", () => {
     test("should display symbol in results", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await expect(page.locator('[data-testid="symbol-RELIANCE"]')).toBeVisible();
     });
 
     test("should display P&L value in results", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await expect(page.locator('[data-testid="net-pnl-RELIANCE"]')).toBeVisible();
     });
 
     test("should display trades count in results", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await expect(page.locator('[data-testid="trades-RELIANCE"]')).toBeVisible();
     });
 
     test("should display win rate in results", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await expect(page.locator('[data-testid="wr-RELIANCE"]')).toBeVisible();
     });
 
     test("should display profit factor in results", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await expect(page.locator('[data-testid="pf-RELIANCE"]')).toBeVisible();
     });
 
     test("should display TP/SL exits in results", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       // TP/SL is no longer a results column: it renders in the expandable
       // detail sub-row (detail-tpsl-*, BacktestResultsTable column budget).
@@ -569,7 +548,6 @@ test.describe("Backtest Features", () => {
 
   test.describe("Reset Functionality", () => {
     test("should reset backtest state when reset menu item clicked", async ({ page }) => {
-      await gotoBacktest(page);
       await runBacktest(page, "results-summary");
 
       const resultsSummary = page.locator('[data-testid="results-summary"]');

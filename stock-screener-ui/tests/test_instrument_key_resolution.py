@@ -551,10 +551,10 @@ def test_cold_instruments_load_once_under_concurrent_lookups(tmp_path):
     loads: list[int] = []
     real_load = upstox_api_module.json.load
 
-    def counting_load(handle):
+    def counting_load(handle, **kwargs):
         loads.append(1)
         time.sleep(0.2)  # widen the cold window so racing threads overlap the load
-        return real_load(handle)
+        return real_load(handle, **kwargs)
 
     results: list = [None] * 8
     errors: list = []

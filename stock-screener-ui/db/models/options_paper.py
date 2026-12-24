@@ -45,7 +45,8 @@ class OptionPaperPosition(Base, IdMixin, UUIDMixin, TimestampMixin):
 
     __tablename__ = "option_paper_positions"
 
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    # No single-column index: ix_opp_user_status leads with user_id.
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     source = Column(String(16), nullable=False, default="live")  # "live" | "replay"
     status = Column(String(12), nullable=False, default="open", index=True)  # open|closed|expired
     underlying = Column(String(30), nullable=False)

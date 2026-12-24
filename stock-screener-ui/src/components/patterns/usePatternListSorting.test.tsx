@@ -129,6 +129,27 @@ describe("usePatternListSorting", () => {
     expect(read()).toEqual([{ id: "confidence", desc: true }]);
   });
 
+  test("adoptSorting sets the exact URL sort and syncs the rail guard", () => {
+    const [sort, setSort] = createSignal<string | undefined>("confidence");
+    const [view] = createSignal("list");
+    let api: ReturnType<typeof usePatternListSorting> | undefined;
+    render(() => {
+      api = usePatternListSorting(sort, view);
+      return <div data-testid="adopt-probe">{JSON.stringify(api.sorting())}</div>;
+    });
+    const read = () => JSON.parse(screen.getByTestId("adopt-probe").textContent ?? "null");
+    // A popped URL carrying both sort=newest and tsort=bars_ago:desc adopts
+    // the explicit header sort; the rail guard is synced so it does not reseed.
+    setSort("newest");
+    api!.adoptSorting([{ id: "bars_ago", desc: true }], "newest");
+    expect(read()).toEqual([{ id: "bars_ago", desc: true }]);
+    setSort("newest");
+    expect(read()).toEqual([{ id: "bars_ago", desc: true }]);
+    // A later rail-sort change still reseeds as usual.
+    setSort("range_pos");
+    expect(read()).toEqual([{ id: "range_pos", desc: true }]);
+  });
+
   test("All enter/exit keeps the header sort (view stays list; surface remounts)", () => {
     // Mirrors usePatternsPage wiring: All-timeframes is a separate flag that
     // swaps the rendered surface in place; the hook only ever sees `view`,

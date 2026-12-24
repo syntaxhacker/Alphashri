@@ -1,6 +1,7 @@
 import { createEffect, createSignal, onCleanup } from "solid-js";
 import { fetchNiftyBlasts } from "@/api/reportNifty";
 import type { NiftyBlast } from "@/api/reportNifty";
+import { PollTimer } from "@/utils/timer";
 import { alertsMuted, flashAlertTitle, playAlertSound } from "./alertSound";
 
 /**
@@ -18,7 +19,14 @@ import { alertsMuted, flashAlertTitle, playAlertSound } from "./alertSound";
  * morning's blasts as if they just fired.
  */
 
-const POLL_MS = 3000;
+/**
+ * Blast poll cadence. The feed is a lookback window over file reads, not a
+ * fire-once queue: a blast stays readable for `lookbackMin` (30 min here), so
+ * polling every 5 s loses nothing and still lands inside the 10 s window that
+ * raises it. 5 s cuts steady-state requests 40% vs the old 3 s; the poll also
+ * pauses while the tab is hidden.
+ */
+export const BLAST_POLL_MS = 5_000;
 const ALERT_TTL_MS = 120_000;
 
 /**
@@ -130,8 +138,8 @@ export function useNiftyBlasts(enabled: () => boolean, opts: BlastOptions = {}):
       }
     };
 
-    const load = () => {
-      void fetchNiftyBlasts(lookbackMin, 40, controller.signal).then((rows) => {
+    const load = () =>
+      fetchNiftyBlasts(lookbackMin, 40, controller.signal).then((rows) => {
         if (!alive) return;
         // Prime on the first successful poll EVEN IF EMPTY: arming on a
         // non-empty list would swallow the first real blast of the session.
@@ -171,13 +179,18 @@ export function useNiftyBlasts(enabled: () => boolean, opts: BlastOptions = {}):
           setBlast(null);
         }, ALERT_TTL_MS);
       });
-    };
 
-    load();
-    const id = setInterval(load, POLL_MS);
+    // One shared timer for the whole loop: it skips a tick while the previous
+    // request is in flight and pauses while the tab is hidden (catch-up poll
+    // on visible). `document` is absent under node-env unit tests.
+    const pollTimer = new PollTimer(load, {
+      pauseWhenHidden: typeof document !== "undefined",
+    });
+    pollTimer.start(BLAST_POLL_MS);
+    pollTimer.tick();
     onCleanup(() => {
       alive = false;
-      clearInterval(id);
+      pollTimer.stop();
       controller.abort();
       if (timer) clearTimeout(timer);
       timer = null;
