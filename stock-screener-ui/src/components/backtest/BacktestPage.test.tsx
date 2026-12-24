@@ -1342,6 +1342,106 @@ describe("BacktestPage URL state", () => {
     await waitFor(() => expect(screen.getByTestId("backtest-url-banner")).toBeInTheDocument());
     expect(getBacktestState().days).toBe(DEFAULT_DAYS);
   });
+
+  it("loads the shared EMA_CROSS p= link as EMA 9/21 Cross Template, never ORB", async () => {
+    // Exact compressed link reported for /backtest?p=... showing ORB instead of EMA cross.
+    const sharedQuery =
+      "?p=N4IgbiBcIBwIwAYCGA2OBTArAWhQ962ALEukdkgMYDsARtgMwBMCMKDtiMAJpSADQgAnlADaIABIARAGIBhAEIBBAHIBpEAF1BAJyigAzgBcA9gAcA%2BgBsTBgxbOUjUOIPQA7JLSvoLBgBYmOkYGUEY6AK7oAL6CodDoALZIFpQ6tqHRQA";
+    const variationId = "810a61e5-60ee-4ae4-ac7b-320863b108dc";
+    const strategies = [
+      { id: "orb", name: "Opening Range Breakout", description: "", params: [] },
+      { id: "ema_cross", name: "EMA Crossover", description: "", params: [] },
+    ];
+    const variations = [
+      {
+        id: variationId,
+        internal_id: 9,
+        name: "EMA 9/21 Cross Template",
+        strategy_type: "EMA_CROSS",
+        description: "",
+        is_template: true,
+        is_default: false,
+        ema_fast_period: 9,
+        ema_slow_period: 21,
+        stop_loss_pct: 0.5,
+        enable_shorts: false,
+      },
+    ];
+    expect(decodeConfig(new URLSearchParams(sharedQuery).get("p")!)).toEqual({
+      variation: variationId,
+      symbols: ["HDFCBANK"],
+      params: { stop_loss_pct: 1, enable_shorts: true },
+      strategy: "ema_cross",
+    });
+
+    setStrategies(strategies as never);
+    setVariations(variations as never);
+    setUrl(sharedQuery);
+    mountPage(false);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-preset-label")).toHaveTextContent(
+        "EMA 9/21 Cross Template (EMA Crossover)",
+      ),
+    );
+    expect(screen.queryByTestId("backtest-url-banner")).not.toBeInTheDocument();
+    const state = getBacktestState();
+    // Links may carry the legacy UUID while selected state uses the short id.
+    const selectedVariation = variations.find(
+      (v) => v.id === state.selectedVariation || String(v.internal_id) === state.selectedVariation,
+    );
+    expect(selectedVariation?.name).toBe("EMA 9/21 Cross Template");
+    expect(selectedVariation?.strategy_type).toBe("EMA_CROSS");
+    expect(state.selectedStrategy).toBe("ema_cross");
+    expect(state.selectedSymbols).toEqual(["HDFCBANK"]);
+    expect(state.params).toMatchObject({
+      ema_fast_period: 9,
+      ema_slow_period: 21,
+      stop_loss_pct: 1,
+      enable_shorts: true,
+    });
+    expect(state.params).not.toHaveProperty("or_minutes");
+    expect(state.params).not.toHaveProperty("sl_pct");
+    expect(configProbe.props.at(-1)?.selectedStrategy).toBe("ema_cross");
+    expect(configProbe.props.at(-1)?.selectedVariation).toBe(state.selectedVariation);
+
+    cleanup();
+    render(() => (
+      <UIProvider>
+        <RealBacktestConfig
+          strategies={strategies as never}
+          variations={variations as never}
+          selectedStrategy={state.selectedStrategy}
+          selectedVariation={state.selectedVariation}
+          params={state.params}
+          selectedSymbols={state.selectedSymbols}
+          days={state.days}
+          includeCosts={state.includeCosts}
+          isRunning={false}
+          saveToHistory
+          onStrategyChange={() => {}}
+          onVariationChange={() => {}}
+          onParamChange={() => {}}
+          onDaysChange={() => {}}
+          onIncludeCostsChange={() => {}}
+          onSaveToHistoryChange={() => {}}
+          onSymbolsChange={() => {}}
+          onReset={() => {}}
+          onRun={() => {}}
+          onRunAndSave={() => {}}
+          hideRunActions
+        />
+      </UIProvider>
+    ));
+    expect(screen.getByText("Fast EMA Period")).toBeInTheDocument();
+    expect(screen.getByText("Slow EMA Period")).toBeInTheDocument();
+    expect(within(screen.getByTestId("param-ema_fast_period")).getByRole("spinbutton")).toHaveValue(9);
+    expect(within(screen.getByTestId("param-ema_slow_period")).getByRole("spinbutton")).toHaveValue(21);
+    expect(within(screen.getByTestId("param-stop_loss_pct")).getByRole("spinbutton")).toHaveValue(1);
+    expect(screen.getByTestId("param-enable_shorts")).toBeInTheDocument();
+    expect(screen.queryByTestId("param-or_minutes")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("param-sl_pct")).not.toBeInTheDocument();
+  });
 });
 
 describe("BacktestPage chart/trades symbol invariant (D12)", () => {
