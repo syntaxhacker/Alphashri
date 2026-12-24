@@ -720,6 +720,226 @@ function mergeLiveHits(
 }
 
 /**
+ * Reconnect delays for the live results tail. `/results/stream` answers one
+ * page per response and closes it, so a live tail is a loop of short streams:
+ * the 3s base matches the poll it replaces, backs off while reconnects bring
+ * nothing new, and resets as soon as a connection merges a new/changed row.
+ * Bounded: a dead backend is retried every 15s, never hammered.
+ */
+export const LIVE_TAIL_BACKOFF_MS = [3000, 5000, 10_000, 15_000] as const;
+/** Hidden-tab wait; a `visibilitychange` wakes it early. */
+const LIVE_TAIL_HIDDEN_WAIT_MS = 60_000;
+/** Recheck while a regular results load owns the feed (see `runLiveResultsTail`). */
+const LIVE_TAIL_BUSY_WAIT_MS = 250;
+
+interface LiveResultsTail {
+  refs: number;
+  stopped: boolean;
+  controller: AbortController | null;
+  sleepTimer: ReturnType<typeof setTimeout> | null;
+  wake: (() => void) | null;
+  attempt: number;
+  byIdentity: Map<string, PatternHitDTO>;
+  removeVisibility: (() => void) | null;
+}
+
+let liveResultsTail: LiveResultsTail | null = null;
+
+/** One interruptible delay shared by the tail loop (visibility aborts it early). */
+function sleepLiveTail(tail: LiveResultsTail, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      if (tail.sleepTimer !== null) clearTimeout(tail.sleepTimer);
+      tail.sleepTimer = null;
+      tail.wake = null;
+      resolve();
+    };
+    tail.wake = done;
+    tail.sleepTimer = setTimeout(done, ms);
+  });
+}
+
+/**
+ * One `/results/stream` response: coalesce its items like a normal load, then
+ * merge them by identity. Never replaces the list (a regular load owns that,
+ * and aborts this connection first), so a reconnect can only add/update rows.
+ * Returns true when the painted feed actually changed.
+ */
+async function streamLiveResultsOnce(
+  tail: LiveResultsTail,
+  query: PatternsQuery,
+): Promise<boolean> {
+  const controller = new AbortController();
+  tail.controller = controller;
+  const uiSort = state.filters.sort;
+  const timeframe = state.timeframe;
+  let pending: PatternHitDTO[] = [];
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  let changed = false;
+  const current = (): boolean =>
+    !tail.stopped && liveResultsTail === tail && tail.controller === controller;
+
+  const flush = (): void => {
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    if (!current()) return;
+    const batch = pending;
+    pending = [];
+    if (batch.length === 0) return;
+    if (liveBellSeedPending) liveBellSeedPending = false;
+    const merged = mergeLiveHits(state.results, batch, uiSort, tail.byIdentity, false);
+    // An unchanged re-send (the server replays the page on every reconnect)
+    // returns the same array: no patch, no downstream render.
+    if (merged === state.results) return;
+    changed = true;
+    patch({ results: merged });
+  };
+  const scheduleFlush = (): void => {
+    if (flushTimer !== null) return;
+    flushTimer = setTimeout(flush, LIVE_STREAM_FLUSH_MS);
+  };
+  const armIdle = (): void => {
+    if (idleTimer !== null) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => controller.abort(), RESULTS_STREAM_IDLE_TIMEOUT_MS);
+  };
+
+  try {
+    armIdle();
+    await streamResults(query, {
+      signal: controller.signal,
+      onMeta: (meta) => {
+        if (!current()) return;
+        armIdle();
+        patch({
+          total: meta.total ?? 0,
+          // A re-parsed but equal summary must not wake its subscribers.
+          summary:
+            meta.summary && !deepEqual(meta.summary, state.summary)
+              ? meta.summary
+              : state.summary,
+          dataThrough: meta.data_through ?? state.dataThrough,
+        });
+      },
+      onItem: (item) => {
+        if (!current()) return;
+        armIdle();
+        maybeNotifyLiveBell(item);
+        if (!passesResultFilters(item, state.filters, timeframe)) return;
+        pending.push(item);
+        scheduleFlush();
+      },
+      onDone: flush,
+      onError: flush,
+    });
+  } catch {
+    // `streamResults` reports failures via `onError` and never throws in
+    // production; swallow anyway so one bad connection cannot kill the tail
+    // loop — the finally below flushes buffered items and the caller
+    // reconnects with backoff.
+  } finally {
+    // Aborted (release, hidden tab, superseding load, idle): the page is
+    // re-sent on reconnect, so buffered items are dropped, never half-merged.
+    if (!controller.signal.aborted) flush();
+    if (flushTimer !== null) clearTimeout(flushTimer);
+    if (idleTimer !== null) clearTimeout(idleTimer);
+    if (tail.controller === controller) tail.controller = null;
+  }
+  return changed;
+}
+
+async function runLiveResultsTail(tail: LiveResultsTail): Promise<void> {
+  while (!tail.stopped && liveResultsTail === tail) {
+    if (document.visibilityState === "hidden") {
+      await sleepLiveTail(tail, LIVE_TAIL_HIDDEN_WAIT_MS);
+      continue;
+    }
+    // A regular load owns the feed while it streams (it replaces the list);
+    // merging into its half-built window would interleave two identity maps.
+    if (state.streaming) {
+      await sleepLiveTail(tail, LIVE_TAIL_BUSY_WAIT_MS);
+      continue;
+    }
+    // Add/update only: reseeding from the painted feed means a row a regular
+    // load dropped cannot come back as an "unchanged" re-send.
+    tail.byIdentity.clear();
+    for (const hit of state.results) tail.byIdentity.set(hitIdentity(hit), hit);
+    const changed = await streamLiveResultsOnce(tail, resolveResultsQuery({ offset: 0 }));
+    if (tail.stopped || liveResultsTail !== tail) return;
+    // `attempt` indexes the delay after a no-progress connection. Progress
+    // waits only the base delay and arms the next step, so an active feed
+    // stays responsive without paying the base delay twice in a row.
+    const delayIndex = changed ? 0 : tail.attempt;
+    const delay = LIVE_TAIL_BACKOFF_MS[Math.min(delayIndex, LIVE_TAIL_BACKOFF_MS.length - 1)];
+    tail.attempt = changed
+      ? Math.min(1, LIVE_TAIL_BACKOFF_MS.length - 1)
+      : Math.min(tail.attempt + 1, LIVE_TAIL_BACKOFF_MS.length - 1);
+    await sleepLiveTail(tail, delay);
+  }
+}
+
+function stopLiveResultsTail(tail: LiveResultsTail): void {
+  tail.stopped = true;
+  tail.controller?.abort();
+  tail.controller = null;
+  tail.wake?.();
+  tail.removeVisibility?.();
+  tail.removeVisibility = null;
+}
+
+/**
+ * Keep one live results stream open while the live pane is mounted.
+ *
+ * The server emits `meta` → `item`… → `done` for one page and closes the
+ * response, so this is a self-renewing loop, not a single request: connect
+ * with the active query, merge every item by identity (an unchanged re-send
+ * keeps its painted object and patches nothing), reconnect after
+ * `done`/`error` with bounded backoff, and abort on release or while the tab
+ * is hidden. Reference-counted: each caller gets its own stop function.
+ */
+export function startLiveResultsTail(): () => void {
+  if (!liveResultsTail) {
+    const tail: LiveResultsTail = {
+      refs: 0,
+      stopped: false,
+      controller: null,
+      sleepTimer: null,
+      wake: null,
+      attempt: 0,
+      byIdentity: new Map(),
+      removeVisibility: null,
+    };
+    liveResultsTail = tail;
+    const onVisibility = (): void => {
+      if (tail.stopped) return;
+      if (document.visibilityState === "hidden") {
+        tail.controller?.abort();
+        return;
+      }
+      // Back in the foreground: skip the remaining backoff.
+      tail.attempt = 0;
+      tail.wake?.();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    tail.removeVisibility = () => document.removeEventListener("visibilitychange", onVisibility);
+    void runLiveResultsTail(tail);
+  }
+  const tail = liveResultsTail;
+  tail.refs += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    tail.refs = Math.max(0, tail.refs - 1);
+    if (tail.refs > 0) return;
+    if (liveResultsTail === tail) liveResultsTail = null;
+    stopLiveResultsTail(tail);
+  };
+}
+
+/**
  * `universe|timeframe` combinations we have already auto-requested a scan for
  * this session. Prevents repeatedly resubmitting a scan while an empty result
  * set is being viewed for a combo that genuinely has no hits yet.
@@ -1228,6 +1448,10 @@ async function loadResultsImpl(
 
   const generation = ++resultsGeneration;
   resultsStreamController?.abort();
+  // The live tail shares this feed: a regular load supersedes its connection
+  // so two merges never interleave (the tail reconnects with the new query
+  // once this load settles).
+  liveResultsTail?.controller?.abort();
   const controller = new AbortController();
   resultsStreamController = controller;
   inFlightQuerySig = sig;
@@ -2359,6 +2583,12 @@ export function resetChartPatternsState(): void {
   stopPolling();
   resultsStreamController?.abort();
   resultsStreamController = null;
+  if (liveResultsTail) {
+    const tail = liveResultsTail;
+    liveResultsTail = null;
+    tail.refs = 0;
+    stopLiveResultsTail(tail);
+  }
   inflight = 0;
   resultsGeneration = 0;
   summaryGeneration = 0;
