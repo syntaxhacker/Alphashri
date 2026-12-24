@@ -972,7 +972,7 @@ export async function fetchWatch(
     `${CHART_PATTERNS_BASE}/watch${buildWatchQuery(query)}`,
     "Failed to fetch breakout watch",
     "Breakout watch timed out",
-    { signal, timeoutMs: WATCH_FETCH_TIMEOUT_MS, preserveSignalShape: true },
+    { signal, timeoutMs: WATCH_FETCH_TIMEOUT_MS },
   );
   return { ...data, items: data.items ?? [] };
 }
