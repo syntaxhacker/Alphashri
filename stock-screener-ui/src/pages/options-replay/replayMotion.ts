@@ -13,6 +13,9 @@
  *    `transition-property`, returning a no-op when the OS asks for less motion.
  */
 import * as palette from "@/ui/palette";
+import { prefersReducedMotion } from "@/utils/motion";
+
+export { prefersReducedMotion };
 
 export type ReplayMotionKind = "playhead" | "tile" | "button" | "state" | "flow";
 
@@ -46,18 +49,6 @@ const PRESETS: Record<ReplayMotionKind, string> = {
 export function transitionClass(kind: ReplayMotionKind): string {
   if (prefersReducedMotion()) return "";
   return PRESETS[kind] ?? "";
-}
-
-const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
-
-/** Lazily reads matchMedia so importing this module is SSR / test safe. */
-export function prefersReducedMotion(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-  try {
-    return window.matchMedia(REDUCED_MOTION_QUERY).matches;
-  } catch {
-    return false;
-  }
 }
 
 /**

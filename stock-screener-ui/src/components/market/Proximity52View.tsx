@@ -43,12 +43,30 @@ import {
 import { contrastRatio } from "@/utils/contrast";
 import { loadEchartsMini } from "@/utils/loadEcharts";
 import { displaySymbol } from "@/config/tvSymbols";
-import { hasLogo, logoUrl } from "@/config/logos";
+import { marketCapCrForVisualization } from "@/config/marketUniverses";
+import { escapeHtml } from "@/utils/html";
+import { createLogoHrefResolver, safeLogoid } from "@/utils/logoHref";
 import { fetchSymbolChart } from "@/api/chartPatterns";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VisEmpty, VisFrame, VisToolbar } from "./vis/VisFrame";
+import {
+  initialPercentileXWindow,
+  withoutInitialXWindow,
+  zeroBasedAxisExtent,
+} from "./vis/scatterMath";
 import { formatSignedPct, isFiniteNumber, robustScaleMax } from "./vis/visScale";
+import {
+  visAxisLabel,
+  visAxisLine,
+  visGrid,
+  visRestoreToolbox,
+  visScatterDataZoom,
+  visSplitLine,
+  visTooltipChrome,
+} from "./vis/eChartsOption";
+
+const resolveLogoHref = createLogoHrefResolver();
 
 const EMPTY: MarketRow[] = [];
 
@@ -99,19 +117,9 @@ export const PROXIMITY52_BANDS: ReadonlyArray<{ id: Proximity52Band; label: stri
     { id: "far", label: ">3% below", color: VIZ_MUTED },
   ];
 
-/**
- * Cap used for chart area and logo rank (₹ Cr). USD rows carry
- * marketCapUsdB with marketCapCr null (see MarketRow), so those convert at
- * ~₹8,300 Cr per $1B — Trend's factor; only relative ranking within one
- * universe matters. Local copy of Trend's trendCapOf (not refactored now).
- */
-const USD_B_TO_CR = 8300;
+/** Cap used for chart area and logo rank on the common ₹ Cr visualization scale. */
 export function proximity52CapOf(row: MarketRow): number | null {
-  const cr = finite(row?.marketCapCr);
-  if (cr !== null && cr > 0) return cr;
-  const usdB = finite(row?.marketCapUsdB);
-  if (usdB !== null && usdB > 0) return usdB * USD_B_TO_CR;
-  return null;
+  return marketCapCrForVisualization(row);
 }
 
 /**
@@ -360,15 +368,6 @@ export function proximity52PointSize(cap: number | null | undefined, maxCap: num
   );
 }
 
-/** A throwing logos helper must never take the chart down: degrade to no logo. */
-function safeLogoid(logoid: unknown): string | null {
-  try {
-    return hasLogo(logoid) ? logoid.trim() : null;
-  } catch {
-    return null;
-  }
-}
-
 export interface Proximity52Point {
   name: string;
   sym: string;
@@ -441,77 +440,20 @@ export function buildProximity52Points(rows: MarketRow[]): {
   };
 }
 
-const escapeHtml = (value: string): string =>
-  String(value ?? "").replace(/[&<>"']/g, (ch) => {
-    const escaped: Record<string, string> = {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    };
-    return escaped[ch] ?? ch;
-  });
-
-const logoHrefCache = new Map<string, string>();
-const resolveLogoHref = (logoid: string): string => {
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const key = `${origin}|${logoid}`;
-  const cached = logoHrefCache.get(key);
-  if (cached !== undefined) return cached;
-  const href = origin ? new URL(logoUrl(logoid), origin).href : logoUrl(logoid);
-  logoHrefCache.set(key, href);
-  return href;
-};
-
-/** Axis extent snapped outward to `step`, always spanning 0 so the high line is visible. */
-function proximity52AxisExtent(values: number[], step: number): [number, number] {
-  const finiteValues = values.filter(isFiniteNumber);
-  if (finiteValues.length === 0) return [-step, step];
-  const lo = Math.min(0, ...finiteValues);
-  const hi = Math.max(0, ...finiteValues);
-  const snappedLo = Math.floor(lo / step) * step;
-  const snappedHi = Math.ceil(hi / step) * step;
-  if (snappedLo === snappedHi) return [snappedLo - step, snappedHi + step];
-  return [snappedLo, snappedHi];
-}
-
 export const PROXIMITY52_X_AXIS_STEP = 5;
 export const PROXIMITY52_X_WINDOW_MIN_POINTS = 20;
 export const PROXIMITY52_X_WINDOW_FLOOR = 5;
 
-// Linear-interpolation percentile over an ascending array — same convention
-// as Trend's trendPercentileOfSorted (local copy; Trend is not refactored now).
-function proximity52PercentileOfSorted(sorted: number[], p: number): number {
-  const rank = p * (sorted.length - 1);
-  const lo = Math.floor(rank);
-  const hi = Math.ceil(rank);
-  if (lo === hi) return sorted[lo]!;
-  return sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (rank - lo);
-}
-
-/**
- * Initial X zoom window: p2–p98 of the plotted signed gaps snapped outward
- * to the axis step, expanded to span 0 with a ±floor guard, then clamped
- * inside the full extent. Local copy of Trend's trendInitialXWindow pattern
- * on the signed-gap values (duplication accepted; Trend untouched now).
- */
+/** Initial p2–p98 X window, snapped outward and clamped to the full extent. */
 export function proximity52InitialXWindow(
   values: readonly number[],
   fullExtent: readonly [number, number],
 ): [number, number] {
-  const [fullLo, fullHi] = fullExtent;
-  const sorted = values.filter(isFiniteNumber).slice().sort((a, b) => a - b);
-  if (sorted.length < PROXIMITY52_X_WINDOW_MIN_POINTS) return [fullLo, fullHi];
-  const snappedLo =
-    Math.floor(proximity52PercentileOfSorted(sorted, 0.02) / PROXIMITY52_X_AXIS_STEP) *
-    PROXIMITY52_X_AXIS_STEP;
-  const snappedHi =
-    Math.ceil(proximity52PercentileOfSorted(sorted, 0.98) / PROXIMITY52_X_AXIS_STEP) *
-    PROXIMITY52_X_AXIS_STEP;
-  const lo = Math.max(fullLo, Math.min(0, snappedLo, -PROXIMITY52_X_WINDOW_FLOOR));
-  const hi = Math.min(fullHi, Math.max(0, snappedHi, PROXIMITY52_X_WINDOW_FLOOR));
-  return lo < hi ? [lo, hi] : [fullLo, fullHi];
+  return initialPercentileXWindow(values, fullExtent, {
+    step: PROXIMITY52_X_AXIS_STEP,
+    minPoints: PROXIMITY52_X_WINDOW_MIN_POINTS,
+    floor: PROXIMITY52_X_WINDOW_FLOOR,
+  });
 }
 
 /**
@@ -522,16 +464,7 @@ export function proximity52InitialXWindow(
 export function withoutProximity52InitialXWindow(
   option: ReturnType<typeof buildProximity52Option>,
 ): ReturnType<typeof buildProximity52Option> {
-  return {
-    ...option,
-    dataZoom: option.dataZoom.map((zoom) => {
-      if ((zoom as { xAxisIndex?: number }).xAxisIndex !== 0) return zoom;
-      const next: Record<string, unknown> = { ...(zoom as Record<string, unknown>) };
-      delete next.startValue;
-      delete next.endValue;
-      return next;
-    }),
-  } as ReturnType<typeof buildProximity52Option>;
+  return withoutInitialXWindow(option);
 }
 
 export const PROXIMITY52_MARK_LABEL_COLOR =
@@ -586,14 +519,14 @@ export function buildProximity52Option(
     return [{ ...point, symbol: "image://" + href, symbolSize: logoSizeForRank(rankIndex) }];
   });
   const plotGaps = [...data.map((point) => point.signedGap), ...ghosts.map((ghost) => ghost.signedGap)];
-  const [xMin, xMax] = proximity52AxisExtent(plotGaps, PROXIMITY52_X_AXIS_STEP);
+  const [xMin, xMax] = zeroBasedAxisExtent(plotGaps, PROXIMITY52_X_AXIS_STEP);
   const [xWindowLo, xWindowHi] = proximity52InitialXWindow(plotGaps, [xMin, xMax]);
-  const [yMin, yMax] = proximity52AxisExtent(
+  const [yMin, yMax] = zeroBasedAxisExtent(
     [...data.map((point) => point.change), ...ghosts.map((ghost) => ghost.change)],
     1,
   );
-  const axisLabel = { color: VIZ_MUTED, fontSize: typeSize("micro") };
-  const splitLine = { show: true, lineStyle: { color: VIZ_GRID, type: "dashed" as const } };
+  const axisLabel = visAxisLabel();
+  const splitLine = visSplitLine();
   const markLabel = {
     show: true,
     color: PROXIMITY52_MARK_LABEL_COLOR,
@@ -605,58 +538,11 @@ export function buildProximity52Option(
   return {
     backgroundColor: VIZ_BG,
     animation: false,
-    grid: { left: 16, right: 12, top: 24, bottom: 48, containLabel: true },
-    dataZoom: [
-      {
-        type: "inside",
-        xAxisIndex: 0,
-        startValue: xWindowLo,
-        endValue: xWindowHi,
-        zoomOnMouseWheel: true,
-        moveOnMouseMove: true,
-        moveOnMouseWheel: false,
-        preventDefaultMouseMove: true,
-      },
-      {
-        type: "inside",
-        yAxisIndex: 0,
-        zoomOnMouseWheel: true,
-        moveOnMouseMove: true,
-        moveOnMouseWheel: false,
-        preventDefaultMouseMove: true,
-      },
-      {
-        type: "slider",
-        xAxisIndex: 0,
-        startValue: xWindowLo,
-        endValue: xWindowHi,
-        height: 18,
-        bottom: 6,
-        showDetail: false,
-        brushSelect: false,
-        borderColor: VIZ_GRID,
-        fillerColor: alpha(VIZ_MUTED, 0.15),
-        handleStyle: { color: VIZ_MUTED, borderColor: VIZ_GRID },
-        textStyle: { color: VIZ_MUTED, fontSize: typeSize("micro") },
-      },
-    ],
-    toolbox: {
-      right: 8,
-      top: 2,
-      itemSize: 14,
-      itemGap: 6,
-      feature: {
-        restore: {
-          title: "Reset view",
-          iconStyle: { borderColor: VIZ_MUTED },
-        },
-      },
-    },
+    grid: visGrid(16, 12, 48),
+    dataZoom: visScatterDataZoom(18, [xWindowLo, xWindowHi]),
+    toolbox: visRestoreToolbox(),
     tooltip: {
-      trigger: "item",
-      backgroundColor: VIZ_PANEL,
-      borderColor: VIZ_GRID,
-      textStyle: { color: VIZ_TEXT, fontSize: typeSize("micro") },
+      ...visTooltipChrome(),
       formatter: (params: { data?: Proximity52Point }) => {
         const point = params?.data;
         if (!point || typeof point.signedGap !== "number") return "";
@@ -685,7 +571,7 @@ export function buildProximity52Option(
       nameGap: 22,
       nameTextStyle: axisLabel,
       axisLabel: { ...axisLabel, formatter: "{value}%" },
-      axisLine: { lineStyle: { color: VIZ_GRID } },
+      axisLine: visAxisLine(),
       splitLine,
     },
     yAxis: {
@@ -697,7 +583,7 @@ export function buildProximity52Option(
       nameGap: 18,
       nameTextStyle: axisLabel,
       axisLabel: { ...axisLabel, margin: 28 },
-      axisLine: { lineStyle: { color: VIZ_GRID } },
+      axisLine: visAxisLine(),
       splitLine,
     },
     series: [

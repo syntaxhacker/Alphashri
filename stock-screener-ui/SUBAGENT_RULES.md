@@ -398,42 +398,42 @@ Canonical source for model routing **and** concurrency — `AGENTS.md` and
 
 | Purpose | Model |
 |---|---|
-| **Default and only model for all subagent work** | `opencode-go/muse-ember-1.1-free` ("Muse Ember 1.1 Free") |
-| Never use | `commandcode/*`, or any other provider/model without explicit user approval |
-| If the current model is unavailable (overload/quota) | stop and report; do not substitute another model |
-| If the user changes the model | update this table first, then dispatch |
+| **Default for all subagent work** | **SESSION DEFAULT MODEL**, unless the user explicitly approves another model |
+| **Harness supports explicit selection** | Select the session default model; do not mix or substitute models |
+| **Harness only supports inheritance** | Omit the model override; inheriting the session default is correct |
+| **If the current model is unavailable (overload/quota)** | Stop and report; do not substitute another model without explicit user approval |
+| **If the user explicitly approves another model** | Record the approval and update this table before dispatch; do not mix or substitute models |
 
-- **Provider id:** pass the session provider's own id in `<providerID>/muse-ember-1.1-free` form (verify against your session provider/models list; never pass another provider's id — in the OpenCode Go harness this is `opencode-go/muse-ember-1.1-free`, which is what 35+ lanes ran successfully).
-- The user's standing instruction is **one model for every agent** — do not mix models
-  across a wave unless asked.
+- **Provider/model selection:** use the session provider and its session default model. Where explicit selection is supported, select that session default using the session provider's own id; where only inheritance is supported, omit the override. Never pass another provider/model without explicit user approval.
+- The user's standing instruction is **one model for every agent** — do not mix or substitute models across a wave; any different model requires explicit user approval.
 - **Every subagent must be dispatched in the background by default** (`background: true`).
   Foreground is allowed only when the user explicitly asks for a blocking result.
-- **Concurrency is at least 35 simultaneous subagents in parallel — a minimum of 35
-  per task** (current user limit; keep at least 35 lanes active, the pool full until
-  the task is done, and refill the pool as lanes report). Never let two owners touch
-  one file. If fewer than 35 disjoint write slices exist, fill the remaining lanes
-  with read-only research, audit or verification slices; never overlap ownership or
-  manufacture fake lanes to hit the number. On many-lane waves the main agent reports progress at milestones/blockers/final, not per-lane acknowledgements.
+- **Concurrency is a MAXIMUM of 10 active subagents per task.** At each lane transition, the main agent assesses the remaining disjoint work and decides whether backfill is useful or whether lanes should drain. The main agent may state that assessment and proceed with useful backfill within the cap without asking a confirmation question; the user can redirect at any time. One owner per file still applies.
+  Use genuine disjoint work slices; read-only research/audit/verification lanes may be used within the cap. Never manufacture lanes or exceed 10 active subagents, and never overlap ownership. Any backfill uses remaining disjoint work, replaces finished/interrupted lanes, and stays at or below 10.
+  On many-lane waves the main agent reports progress at milestones/blockers/final, not per-lane acknowledgements.
 - **Prefer reusing an existing owner session over spawning a new one:** send defects and
   follow-ups back to the subagent that owns those files (a follow-up keeps its context
   and file history). Spawn a new session only when a genuinely new file set needs an
-  owner, the previous session is unusable (deprecated model, closed), or its work is
+  owner, the previous session is unusable (closed or unavailable), or its work is
   done and independent verification needs a fresh reader.
 - **Poor mode (user-triggered).** When the user says **"we poor"**, no subagent may
   read/open/create/capture images or screenshots, and no image tools may be called.
   Verify programmatically only (tests, typecheck, lint, build, DOM/ARIA/text assertions).
   Do not claim a visual A+; state the gate is uncertified until the user changes it.
-- Free tiers return `Free usage limit reached` mid-task and can leave the tree half-edited.
+- If the session default model returns `Free usage limit reached` mid-task, the tree can be left half-edited.
   When that happens: report it and retry later or escalate that one agent, stating why;
-  the main agent edits only under the §1 `MAIN-AGENT EXCEPTION` protocol (user approval first).
+  do not substitute another model without explicit user approval; the main agent edits only under the §1 `MAIN-AGENT EXCEPTION` protocol (user approval first).
 - Verify every agent claim. Reports have asserted success while the page was blank, the
   build broken, or a test failing.
-- **Read this section before the first dispatch, not after.** It is the only place the
-  model and the concurrency minimum (floor) are defined, and `AGENTS.md` deliberately does not
-  restate them. Omitting `model` from a `subagent` call silently inherits the
-  session default — which is a *forbidden* model here — so "I didn't set a model" is
-  itself a rule violation, not a neutral default. State the model explicitly on every
-  call, or do not dispatch.
+- **Read this section before the first dispatch, not after.** It defines the
+  session-default-model and concurrency rules. Where the harness supports explicit selection,
+  select the session default model; where it only supports inheritance, omitting the model
+  override is correct. Do not mix or substitute models; another provider/model requires
+  explicit user approval. Concurrency is a MAXIMUM of 10 active subagents per task, using
+  the autonomous assess-and-proceed workflow above; one owner per file still applies.
+  Schedule integrated verification around the active pool and lane transitions rather than
+  requiring a permanently quiet pool; use planned verification windows and re-run affected
+  checks if files change during a run.
 
 ---
 
@@ -472,7 +472,7 @@ runtime bugs found (separate from type-only) · risks · blockers
 ```
 
 Author rules: one task per brief; explicit file lists; measurable acceptance; no implied
-follow-up work; state the model.
+follow-up work; state the session default model (or the model the user explicitly approved), without mixing or substituting models.
 
 ---
 

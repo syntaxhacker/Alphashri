@@ -1,9 +1,10 @@
 /**
- * Shared Sector × Period DOM grid behind Market "Sector × period" and the
- * Rotation multi-period heatmap. One row per sector/group, one column per
- * return period; the signed value is printed in every cell (self-legending)
- * and each column is normalised to its own extent — shown as "±x%" in the
- * column header — so a wide 1Y column cannot wash a quiet 1D column pale.
+ * Shared Sector × Period DOM grid behind Market "Sector × period", the
+ * Rotation multi-period heatmap, and sector tailwind window panels. One row
+ * per sector/group, one column per return period; the signed value is printed
+ * in every cell (self-legending) and each column is normalised to its own
+ * extent — shown as "±x%" in the column header — so a wide 1Y column cannot
+ * wash a quiet 1D column pale.
  *
  * Colour is the solid VIZ_SCALE_PNL ramp: a linear position between the
  * per-period max |median| bounds picks a stop directly (no √ curve, no
@@ -25,7 +26,12 @@ import {
   VIZ_TEXT,
 } from "@/ui/palette";
 import { compositeOver, pickTextColor } from "@/utils/contrast";
-import { formatSignedPct, robustScaleMax, vizPnlIndex } from "./vis/visScale";
+import {
+  formatSignedPct,
+  isFiniteNumber as finite,
+  robustScaleMax,
+  vizPnlIndex,
+} from "./vis/visScale";
 import { ROTATION_PERIODS, type RotationRow } from "@/types/rotation";
 import { useVerticalScrollCue } from "@/components/sector/rotation/useVerticalScrollCue";
 
@@ -48,7 +54,7 @@ export interface SectorPeriodRow {
   /** Full sector membership, including rows with no usable reading. */
   n: number;
   cells: SectorPeriodCell[];
-  /** Stable row id (RotationRow.id); Market rows leave this unset. */
+  /** Stable row id (RotationRow.id or a consumer's sector selection key). */
   id?: string;
 }
 
@@ -60,9 +66,6 @@ export interface SectorPeriodColumn {
 export type SectorPeriodColumnInput = string | { id: string; label?: string };
 export type SectorPeriodSortDirection = "asc" | "desc";
 export type SectorPeriodExtentMode = "per-period" | "shared";
-
-const finite = (value: unknown): value is number =>
-  typeof value === "number" && Number.isFinite(value);
 
 const countOf = (value: unknown): number =>
   finite(value) ? Math.max(0, Math.trunc(value)) : 0;
@@ -268,7 +271,7 @@ export interface SectorPeriodMatrixProps {
   firstColumnLabel?: string;
   emptyText?: string;
   className?: string;
-  /** Rotation selection: rows become buttons keyed by row.id. */
+  /** Selected row id; onSelect makes rows buttons that emit row.id. */
   selectedId?: string | null;
   onSelect?: (id: string) => void;
   showScrollCue?: boolean;

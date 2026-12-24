@@ -66,6 +66,7 @@ import {
   type AlertProximityQuote,
   type AlertProximityRuleInput,
 } from "./alertProximity";
+import { formatSignedPct, isFiniteNumber as finite } from "./vis/visScale";
 
 // Only reachable from the manage-alerts click, so it stays out of the panel
 // chunk until first use (ScreenerPage lazy-panel precedent).
@@ -184,13 +185,8 @@ const WATCHLIST_BULK_CSV_COLUMNS: CsvColumn[] = [
   { key: "alerts", header: "Alerts" },
 ];
 
-function finite(value: number | null | undefined): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
 function fmtPct(value: number | null | undefined): string {
-  if (!finite(value)) return DASH;
-  return `${value > 0 ? "+" : ""}${value.toFixed(2)}%`;
+  return formatSignedPct(value, { dash: DASH, normalizeZero: false });
 }
 
 function pctColor(value: number | null | undefined): "success" | "error" | undefined {

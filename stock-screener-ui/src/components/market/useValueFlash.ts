@@ -2,6 +2,8 @@ import { animate, stagger } from "animejs";
 import { createEffect, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
 import { BG, NEGATIVE, POSITIVE, SURFACE, SURFACE_ALT, TEXT } from "@/ui/palette";
 import { contrastRatio, parseColor } from "@/utils/contrast";
+import { prefersReducedMotion } from "@/utils/motion";
+import { isFiniteNumber } from "./vis/visScale";
 
 /**
  * Text-only flash for cells that update on a market snapshot tick.
@@ -32,17 +34,7 @@ export const VALUE_FLASH_STAGGER_MS = 4;
 /** At most this many column groups animate at once; the rest land instantly. */
 export const MAX_CONCURRENT_VALUE_FLASHES = 6;
 
-const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
-
-/** Same media query check the other market motion surfaces use. */
-export function prefersReducedMotion(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-  try {
-    return window.matchMedia(REDUCED_MOTION_QUERY).matches;
-  } catch {
-    return false;
-  }
-}
+export { prefersReducedMotion };
 
 export interface ValueFlashOptions {
   /** Stable identity: row symbol + column id. Never a DOM index. */
@@ -90,10 +82,6 @@ const pending = new Map<CellRecord, ValueFlashDirection>();
 let flushScheduled = false;
 let activeRuns = 0;
 let runSequence = 0;
-
-function isFiniteNumber(value: number | null | undefined): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
 
 /** The tint a direction implies on a neutral cell: green up, red down. */
 function directionTint(direction: ValueFlashDirection): string {

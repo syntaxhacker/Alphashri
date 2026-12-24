@@ -21,13 +21,9 @@ import { formatCurrencyCompact, formatNumber } from "../../utils/ui-helpers";
 import { DashCell } from "../common/tableCells";
 import { formatScore } from "../patterns/patternFormat";
 import { useValueFlash } from "./useValueFlash";
+import { formatSignedPct, isFiniteNumber as finite } from "./vis/visScale";
 
 const DASH = "–";
-
-// A cached snapshot can carry NaN/undefined for a field TV did not return;
-// `=== null` alone let those reach `toFixed` as "NaN%" or "undefined%".
-const finite = (value: number | null | undefined): value is number =>
-  typeof value === "number" && Number.isFinite(value);
 
 /** Cells derive their descriptor from the row's own currency, never the tab. */
 function rowDescriptor(row: MarketRow): MarketUniverseDescriptor {
@@ -35,9 +31,7 @@ function rowDescriptor(row: MarketRow): MarketUniverseDescriptor {
 }
 
 function fmtPct(value: number | null | undefined, signed = true): string {
-  if (!finite(value)) return DASH;
-  const sign = signed && value > 0 ? "+" : "";
-  return `${sign}${value.toFixed(2)}%`;
+  return formatSignedPct(value, { dash: DASH, signed, normalizeZero: false });
 }
 
 function fmtNum(value: number | null | undefined, digits = 1): string {
@@ -95,7 +89,7 @@ const CAP_TIER_COLOR: Record<string, "primary" | "info" | "warning" | "success" 
   micro: "default",
 };
 
-/** Horizontal 52-week position bar (0–100), coloured by proximity to the high. */
+/** Horizontal 52-week position bar (0–100). */
 function Week52Bar(props: { row: MarketRow }) {
   const pos = () => props.row.pos52w;
   const clamped = () => Math.max(0, Math.min(100, pos()!));

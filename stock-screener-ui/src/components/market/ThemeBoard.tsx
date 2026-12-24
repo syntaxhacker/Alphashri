@@ -24,10 +24,11 @@ import {
 import { TZ_IST } from "@/config/constants";
 import { hasLogo, symbolLogoUrl } from "@/config/logos";
 import { displaySymbol } from "@/config/tvSymbols";
+import { REDUCED_MOTION_QUERY } from "@/utils/motion";
 import { SymbolLink } from "@/components/common/SymbolLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { marketColorRampCss, marketTileColor } from "./marketTreemap";
-import { robustScaleMax } from "./vis/visScale";
+import { formatSignedPct, isFiniteNumber as isValidPct, robustScaleMax } from "./vis/visScale";
 import { BarSpringBank } from "./themeBarSprings";
 import { fetchSectorGroups } from "@/api/sector";
 import { fetchThemeDetail } from "@/api/rotation";
@@ -129,15 +130,10 @@ export function asOfTime(raw: string | undefined): string {
 
 /** A quoted row with no change prints a dash, never a fabricated +0.00%. */
 const changeText = (value: number | null | undefined): string =>
-  typeof value === "number" && Number.isFinite(value)
-    ? `${value > 0 ? "+" : ""}${value.toFixed(2)}%`
-    : "—";
+  formatSignedPct(value, { normalizeZero: false });
 
 const breadthPct = (value: number | null | undefined): string =>
   typeof value === "number" && Number.isFinite(value) ? `${Math.round(value)}%` : "—";
-
-const isValidPct = (value: number | null | undefined): value is number =>
-  typeof value === "number" && Number.isFinite(value);
 
 /** Both sides missing reads plainly; a single missing side keeps its dash. */
 const breadthText = (group: SectorGroup): string => {
@@ -239,7 +235,7 @@ export function ThemeBoard(props: VisRenderProps) {
   const [boardAtBottom, setBoardAtBottom] = createSignal(false);
   const [boardOverflows, setBoardOverflows] = createSignal(false);
   const desktop = useMediaQuery("(min-width: 900px)", true);
-  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
   const detailId = createUniqueId();
 
   // One spring bank for every row bar: a data update retargets transform-only
@@ -359,10 +355,9 @@ export function ThemeBoard(props: VisRenderProps) {
     detailController?.abort();
   });
 
-  /** The panel's snapshot. India themes read the all-equity snapshot (curated
-   * members can sit outside the selected universe); the US board aggregates the
-   * selected US rows against the US taxonomy and never seeds from India's
-   * all_equity snapshot. */
+  /** Snapshot rows used to enrich detail members. India reads the all-equity
+   * snapshot (curated members can sit outside the selected universe); the US
+   * reads selected US rows and never seeds from India's all_equity snapshot. */
   const isUs = () => props.currency === "USD";
   const universe = () => {
     if (isUs()) return props.rows ?? [];
@@ -451,12 +446,10 @@ export function ThemeBoard(props: VisRenderProps) {
     return { quoted, noQuote, all: [...quoted, ...noQuote] };
   });
 
-  // Rows reconcile by theme key (a string), not by the group object: the
-  // registry panel polls `rows` every few seconds and hands back fresh objects,
-  // so an object-keyed For would replace every row on each poll (and drop focus
-  // from an interactive row). The keyed list keeps the DOM node while the row
-  // content updates in place from rowsByKey(). Name-less groups get an
-  // occurrence suffix so duplicate names still get distinct keys.
+  // Rows reconcile by theme key (a string), not by group object identity: a
+  // refetch hands back fresh objects, and the keyed list keeps each DOM node
+  // while rowsByKey() updates its content. Keys are disambiguated by occurrence
+  // so duplicate slugs and duplicate slug-less names remain distinct.
   const rowEntries = createMemo(() => {
     const seen = new Map<string, number>();
     return rows().map((group) => {
@@ -803,11 +796,11 @@ export function ThemeBoard(props: VisRenderProps) {
     </Box>
   );
 
-  // One bounded column owns the board: the scroll region is flex-1/min-h-0
-  // and the legend is its later flex-shrink-0 sibling in the same column, so
-  // the legend flows after the scrollport and can never paint over a row —
-  // the narrow detail frames showed it doing exactly that when the rows
-  // above it stretched past a squeezed scrollport.
+  // One bounded column owns the board: the region is flex-1/min-h-0, the
+  // scrollport shrinks inside it, and the legend is its later flex-shrink-0
+  // sibling in the same column, so the legend flows after the scrollport and
+  // can never paint over a row — the narrow detail frames showed it doing
+  // exactly that when the rows above it stretched past a squeezed scrollport.
   const BoardView = () => (
     <Box
       className="flex flex-1 min-h-0 min-w-0 flex-col"

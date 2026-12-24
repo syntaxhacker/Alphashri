@@ -6,15 +6,16 @@
  * aggregates (unfiltered) and the filtered-rows recompute mirroring
  * backend `_sector_period` — plus the toolbar/footnote chrome. Colour,
  * per-period extents, sorting and the grid itself live in the matrix:
- * each column is normalised to its own max |median| (printed as "±x%" in
- * its header), there is no legend ramp, and cells backed by <3 names fade.
+ * each column uses its own max |median|, capped at p90 when an outlier
+ * dominates (printed as "±x%" in its header), there is no legend ramp, and
+ * cells backed by <3 names fade.
  */
 import { Show, createMemo } from "solid-js";
 import { Box, Text, ToolbarRow } from "@/ui";
 import { VIZ_BG, VIZ_GRID, VIZ_MUTED, VIZ_TEXT } from "@/ui/palette";
 import type { VisRenderProps } from "./MarketMapView";
-import { VIS_EMPTY_CLASS } from "./vis/VisFrame";
-import { medianFinite } from "./vis/visScale";
+import { VisEmpty } from "./vis/VisFrame";
+import { isFiniteNumber as finite, medianFinite } from "./vis/visScale";
 import type { MarketRow } from "@/types/marketScreener";
 import {
   SectorPeriodMatrix,
@@ -49,9 +50,6 @@ export const SECTOR_PERIODS = [
   { id: "1M", label: "1M" },
 ] as const;
 export type SectorPeriodId = (typeof SECTOR_PERIODS)[number]["id"];
-
-const finite = (value: unknown): value is number =>
-  typeof value === "number" && Number.isFinite(value);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -185,9 +183,8 @@ export function sectorPeriodRowsFromRows(
 /**
  * Backend global extent when shipped (`aggregates.sector_period_extent`, an
  * `extent` sibling, or one on the `{ rows, extent }` block); `null` when
- * absent. Retained as a parser for shared-extent callers: the default
- * per-period colouring supersedes it — each column now scales to its own
- * max |median| over the displayed rows.
+ * absent. The Market view's per-period colouring supersedes it, using each
+ * column's max |median| over displayed rows with the matrix's outlier cap.
  */
 export function sectorPeriodAggregateExtent(input: unknown): number | null {
   if (!isRecord(input)) return null;
@@ -256,11 +253,7 @@ export function SectorPeriodView(props: SectorPeriodViewProps) {
       <Show
         when={sectors().length > 0}
         fallback={
-          <Box className={VIS_EMPTY_CLASS} data-testid="sector-period-empty">
-            <Text span size="sm" c={VIZ_MUTED}>
-              No sector period data.
-            </Text>
-          </Box>
+          <VisEmpty message="No sector period data." testId="sector-period-empty" />
         }
       >
         <SectorPeriodMatrix

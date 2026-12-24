@@ -1,13 +1,11 @@
 /**
- * Scale helpers shared by the Market Vis views that read the same P&L ramp.
- * Only implementations that were byte-identical in two or more views live here:
- * the √-curved money-flow ramp, the continuous RSI×ADX lerp, the breadth bars
- * and the market map's viridis fills keep their own modules because their
- * numbers genuinely differ.
+ * Shared numeric, formatting, and scale helpers for Market Vis and related
+ * market views. Ramps with view-specific numeric contracts remain in their
+ * owning modules.
  */
 import { VIZ_SCALE_PNL } from "@/ui/palette";
 
-/** VIZ_SCALE_PNL has nine stops; stop four is the neutral midpoint. */
+/** VIZ_SCALE_PNL has nine stops; index 4 is the neutral midpoint. */
 export const VIZ_PNL_NEUTRAL_INDEX = Math.floor(VIZ_SCALE_PNL.length / 2);
 
 export const isFiniteNumber = (value: unknown): value is number =>
@@ -15,12 +13,8 @@ export const isFiniteNumber = (value: unknown): value is number =>
 
 /**
  * Median of the finite readings only; a missing quote is not a zero.
- * Empty/all-non-finite (or nullish) input is `null`; even counts average the
- * two middles. Extracted from SectorPeriodView, whose semantics this keeps
- * byte-for-byte — the single median export for the market Vis views. The
- * owned Sector52BreadthView / marketBreadth locals are gone (their medians
- * now ship from backend aggregates); any divergent local copies remaining
- * in non-owned F11a files are refill work for that lane, not this function.
+ * Nullish, empty, or all-non-finite input returns `null`; even counts average
+ * the two middle values.
  */
 export function medianFinite(
   values: readonly (number | null | undefined)[] | null | undefined,
@@ -32,10 +26,9 @@ export function medianFinite(
 }
 
 /**
- * Zero-pinned stop on the loss → gain ramp. Range52 and Relative volume painted
- * the same index for the same change/extent before this was extracted.
+ * Zero-pinned loss → gain stop index for a signed position in [-1, 1]
+ * (clamped, then rounded).
  */
-/** Stop index for a signed ramp position in [-1, 1] (clamped, then rounded). */
 export function vizPnlIndex(t: number): number {
   const clamped = Math.max(-1, Math.min(1, t));
   return Math.round(((clamped + 1) / 2) * (VIZ_SCALE_PNL.length - 1));
@@ -56,7 +49,7 @@ export const SCALE_DOMINANCE_RATIO = 4;
  */
 export const SCALE_MIN_VALUES = 5;
 
-/** Nearest-rank-below percentile of an ascending array (`p` in [0, 1]). */
+/** Ascending-array percentile at index `floor(clampedP * (length - 1))`. */
 export function percentileOfSorted(sorted: readonly number[], p: number): number {
   if (sorted.length === 0) return Number.NaN;
   const clamped = Math.max(0, Math.min(1, p));
@@ -71,8 +64,8 @@ export function percentileOfSorted(sorted: readonly number[], p: number): number
  * keeps today's output byte for byte. When the largest reading is more than
  * {@link SCALE_DOMINANCE_RATIO} × the 90th percentile, returns p90 instead:
  * the outlier clamps to the rail and every other mark keeps a usable share.
- * p90 (not p95) because sector-level views may only have ~10 rows, where a
- * nearest-rank p95 is the maximum itself.
+ * p90 (not p95) avoids selecting the maximum for the small sector samples
+ * this helper targets.
  *
  * Non-finite and non-positive readings are ignored (a missing quote is not a
  * zero); `null` when nothing usable is left, so callers keep their fallback.
@@ -91,11 +84,21 @@ export function robustScaleMax(
   return max > SCALE_DOMINANCE_RATIO * p90 ? p90 : max;
 }
 
-/** Signed two-decimal percent, no "-0.00%", with a dash for a missing quote. */
-export function formatSignedPct(value: number | null): string {
-  if (!isFiniteNumber(value)) return "—";
-  const rounded = Math.abs(value) < 0.005 ? 0 : value;
-  return `${rounded > 0 ? "+" : ""}${rounded.toFixed(2)}%`;
+export interface FormatSignedPctOptions {
+  dash?: string;
+  signed?: boolean;
+  normalizeZero?: boolean;
+}
+
+/** Signed two-decimal percent with explicit legacy formatting contracts. */
+export function formatSignedPct(
+  value: number | null | undefined,
+  options: FormatSignedPctOptions = {},
+): string {
+  if (!isFiniteNumber(value)) return options.dash ?? "—";
+  const rounded = (options.normalizeZero ?? true) && Math.abs(value) < 0.005 ? 0 : value;
+  const sign = (options.signed ?? true) && rounded > 0 ? "+" : "";
+  return `${sign}${rounded.toFixed(2)}%`;
 }
 
 /** The inline legend swatch used by Relative volume and RSI×ADX. */

@@ -9,6 +9,7 @@ import {
   formatPrice,
   marketCapLabel,
   marketCapOf,
+  marketCapCrForVisualization,
   marketCapUnitLabel,
   marketUniverseDescriptor,
   marketUniverseOptions,
@@ -320,5 +321,24 @@ describe("marketUniverseTree", () => {
       expect(group.value.startsWith("group:")).toBe(true);
       expect(universeIds.has(group.value)).toBe(false);
     }
+  });
+});
+
+describe("marketCapCrForVisualization", () => {
+  test("prefers a positive crore value over the USD fallback", () => {
+    expect(marketCapCrForVisualization({ marketCapCr: 123, marketCapUsdB: 2 })).toBe(123);
+  });
+
+  test("converts USD billions to the shared chart scale", () => {
+    expect(marketCapCrForVisualization({ marketCapCr: null, marketCapUsdB: 2 })).toBe(16600);
+  });
+
+  test("rejects missing, non-positive and non-finite caps", () => {
+    expect(marketCapCrForVisualization({ marketCapCr: 0, marketCapUsdB: -1 })).toBeNull();
+    expect(marketCapCrForVisualization({ marketCapCr: Number.NaN, marketCapUsdB: Number.POSITIVE_INFINITY }))
+      .toBeNull();
+    expect(marketCapCrForVisualization({ marketCapCr: null, marketCapUsdB: null })).toBeNull();
+    expect(marketCapCrForVisualization(null)).toBeNull();
+    expect(marketCapCrForVisualization(undefined)).toBeNull();
   });
 });

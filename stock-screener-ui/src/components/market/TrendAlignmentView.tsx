@@ -14,7 +14,6 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { Box, SegmentedControl, Text, ToolbarRow, typeSize } from "@/ui";
 import {
-  alpha,
   VIZ_BG,
   VIZ_DOWN,
   VIZ_GRID,
@@ -27,12 +26,31 @@ import {
 import { contrastRatio } from "@/utils/contrast";
 import { loadEchartsMini } from "@/utils/loadEcharts";
 import { displaySymbol } from "@/config/tvSymbols";
-import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
+import { hasLogo, symbolLogoUrl } from "@/config/logos";
+import { marketCapCrForVisualization } from "@/config/marketUniverses";
+import { escapeHtml } from "@/utils/html";
+import { createLogoHrefResolver, safeLogoid } from "@/utils/logoHref";
 import { SymbolAvatar } from "../screener/SymbolAvatar";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VIS_EMPTY_CLASS, VIS_EMPTY_FILL_CLASS } from "./vis/VisFrame";
+import {
+  initialPercentileXWindow,
+  withoutInitialXWindow,
+  zeroBasedAxisExtent,
+} from "./vis/scatterMath";
 import { formatSignedPct, isFiniteNumber, robustScaleMax } from "./vis/visScale";
+import {
+  visAxisLabel,
+  visAxisLine,
+  visGrid,
+  visRestoreToolbox,
+  visScatterDataZoom,
+  visSplitLine,
+  visTooltipChrome,
+} from "./vis/eChartsOption";
+
+const resolveLogoHref = createLogoHrefResolver();
 
 export { formatSignedPct as formatTrendChange } from "./vis/visScale";
 
@@ -129,20 +147,9 @@ export function trendDist200Pct(
   return Number.isFinite(dist) ? dist : null;
 }
 
-/**
- * Cap used for chart area and logo rank. This is the marketCapCr field the
- * RSI×ADX/Swing scatters already size by; USD rows carry marketCapUsdB with
- * marketCapCr null (see MarketRow), so those convert at ~₹8,300 Cr per $1B —
- * only relative ranking within one universe matters, and a USD-only set
- * scales uniformly under that factor.
- */
-const USD_B_TO_CR = 8300;
+/** Cap used for chart area and logo rank on the common ₹ Cr visualization scale. */
 export function trendCapOf(row: MarketRow): number | null {
-  const cr = finite(row?.marketCapCr);
-  if (cr !== null && cr > 0) return cr;
-  const usdB = finite(row?.marketCapUsdB);
-  if (usdB !== null && usdB > 0) return usdB * USD_B_TO_CR;
-  return null;
+  return marketCapCrForVisualization(row);
 }
 
 export function toAlignmentRow(row: MarketRow): TrendAlignmentRow {
@@ -262,15 +269,6 @@ export function trendPointSize(cap: number | null | undefined, maxCap: number): 
   );
 }
 
-/** A throwing logos helper must never take the chart down: degrade to no logo. */
-function safeLogoid(logoid: unknown): string | null {
-  try {
-    return hasLogo(logoid) ? logoid.trim() : null;
-  } catch {
-    return null;
-  }
-}
-
 export interface TrendScatterPoint {
   name: string;
   sym: string;
@@ -342,41 +340,6 @@ export function buildTrendScatterPoints(rows: TrendAlignmentRow[]): {
   };
 }
 
-const escapeHtml = (value: string): string =>
-  String(value ?? "").replace(/[&<>"']/g, (ch) => {
-    const escaped: Record<string, string> = {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    };
-    return escaped[ch] ?? ch;
-  });
-
-const logoHrefCache = new Map<string, string>();
-const resolveLogoHref = (logoid: string): string => {
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const key = `${origin}|${logoid}`;
-  const cached = logoHrefCache.get(key);
-  if (cached !== undefined) return cached;
-  const href = origin ? new URL(logoUrl(logoid), origin).href : logoUrl(logoid);
-  logoHrefCache.set(key, href);
-  return href;
-};
-
-/** Axis extent snapped outward to `step`, always spanning 0 so the crosshair is visible. */
-function trendAxisExtent(values: number[], step: number): [number, number] {
-  const finiteValues = values.filter(isFiniteNumber);
-  if (finiteValues.length === 0) return [-step, step];
-  const lo = Math.min(0, ...finiteValues);
-  const hi = Math.max(0, ...finiteValues);
-  const snappedLo = Math.floor(lo / step) * step;
-  const snappedHi = Math.ceil(hi / step) * step;
-  if (snappedLo === snappedHi) return [snappedLo - step, snappedHi + step];
-  return [snappedLo, snappedHi];
-}
-
 /** X-axis tick step (%) the full extent and the initial window both snap to. */
 export const TREND_X_AXIS_STEP = 5;
 /** Below this many plotted points p2/p98 are just min/max — show the full extent. */
@@ -384,37 +347,16 @@ export const TREND_X_WINDOW_MIN_POINTS = 20;
 /** The initial window always spans at least ±this many percent (when the extent does). */
 export const TREND_X_WINDOW_FLOOR = 5;
 
-// Linear-interpolation percentile over an ascending array — same convention as
-// percentileOfSorted in MarketMapView (not imported: that module imports this one).
-function trendPercentileOfSorted(sorted: number[], p: number): number {
-  const rank = p * (sorted.length - 1);
-  const lo = Math.floor(rank);
-  const hi = Math.ceil(rank);
-  if (lo === hi) return sorted[lo]!;
-  return sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (rank - lo);
-}
-
-/**
- * Initial X zoom window: p2–p98 of the plotted dist200 values snapped outward
- * to TREND_X_AXIS_STEP, expanded to span 0 with a ±TREND_X_WINDOW_FLOOR guard,
- * then clamped inside the full extent. A +40% outlier therefore stays in the
- * data (and reachable via slider/zoom) without stretching the opening view.
- * Small/empty inputs fall back to the full extent.
- */
+/** Initial p2–p98 X window, snapped outward and clamped to the full extent. */
 export function trendInitialXWindow(
   values: readonly number[],
   fullExtent: readonly [number, number],
 ): [number, number] {
-  const [fullLo, fullHi] = fullExtent;
-  const sorted = values.filter(isFiniteNumber).slice().sort((a, b) => a - b);
-  if (sorted.length < TREND_X_WINDOW_MIN_POINTS) return [fullLo, fullHi];
-  const snappedLo =
-    Math.floor(trendPercentileOfSorted(sorted, 0.02) / TREND_X_AXIS_STEP) * TREND_X_AXIS_STEP;
-  const snappedHi =
-    Math.ceil(trendPercentileOfSorted(sorted, 0.98) / TREND_X_AXIS_STEP) * TREND_X_AXIS_STEP;
-  const lo = Math.max(fullLo, Math.min(0, snappedLo, -TREND_X_WINDOW_FLOOR));
-  const hi = Math.min(fullHi, Math.max(0, snappedHi, TREND_X_WINDOW_FLOOR));
-  return lo < hi ? [lo, hi] : [fullLo, fullHi];
+  return initialPercentileXWindow(values, fullExtent, {
+    step: TREND_X_AXIS_STEP,
+    minPoints: TREND_X_WINDOW_MIN_POINTS,
+    floor: TREND_X_WINDOW_FLOOR,
+  });
 }
 
 /**
@@ -428,16 +370,7 @@ export function trendInitialXWindow(
 export function withoutTrendInitialXWindow(
   option: ReturnType<typeof buildTrendOption>,
 ): ReturnType<typeof buildTrendOption> {
-  return {
-    ...option,
-    dataZoom: option.dataZoom.map((zoom) => {
-      if ((zoom as { xAxisIndex?: number }).xAxisIndex !== 0) return zoom;
-      const next: Record<string, unknown> = { ...(zoom as Record<string, unknown>) };
-      delete next.startValue;
-      delete next.endValue;
-      return next;
-    }),
-  } as ReturnType<typeof buildTrendOption>;
+  return withoutInitialXWindow(option);
 }
 
 export const TREND_MARK_LABEL_COLOR =
@@ -477,7 +410,7 @@ export function buildTrendOption(points: TrendScatterPoint[], narrow = false) {
     if (!href) return [];
     return [{ ...point, symbol: "image://" + href, symbolSize: logoSizeForRank(rankIndex) }];
   });
-  const [xMin, xMax] = trendAxisExtent(
+  const [xMin, xMax] = zeroBasedAxisExtent(
     data.map((point) => point.dist200),
     TREND_X_AXIS_STEP,
   );
@@ -487,12 +420,12 @@ export function buildTrendOption(points: TrendScatterPoint[], narrow = false) {
     data.map((point) => point.dist200),
     [xMin, xMax],
   );
-  const [yMin, yMax] = trendAxisExtent(
+  const [yMin, yMax] = zeroBasedAxisExtent(
     data.map((point) => point.change),
     1,
   );
-  const axisLabel = { color: VIZ_MUTED, fontSize: typeSize("micro") };
-  const splitLine = { show: true, lineStyle: { color: VIZ_GRID, type: "dashed" as const } };
+  const axisLabel = visAxisLabel();
+  const splitLine = visSplitLine();
   const markLabel = {
     show: true,
     color: TREND_MARK_LABEL_COLOR,
@@ -504,60 +437,13 @@ export function buildTrendOption(points: TrendScatterPoint[], narrow = false) {
   return {
     backgroundColor: VIZ_BG,
     animation: false,
-    grid: { left: 16, right: 12, top: 24, bottom: 48, containLabel: true },
-    dataZoom: [
-      {
-        type: "inside",
-        xAxisIndex: 0,
-        // Seed only: the axis keeps its full extent, so the slider/wheel can
-        // still reveal outliers beyond this percentile window.
-        startValue: xWindowLo,
-        endValue: xWindowHi,
-        zoomOnMouseWheel: true,
-        moveOnMouseMove: true,
-        moveOnMouseWheel: false,
-        preventDefaultMouseMove: true,
-      },
-      {
-        type: "inside",
-        yAxisIndex: 0,
-        zoomOnMouseWheel: true,
-        moveOnMouseMove: true,
-        moveOnMouseWheel: false,
-        preventDefaultMouseMove: true,
-      },
-      {
-        type: "slider",
-        xAxisIndex: 0,
-        startValue: xWindowLo,
-        endValue: xWindowHi,
-        height: 18,
-        bottom: 6,
-        showDetail: false,
-        brushSelect: false,
-        borderColor: VIZ_GRID,
-        fillerColor: alpha(VIZ_MUTED, 0.15),
-        handleStyle: { color: VIZ_MUTED, borderColor: VIZ_GRID },
-        textStyle: { color: VIZ_MUTED, fontSize: typeSize("micro") },
-      },
-    ],
-    toolbox: {
-      right: 8,
-      top: 2,
-      itemSize: 14,
-      itemGap: 6,
-      feature: {
-        restore: {
-          title: "Reset view",
-          iconStyle: { borderColor: VIZ_MUTED },
-        },
-      },
-    },
+    grid: visGrid(16, 12, 48),
+    // Seed only: the axis keeps its full extent, so the slider/wheel can
+    // still reveal outliers beyond this percentile window.
+    dataZoom: visScatterDataZoom(18, [xWindowLo, xWindowHi]),
+    toolbox: visRestoreToolbox(),
     tooltip: {
-      trigger: "item",
-      backgroundColor: VIZ_PANEL,
-      borderColor: VIZ_GRID,
-      textStyle: { color: VIZ_TEXT, fontSize: typeSize("micro") },
+      ...visTooltipChrome(),
       formatter: (params: { data?: TrendScatterPoint }) => {
         const point = params?.data;
         if (!point) return "";
@@ -580,7 +466,7 @@ export function buildTrendOption(points: TrendScatterPoint[], narrow = false) {
       nameGap: 22,
       nameTextStyle: axisLabel,
       axisLabel: { ...axisLabel, formatter: "{value}%" },
-      axisLine: { lineStyle: { color: VIZ_GRID } },
+      axisLine: visAxisLine(),
       splitLine,
     },
     yAxis: {
@@ -592,7 +478,7 @@ export function buildTrendOption(points: TrendScatterPoint[], narrow = false) {
       nameGap: 18,
       nameTextStyle: axisLabel,
       axisLabel: { ...axisLabel, margin: 28 },
-      axisLine: { lineStyle: { color: VIZ_GRID } },
+      axisLine: visAxisLine(),
       splitLine,
     },
     series: [
@@ -723,9 +609,6 @@ export function TrendAlignmentView(props: VisRenderProps) {
   const [filter, setFilter] = createSignal<TrendFilter>("all");
   const [limit, setLimit] = createSignal(TREND_ROW_LIMIT);
   // Chart is the default form; the Table choice persists across reloads.
-  // (Sibling Market→Vis controls such as the heatmap group/logo toggles are
-  // session-only signals in MarketMapView — no localStorage precedent there;
-  // the brief's fallback key is used so a Table pick survives a reload.)
   const [view, setView] = createSignal<TrendViewMode>(readTrendViewPreference());
   const selectView = (value: string) => {
     const next = normalizeTrendView(value);

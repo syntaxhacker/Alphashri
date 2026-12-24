@@ -7,6 +7,10 @@
 - **NEVER delete report artifacts** — anything under `reports/**` (figures, PNGs, HTML, CSV, JSON, scripts, notes) is kept, even after regeneration. Overwrite in place instead of `rm`-ing first. The user deletes their own reports.
 - **In Codespaces, NEVER write work into `/tmp`** (including `/tmp/opencode`) — the container's `/tmp` is wiped on a server/container restart mid-session and anything uncommitted there is gone (2026-12-22: a full ~170-file working tree was lost this way). Clone, script, log and keep artifacts under the persistent workspace (`/workspaces/...`), and commit/push early. Treat `/tmp` as unusable in Codespaces; see *Ephemeral filesystems and task artifacts* below.
 
+## ⚡ Mistral Vibe override
+
+**WHEN RUNNING FROM MISTRAL VIBE, the maximum is 4 ACTIVE SUBAGENTS (lower than the generic 10 cap) and subagents use the MISTRAL DEFAULT MODEL.** The Mistral default applies ONLY to Mistral Vibe sessions; non-Vibe harnesses retain their own session default and the generic rules. **This override applies throughout `AGENTS.md` and takes precedence over all existing generic 10/session-default sections, so they cannot conflict in Mistral Vibe sessions.**
+
 ## 🚫 Main Agent — Orchestration Only (ZERO IMPLEMENTATION)
 
 The main agent exists to scope, dispatch, review and integrate. It does not write the code, the tests, the styles, the configs, the generated spec, or the docs that ship with a task.
@@ -22,7 +26,7 @@ The main agent exists to scope, dispatch, review and integrate. It does not writ
 **The main agent MAY only:**
 1. read / search / inspect the tree and diff — no writes
 2. scope work and write subagent briefs (template: `SUBAGENT_RULES.md` §10)
-3. dispatch **a minimum of 35 subagents in parallel** and track their file ownership
+3. dispatch **a MAXIMUM of 10 active subagents per task** and track their file ownership. At each lane transition, the main agent assesses the remaining disjoint work and decides whether backfill is useful or whether lanes should drain. The main agent may state that assessment and proceed with useful backfill within the cap without asking a confirmation question; the user can redirect at any time. One owner per file still applies. Never manufacture lanes or exceed 10 active subagents.
 4. review diffs against the brief and the repo rules
 5. run verification commands — `bun run build`, `bun run lint`, `bun run typecheck`, targeted `npx vitest run <file>`, targeted `.venv/bin/python -m pytest <file> -q`, OpenAPI export + drift check, screenshot review
 6. integrate by **sending fixes back to the owning subagent**, never by editing the file itself
@@ -939,7 +943,7 @@ bun run perf:chart            # budget gate (exit 1 on blockers; add -- --report
 
 ## Integration & audit gates
 
-Large features fail at the seams, not in the lanes. A green lane report is not an integrated PR. Run these audits only when subagent lanes are quiet, and record the actual numbers in the PR body.
+Large features fail at the seams, not in the lanes. A green lane report is not an integrated PR. Schedule integrated verification around the active pool and lane transitions rather than requiring a permanently quiet pool; use planned verification windows and re-run affected checks if files change during a run, and record the actual numbers in the PR body.
 
 ### 1. Test audit
 - Every P0/P1 review finding gets a regression test named for the failure mode. A fix without a failing-first test does not close the finding.
@@ -968,7 +972,7 @@ Large features fail at the seams, not in the lanes. A green lane report is not a
 ### 4. Large-refactor orchestration
 - Dependency order: foundation lanes first (shared math, chart base, matrix primitives), then consumer lanes, then tests/evidence/docs. Do not let consumers invent their own primitives.
 - One owner per file set; list new files explicitly. Docs and rules are a separate lane.
-- Run **a minimum of 35 subagents in parallel per task**; keep at least 35 lanes active, refill the pool as lanes report, and never let two owners touch one file — fill extra lanes with read-only research/audit/verification slices instead of overlapping ownership.
+- **Concurrency is a MAXIMUM of 10 active subagents per task.** At each lane transition, the main agent assesses the remaining disjoint work and decides whether backfill is useful or whether lanes should drain. The main agent may state that assessment and proceed with useful backfill within the cap without asking a confirmation question; the user can redirect at any time. One owner per file still applies. Use genuine disjoint work slices; read-only research/audit/verification lanes may be used within the cap. Never manufacture lanes or exceed 10 active subagents, and never overlap ownership. Any backfill uses remaining disjoint work, replaces finished/interrupted lanes, and stays at or below 10.
 - Reserve one integration lane for cross-file wiring (API type → UI prop → tests). Product defects go back to the owning lane; the main agent merges and verifies, and is the sole git actor.
 - Remove agent artifacts (`*.log`, `tsc-*.txt`, `run-*.txt`) from the repo root before the first commit.
 - Do not commit lane-by-lane before A+ on UI work; one coherent commit/PR after the integrated gates and regrade.
@@ -1032,11 +1036,14 @@ Capture mechanics and manifest/URL checks: [`docs/SCREENSHOT_EVIDENCE.md`](./doc
 - See [MUTATION_TESTING.md](./MUTATION_TESTING.md) for advanced testing guide
 
 ## Agent Fleet / Subagent Routing
-- **Default and only subagent model: `opencode-go/subq-savant-1.4-free` (SubQ Savant 1.4 Free).** Every subagent call MUST pass `model: "opencode-go/subq-savant-1.4-free"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `commandcode/*` or any other provider/model without explicit approval. **Run a minimum of 35 subagents in parallel per task** (user limit, 2026-12-09; keep at least 35 lanes active and the pool full until the task is done — if fewer than 35 disjoint write slices exist, fill the remaining lanes with read-only research, audit or verification slices; never overlap ownership or manufacture fake lanes to hit the number). **Prefer reusing an existing owner session over spawning a new one:** send the defect back to the subagent that owns those files (a follow-up keeps its context and file history). Spawn a new session only when a genuinely new file set needs an owner, the previous session is unusable (deprecated model, closed), or its work is done and independent verification needs a fresh reader. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9`; do not keep a second copy of the pool here.
+- **Mistral Vibe override:** **WHEN RUNNING FROM MISTRAL VIBE, the maximum is 4 ACTIVE SUBAGENTS (lower than the generic 10 cap) and subagents use the MISTRAL DEFAULT MODEL.** The Mistral default applies ONLY to Mistral Vibe sessions; non-Vibe harnesses retain their own session default and the generic rules. **This override applies throughout `AGENTS.md` and takes precedence over all existing generic 10/session-default sections, including the generic rules below, so they cannot conflict in Mistral Vibe sessions.**
+- **Session default model:** Subagents use the **SESSION DEFAULT MODEL** unless the user explicitly approves another model; do not mix or substitute models. Where the harness supports explicit selection, select the session default; where it only supports inheritance, omitting an override is correct.
+- **Concurrency is a MAXIMUM of 10 active subagents per task.** At each lane transition, the main agent assesses the remaining disjoint work and decides whether backfill is useful or whether lanes should drain. The main agent may state that assessment and proceed with useful backfill within the cap without asking a confirmation question; the user can redirect at any time. One owner per file still applies. Use genuine disjoint work slices; read-only research/audit/verification lanes may be used within the cap. Never manufacture lanes or exceed 10 active subagents, and never overlap ownership. Any backfill uses remaining disjoint work, replaces finished/interrupted lanes, and stays at or below 10.
+- **Prefer reusing an existing owner session over spawning a new one:** send the defect back to the subagent that owns those files (a follow-up keeps its context and file history). Spawn a new session only when a genuinely new file set needs an owner, the previous session is unusable (closed or unavailable), or its work is done and independent verification needs a fresh reader. The canonical dispatch contract is `SUBAGENT_RULES.md §9`.
 - **Poor mode (user-triggered).** When the user says **"we poor"**, do not read/open/create/capture images or screenshots and do not call image tools. Verify programmatically only; state that the visual A+ gate is uncertified until the user changes it.
 - **Always dispatch subagents in the background by default** (`background: true`). Do not wait on a foreground subagent unless the user explicitly asks for a blocking result. Keep working on non-overlapping integration/tests; merge when each lane reports.
-- Free-tier quota is finite — if a free model returns `Free usage limit reached`, report it and retry later or escalate that one agent, stating why.
-- Escalate a single agent to a stronger model **only** for correctness-critical work (adversarial verification, final holdout) and state why.
+- If the session default model is unavailable or returns `Free usage limit reached`, report it and retry later or escalate that one agent, stating why; do not substitute another model without explicit user approval.
+- Correctness-critical work still uses the session default model; any different model requires explicit user approval.
 - Long-running loop protocol (waves, ledger, gates, **fill-honesty audit**) lives in the **`non-stop`** skill.
 
 ### Continuous improvement loop (MANDATORY for graded goals)
@@ -1054,13 +1061,10 @@ finished because time is up or CI is green on one lane. The loop runs until the 
 2. **Keep a live lane list.** At the start of every turn, read the ledger and state the list:
    `DONE / RUNNING / BLOCKED` per lane, with the exact files or metric owned. Never re-dispatch a
    lane that is already running, and never let two lanes own the same file set.
-3. **Dispatch several lanes in parallel.** One agent, one file set, one measurable outcome. The current
-   user limit is **a minimum of 35 active subagents in parallel**; keep at least 35 lanes active,
-   the pool full, and refill as each one reports (read-only research/audit/verification slices count
-   toward the 35 when disjoint write slices are fewer; never overlap ownership). Never let two owners touch one file. Pass the model explicitly (`model: "opencode-go/subq-savant-1.4-free"`). Give
+3. **Dispatch several lanes in parallel.** One agent, one file set, one measurable outcome. **Concurrency is a MAXIMUM of 10 active subagents per task.** At each lane transition, the main agent assesses the remaining disjoint work and decides whether backfill is useful or whether lanes should drain. The main agent may state that assessment and proceed with useful backfill within the cap without asking a confirmation question; the user can redirect at any time. One owner per file still applies. Use genuine disjoint work slices; read-only research/audit/verification lanes may be used within the cap. Never manufacture lanes or exceed 10 active subagents, and never overlap ownership. Any backfill uses remaining disjoint work, replaces finished/interrupted lanes, and stays at or below 10. Subagents use the **SESSION DEFAULT MODEL** unless the user explicitly approves another model; do not mix or substitute models. Where the harness supports explicit selection, select the session default; where it only supports inheritance, omitting an override is correct. Give
    each a self-contained brief with the token/API contract,
    the target mapping, verification commands and a required before/after count. The main agent keeps
-   working on non-overlapping review, gates or evidence only after the lane is quiet.
+   working on non-overlapping review, gates or evidence in windows scheduled around lane reports and the active pool.
 4. **Integrate small, verify by lane.** Review each report, run its targeted tests/typecheck/lint,
    then commit that lane on its own. Do not accumulate a 2,000-line unverified branch. A lane report
    without exact test counts is rejected.
@@ -1068,7 +1072,7 @@ finished because time is up or CI is green on one lane. The loop runs until the 
    the gate and the **last independently certified score**; the **current measured value** (not an
    opinion); the lane list; the concrete next gate; and any blocker. Use the honest form
    “8.0 certified / 9.0 required” rather than a self-awarded A+.
-6. **Run the integrated gates only with lanes quiet.** Then: typecheck, lint, affected tests, the
+6. **Schedule integrated verification around the active pool.** Use planned verification windows as lanes report rather than requiring a permanently quiet pool. Then: typecheck, lint, affected tests, the
    browser/a11y/visual evidence, and a fresh screenshot read-back at 1600×1000 (390 legacy/optional) for UI work. A
    passing unit test is not visual evidence.
 7. **Use one independent verifier, not the implementers.** The verifier scores the gate from source,
@@ -1088,7 +1092,7 @@ finished because time is up or CI is green on one lane. The loop runs until the 
 - **Protected paths.** Never edit `db/alphashri.db`, `.github/workflows/test.yml`, or unrelated files already dirty in the worktree.
 - **Return contract.** Report changes, files touched, the exact test command with pass/fail counts, and anything not done. A report without test counts is rejected.
 - **Review gate.** The main agent reviews each diff and reopens the owning subagent for product gaps. Reserve one integration lane for cross-file wiring (API type → UI prop → tests); cross-file stitching is not a product fix. Main runs the integrated suite + `oxlint` + `bun run build` + the UI guards before committing. Agents never commit.
-- **Free model pool:** owned by `SUBAGENT_RULES.md §9` — use the pool listed there, one model per independent scope.
+- **Session default model:** owned by `SUBAGENT_RULES.md §9` — use the session default for every subagent unless the user explicitly approves another model; do not mix or substitute models.
 
 ### CPU budget — check before heavy tests (MANDATORY)
 Vitest spawns a worker per file and a worker pool can saturate the box; a stranded worker once held **8.4 GB** and pushed an 8-core machine to **3% idle / load 72**, which silently turns every other gate into a timeout.
@@ -1225,9 +1229,9 @@ When a backend `Literal` mirrors a frontend registry (`colorBy`, universes, view
 
 `start.sh` runs without `--reload`. After editing `api/**`, run `./start.sh restart` before testing or debugging — the source can be correct while the server runs old code. Confirm with a real request, not by reading the file. Symptom: an error lists values that no longer exist in the source.
 
-## Gates are only trustworthy with lanes quiet
+## Schedule gates around the active pool
 
-Run test/typecheck/E2E gates when no other lane is writing; re-run before believing a red result. A failure that passes in isolation, or whose count changes between runs, is a concurrent edit — verify before fixing.
+Schedule test/typecheck/E2E gates in planned verification windows around the active pool rather than requiring a permanently quiet pool; re-run affected checks before believing a red result if files changed during the run. A failure that passes in isolation, or whose count changes between runs, may indicate a concurrent edit — verify before fixing.
 
 ## Release PRs and red-CI recovery (MANDATORY lessons)
 
