@@ -176,6 +176,21 @@ describe("setSelectedVariationId", () => {
     expect(getState().selectedVariation).toBe("v1");
   });
 
+  it("normalizes a known legacy UUID to its short id", () => {
+    setVariations([{
+      id: "uuid-orb",
+      internal_id: 11,
+      name: "ORB",
+      strategy_type: "ORB",
+      description: "",
+      is_template: false,
+      is_default: true,
+    }]);
+    setSelectedVariationId("uuid-orb");
+    expect(getState().selectedVariation).toBe("11");
+    expect(getState().selectedStrategy).toBe("orb");
+  });
+
   it("accepts null", () => {
     setSelectedVariationId(null);
     expect(getState().selectedVariation).toBeNull();
@@ -211,7 +226,7 @@ describe("setSelectedVariation", () => {
     setSelectedVariation("v1");
 
     const state = getState();
-    expect(state.selectedVariation).toBe("v1");
+    expect(state.selectedVariation).toBe("1");
     expect(state.selectedStrategy).toBe("orb");
     expect(state.params.or_minutes).toBe(30);
     // DB sl_pct/tp_pct land on the backend get_params keys (sl_pct /
@@ -352,6 +367,26 @@ describe("setSelectedVariation", () => {
     expect(state.params.take_profit_pct).toBe(1.2);
     expect(state.params.breakout_buffer_pct).toBe(0.3);
     expect(state.params.trade_size).toBe(100);
+  });
+
+  it("selects a known variation by its short id and maps strategy/params", () => {
+    setVariations([{
+      id: "v1",
+      internal_id: 1,
+      name: "ORB 30min",
+      strategy_type: "ORB",
+      description: "",
+      is_template: false,
+      is_default: true,
+      or_minutes: 30,
+      sl_pct: 0.5,
+    }]);
+    setSelectedVariation("1");
+    const state = getState();
+    expect(state.selectedVariation).toBe("1");
+    expect(state.selectedStrategy).toBe("orb");
+    expect(state.params.or_minutes).toBe(30);
+    expect(state.params.sl_pct).toBe(0.5);
   });
 
   it("sets only variation id when variation not found", () => {

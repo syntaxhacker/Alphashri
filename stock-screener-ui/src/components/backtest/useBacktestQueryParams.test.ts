@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, afterEach } from "vitest";
+import { cleanup, renderHook, waitFor } from "@solidjs/testing-library";
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from "lz-string";
 import {
   configToPayload,
@@ -9,10 +10,19 @@ import {
   payloadToUrl,
   sanitizeConfigPayload,
   urlToPayload,
+  useBacktestQueryParams,
   type BacktestConfigInput,
 } from "./useBacktestQueryParams";
-import { DEFAULT_DAYS, MAX_BACKTEST_DAYS } from "../../state/backtest";
+import {
+  DEFAULT_DAYS,
+  MAX_BACKTEST_DAYS,
+  getBacktestState,
+  resetBacktestState,
+  setSelectedVariation,
+  setVariations,
+} from "../../state/backtest";
 import { getStrategyDefaults } from "../../config/backtestDefaults";
+import { shortVariationId } from "../../utils/backtestVariationId";
 
 // Backend orb get_params defaults (orb.py) — the values URL stripping must
 // treat as defaults now that backtestDefaults is generated from the backend.
@@ -348,5 +358,99 @@ describe("configToPayload default stripping (backend defaults)", () => {
       params: { ...getStrategyDefaults("ema_cross"), timeframe: "15" },
     });
     expect(payload.params).toEqual({ timeframe: "15" });
+  });
+});
+
+const VARIATION_UUID = "810a61e5-60ee-4ae4-ac7b-320863b108dc";
+const VARIATIONS = [
+  {
+    id: VARIATION_UUID,
+    internal_id: 9,
+    name: "EMA 9/21 Cross Template",
+    strategy_type: "EMA_CROSS",
+    description: "",
+    is_template: true,
+    is_default: false,
+    ema_fast_period: 9,
+    ema_slow_period: 21,
+  },
+];
+const knownIds = () => new Set(VARIATIONS.flatMap((v) => [v.id, shortVariationId(v)]));
+
+describe("short backtest variation ids in shared links", () => {
+  afterEach(() => {
+    cleanup();
+    resetBacktestState();
+    window.history.replaceState(null, "", "/backtest");
+  });
+
+  test("configToPayload writes short ids for both short and legacy UUID state", () => {
+    const base = {
+      ...orbInput({ ...ORB_BACKEND_DEFAULTS }),
+      selectedStrategy: "ema_cross",
+    };
+    expect(configToPayload({ ...base, selectedVariation: "9" }, VARIATIONS).variation).toBe("9");
+    expect(configToPayload({ ...base, selectedVariation: VARIATION_UUID }, VARIATIONS).variation).toBe("9");
+  });
+
+  test("parseBacktestQuery accepts short ids and legacy UUIDs, drops unknown ids", () => {
+    const shortP = `?p=${compressToEncodedURIComponent(JSON.stringify({ v: "9", y: ["TCS"] }))}`;
+    const legacyP = `?p=${compressToEncodedURIComponent(JSON.stringify({ v: VARIATION_UUID, y: ["TCS"] }))}`;
+    const badP = `?p=${compressToEncodedURIComponent(JSON.stringify({ v: "999", y: ["TCS"] }))}`;
+
+    expect(parseBacktestQuery(new URLSearchParams(shortP), { variationIds: knownIds() }).payload)
+      .toEqual({ variation: "9", symbols: ["TCS"] });
+    expect(parseBacktestQuery(new URLSearchParams(legacyP), { variationIds: knownIds() }).payload)
+      .toEqual({ variation: VARIATION_UUID, symbols: ["TCS"] });
+    expect(parseBacktestQuery(new URLSearchParams(badP), { variationIds: knownIds() }).issues.join(" "))
+      .toContain("999");
+  });
+
+  test("hydrates a legacy UUID p= link into short state and rewrites the URL with the short id", async () => {
+    const shared = `?p=${compressToEncodedURIComponent(
+      JSON.stringify({ v: VARIATION_UUID, y: ["HDFCBANK"], s: "ema_cross" }),
+    )}`;
+    setVariations(VARIATIONS as never);
+    window.history.replaceState(null, "", `/backtest${shared}`);
+
+    renderHook(() => useBacktestQueryParams());
+
+    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("9"));
+    expect(getBacktestState().selectedStrategy).toBe("ema_cross");
+    expect(getBacktestState().params.ema_fast_period).toBe(9);
+    expect(getBacktestState().selectedSymbols).toEqual(["HDFCBANK"]);
+
+    await waitFor(() => {
+      const encoded = new URLSearchParams(window.location.search).get("p");
+      expect(decodeConfig(encoded ?? "")?.variation).toBe("9");
+    });
+  });
+
+  test("hydrates a short-id p= link with strategy and param mapping", async () => {
+    const shared = `?p=${compressToEncodedURIComponent(
+      JSON.stringify({ v: "9", y: ["TCS"], r: { stop_loss_pct: 1 } }),
+    )}`;
+    setVariations(VARIATIONS as never);
+    window.history.replaceState(null, "", `/backtest${shared}`);
+
+    renderHook(() => useBacktestQueryParams());
+
+    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("9"));
+    expect(getBacktestState().selectedStrategy).toBe("ema_cross");
+    expect(getBacktestState().params.ema_slow_period).toBe(21);
+    expect(getBacktestState().params.stop_loss_pct).toBe(1);
+    expect(getBacktestState().selectedSymbols).toEqual(["TCS"]);
+  });
+
+  test("setSelectedVariation with a legacy UUID writes the short id to the URL", async () => {
+    setVariations(VARIATIONS as never);
+    window.history.replaceState(null, "", "/backtest");
+    renderHook(() => useBacktestQueryParams());
+    setSelectedVariation(VARIATION_UUID);
+
+    await waitFor(() => {
+      const encoded = new URLSearchParams(window.location.search).get("p");
+      expect(decodeConfig(encoded ?? "")?.variation).toBe("9");
+    });
   });
 });

@@ -14,6 +14,7 @@ import { getStrategyDefaults, strategyParamKeys } from "../config/backtestDefaul
 import { patternStrategyToParams } from "../config/patternStrategy";
 import type { SavedPatternStrategy } from "../types/patternStrategy";
 import { createChartActions } from "./backtest/chartActions";
+import { resolveVariation, shortVariationId } from "../utils/backtestVariationId";
 
 export { getStrategyDefaults, strategyParamKeys };
 
@@ -155,12 +156,16 @@ export function setVariations(variations: StrategyVariation[]) {
 }
 
 export function setSelectedVariationId(variationId: string | null) {
-  state = { ...state, selectedVariation: variationId };
+  const variation = resolveVariation(state.variations, variationId);
+  state = {
+    ...state,
+    selectedVariation: variation ? shortVariationId(variation) : variationId,
+  };
   notify();
 }
 
 export function setSelectedVariation(variationId: string | null) {
-  const variation = state.variations.find((v) => v.id === variationId);
+  const variation = resolveVariation(state.variations, variationId);
   if (variation) {
     const strategyType = variation.strategy_type.toLowerCase();
     // Backend get_params keys for this strategy (generated table). DB
@@ -185,7 +190,7 @@ export function setSelectedVariation(variationId: string | null) {
 
     state = {
       ...state,
-      selectedVariation: variationId,
+      selectedVariation: shortVariationId(variation),
       selectedStrategy: strategyType,
       params: { ...strategyDefaults, ...cleanParams },
     };

@@ -732,6 +732,43 @@ describe("BacktestConfig", () => {
     expect(footer.contains(screen.getByTestId("reset-btn"))).toBe(true);
   });
 
+  it("resolves short ids and legacy UUIDs to the UUID-backed option while keeping option values", async () => {
+    const variation = mockVariation({ id: "var-1", internal_id: 7, strategy_type: "orb" });
+    for (const selectedVariation of ["7", "var-1"]) {
+      const onVariationChange = vi.fn();
+      const { unmount } = render(() => <BacktestConfig
+        {...defaultProps({
+          selectedStrategy: "orb",
+          selectedVariation,
+          strategies: [mockStrategy({ id: "orb", name: "ORB" })],
+          variations: [variation],
+          onVariationChange,
+        })}
+      />, { wrapper: Wrapper });
+
+      const combo = within(screen.getByTestId("variation-select")).getByRole("combobox");
+      expect(combo).toHaveValue("ORB Base (orb)");
+      fireEvent.click(combo);
+      const option = await screen.findByRole("option", { name: "ORB Base (orb)" });
+      expect(option).toHaveAttribute("aria-selected", "true");
+      fireEvent.mouseDown(option);
+      expect(onVariationChange).toHaveBeenCalledWith("var-1");
+      unmount();
+    }
+  });
+
+  it("labels an unavailable persisted short id from the variation registry", () => {
+    render(() => <BacktestConfig
+      {...defaultProps({
+        selectedStrategy: "",
+        selectedVariation: "7",
+        variations: [mockVariation({ id: "var-1", internal_id: 7, strategy_type: "unsupported" })],
+      })}
+    />, { wrapper: Wrapper });
+    expect(screen.getByTestId("variation-select").closest("[title]"))
+      .toHaveAttribute("title", "ORB Base (unavailable)");
+  });
+
   it("keeps the Config tab budget at 12 stops before Run", async () => {
     render(() => <BacktestConfig
         {...defaultProps({

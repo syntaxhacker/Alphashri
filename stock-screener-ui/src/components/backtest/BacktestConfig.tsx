@@ -21,6 +21,7 @@ import type { SavedPatternStrategy } from "../../types/patternStrategy";
 import { ParamInput } from "./ParamInput";
 import { SymbolChips } from "./SymbolChips";
 import { LazyBoundary } from "@/components/common/LazyBoundary";
+import { resolveVariation, variationMatches } from "../../utils/backtestVariationId";
 
 // Pattern-trade is not the default strategy, so the whole pattern strategy
 // editor (panel + builder) stays out of the route chunk until that strategy is
@@ -154,7 +155,7 @@ function shortBooleanLabel(label: string, key: string): string {
 const ADVANCED_PARAM_KEY = /^(trade_size|cooldown_bars|cooldown_days|max_hold|max_holding_days)$/;
 
 export function BacktestConfig(props: BacktestConfigProps) {
-  const selectedVariationData = createMemo(() => props.variations.find((v) => v.id === props.selectedVariation));
+  const selectedVariationData = createMemo(() => resolveVariation(props.variations, props.selectedVariation));
 
   // Only variations whose strategy the backtest engine can actually run. The bot
   // strategies list is broader (e.g. adx_trend), and selecting an unsupported one
@@ -199,8 +200,8 @@ export function BacktestConfig(props: BacktestConfigProps) {
         .map((v) => ({ value: v.id, label: v.name })),
       ...strategyOptions(),
       ...(activeOption ? [activeOption] : []),
-      // Keep a label (instead of a raw UUID) if a persisted selection is no longer runnable.
-      ...(props.selectedVariation && !runnableVariations().some((v) => v.id === props.selectedVariation)
+      // Keep a label (instead of a raw id/UUID) if a persisted selection is no longer runnable.
+      ...(props.selectedVariation && !runnableVariations().some((v) => variationMatches(v, props.selectedVariation))
         ? [{
             value: props.selectedVariation,
             label: `${selectedVariationData()?.name ?? selectedVariationData()?.strategy_type ?? "Selection"} (unavailable)`,
@@ -209,17 +210,26 @@ export function BacktestConfig(props: BacktestConfigProps) {
     ];
   });
 
-  const selectValue = createMemo(() =>
-    props.selectedVariation
-      ?? (props.selectedStrategy ? `strategy:${props.selectedStrategy}` : undefined),
-  );
+  // Option values stay UUIDs for other consumers; normalize short ids and
+  // legacy UUID selections onto the matching option before handing them to Select.
+  const selectValue = createMemo(() => {
+    if (!props.selectedVariation) {
+      return props.selectedStrategy ? `strategy:${props.selectedStrategy}` : undefined;
+    }
+    const match = selectedVariationData();
+    return match && selectData().some((option) => option.value === match.id)
+      ? match.id
+      : props.selectedVariation;
+  });
 
   // The Select input clips its value at narrow rail widths (no text-overflow
   // of its own), so the field carries the full label as a hover title.
   const selectLabel = createMemo(() => {
     const value = selectValue();
     if (!value) return "";
-    return selectData().find((option) => option.value === value)?.label ?? value;
+    return selectData().find((option) => option.value === value)?.label
+      ?? selectedVariationData()?.name
+      ?? value;
   });
 
   const handleVariationChange = (value: string | null) => {

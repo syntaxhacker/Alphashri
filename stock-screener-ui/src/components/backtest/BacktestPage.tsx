@@ -92,6 +92,7 @@ import type { BacktestStats, PooledRawTrade } from "../../types/backtest";
 import { chartTradesToTrades } from "../../api/chartBuilder";
 import { getHolidayState, subscribeToHolidays, loadHolidays } from "../../state/holidays";
 import { formatCurrencyCompact } from "../../utils/ui-helpers";
+import { resolveVariation } from "../../utils/backtestVariationId";
 
 /** Stable empty slice: a fresh `[]` per read would invalidate memo consumers. */
 const EMPTY_POOLED_TRADES: PooledRawTrade[] = [];
@@ -1284,7 +1285,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
       if (!id) return undefined;
       return strategies().find((s: any) => s.id === id || s.id?.toLowerCase() === id.toLowerCase())?.name;
     };
-    const v = variations().find((x: any) => x.id === selectedVariation());
+    const v = resolveVariation(variations(), selectedVariation());
     if (v) {
       const typeName = v.strategy_type
         ? (nameFor(v.strategy_type) ?? humanizeStrategyId(v.strategy_type))
@@ -1309,9 +1310,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
       if (!id) return undefined;
       return strategies().find((s: any) => s.id === id || s.id?.toLowerCase() === id.toLowerCase())?.name;
     };
-    const v = snap.variationId
-      ? variations().find((x: any) => x.id === snap.variationId)
-      : undefined;
+    const v = resolveVariation(variations(), snap.variationId);
     const strategy = v
       ? v.name
       : (nameFor(snap.strategyId) ?? humanizeStrategyId(snap.strategyId));
@@ -1357,7 +1356,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
   });
 
   const strategyType = createMemo(() => {
-    const v = variations().find((x: any) => x.id === selectedVariation());
+    const v = resolveVariation(variations(), selectedVariation());
     return v?.strategy_type ?? selectedStrategy();
   });
 

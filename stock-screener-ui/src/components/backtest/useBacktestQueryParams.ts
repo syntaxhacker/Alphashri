@@ -17,6 +17,11 @@ import {
   BACKEND_STRATEGY_PARAM_SCHEMA,
   getStrategyDefaults,
 } from "../../config/backtestDefaults";
+import {
+  resolveVariation,
+  shortVariationId,
+  type VariationIdLike,
+} from "../../utils/backtestVariationId";
 
 const DEFAULT_STRATEGY = "orb";
 const URL_PARAM_KEY = "p";
@@ -150,11 +155,27 @@ export function decodeConfig(encoded: string): BacktestConfigPayload | null {
   }
 }
 
-export function configToPayload(state: BacktestConfigInput): BacktestConfigPayload {
+/** Both forms are valid in shared links: the new short id and legacy UUIDs. */
+function knownVariationIds(variations: ReadonlyArray<VariationIdLike>): Set<string> {
+  const ids = new Set<string>();
+  for (const v of variations) {
+    ids.add(v.id);
+    ids.add(shortVariationId(v));
+  }
+  return ids;
+}
+
+export function configToPayload(
+  state: BacktestConfigInput,
+  variations?: ReadonlyArray<VariationIdLike>,
+): BacktestConfigPayload {
   const p: BacktestConfigPayload = {};
 
   if (state.selectedVariation) {
-    p.variation = state.selectedVariation;
+    const match = variations
+      ? resolveVariation(variations, state.selectedVariation)
+      : undefined;
+    p.variation = match ? shortVariationId(match) : state.selectedVariation;
   }
   if (state.selectedSymbols.length > 0) {
     p.symbols = state.selectedSymbols;
@@ -538,7 +559,6 @@ function applyPayload(
 ): void {
   const issues: string[] = [];
 
-  const variationIds = new Set(snapshot.variations.map((v) => v.id));
   const strategyIds = new Set<string>([
     ...STRATEGY_IDS,
     ...snapshot.strategies.map((s) => s.id.toLowerCase()),
@@ -551,8 +571,8 @@ function applyPayload(
     issues.push(`Ignored unknown strategy "${payload.strategy}".`);
   }
 
-  const variation =
-    payload.variation && variationIds.has(payload.variation) ? payload.variation : undefined;
+  const match = resolveVariation(snapshot.variations, payload.variation);
+  const variation = match ? shortVariationId(match) : undefined;
   if (payload.variation && !variation) {
     issues.push(`Ignored unknown variation "${payload.variation}".`);
   }
@@ -563,7 +583,7 @@ function applyPayload(
     const template = snapshot.variations.find(
       (v) => v.is_template && v.strategy_type.toLowerCase() === strategy,
     );
-    if (template) setSelectedVariation(template.id);
+    if (template) setSelectedVariation(shortVariationId(template));
     else setSelectedStrategy(strategy);
   }
 
@@ -617,7 +637,7 @@ export function useBacktestQueryParams(): BacktestQueryParams {
     // Re-parse with the loaded variation registry so precedence is decided on
     // real validity: an unknown variation id in p= must not shadow plain params.
     const parsed = parseBacktestQuery(pendingSearch, {
-      variationIds: new Set(snapshot.variations.map((v) => v.id)),
+      variationIds: knownVariationIds(snapshot.variations),
     });
     setIssues(parsed.issues);
     if (parsed.payload) applyPayload(parsed.payload, snapshot, report);
@@ -642,7 +662,7 @@ export function useBacktestQueryParams(): BacktestQueryParams {
     const id = setTimeout(() => {
       syncTimer = undefined;
       const currentState = getBacktestState();
-      const payload = configToPayload(currentState);
+      const payload = configToPayload(currentState, currentState.variations);
       const qs = payloadToUrl(payload);
       const newUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
       const fullNewUrl = `${window.location.origin}${newUrl}`;
