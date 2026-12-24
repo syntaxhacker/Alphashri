@@ -750,11 +750,14 @@ def _pattern_live_fetch_i1():
     return fetch_ohlc_batch_i1
 
 
-def _pattern_live_make_hit_sink(buffer: list):
+def _pattern_live_make_hit_sink(buffer: list, frame_store=None):
     """Buffering ``hit_sink`` for ``LiveEngine``; never raises.
 
     Accepts a hit dict, a list/tuple of hit dicts, or extra positional/
-    keyword args around those (symbol/timeframe labels are ignored).
+    keyword args around those (symbol/timeframe labels are ignored). When
+    ``frame_store`` is supplied, each hit also carries a bounded snapshot of
+    the detection ring for the results cards; snapshot failures leave the hit
+    unchanged and never interrupt detection or persistence.
     """
 
     def _sink(*args, **kwargs):
@@ -765,11 +768,44 @@ def _pattern_live_make_hit_sink(buffer: list):
             if "hits" in kwargs:
                 candidates.append(kwargs["hits"])
             candidates.extend(args)
+            snapshot_cache = {}
+
+            def _append(hit):
+                row = hit
+                # Provisional WS hits use a forming-bar frame that is not the
+                # closed-bar ring; leave those on the normal enrichment path.
+                if frame_store is not None and not hit.get("provisional"):
+                    sym = str(hit.get("symbol") or "").strip().upper()
+                    tf = str(hit.get("timeframe") or hit.get("tf") or "")
+                    if sym and tf:
+                        key = (sym, tf)
+                        if key not in snapshot_cache:
+                            try:
+                                from chart_patterns import candles as _candles
+                                from chart_patterns import config as _cp_config
+
+                                frame = frame_store.frame(sym, tf)
+                                snapshot_cache[key] = _candles.candles_to_series(
+                                    frame, limit=int(_cp_config.CARD_MAX_BARS)
+                                )
+                            except Exception:
+                                snapshot_cache[key] = []
+                        series = snapshot_cache[key]
+                        if series:
+                            row = dict(hit)
+                            # A live page can contain hundreds of symbols, so
+                            # re-fetching every card exceeds the results budget.
+                            # Keep the detection window with the hit instead.
+                            row["live_candles"] = series
+                buffer.append(row)
+
             for cand in candidates:
                 if isinstance(cand, dict):
-                    buffer.append(cand)
+                    _append(cand)
                 elif isinstance(cand, (list, tuple)):
-                    buffer.extend(h for h in cand if isinstance(h, dict))
+                    for hit in cand:
+                        if isinstance(hit, dict):
+                            _append(hit)
             _pattern_live_trim_hit_buffer(buffer)
         except Exception:
             pass
@@ -2312,7 +2348,6 @@ async def pattern_live_task():
 
     log_dir = _cp_config.pattern_live_log_dir()
     hit_buffer: list = []
-    hit_sink = _pattern_live_make_hit_sink(hit_buffer)
     try:
         tiers = await asyncio.to_thread(_pattern_live_build_tiers, live_mod, _cp_config)
     except Exception as e:
@@ -2323,6 +2358,7 @@ async def pattern_live_task():
             store = live_mod.RingStore(log_dir=str(log_dir))
         except TypeError:
             store = live_mod.RingStore()
+        hit_sink = _pattern_live_make_hit_sink(hit_buffer, frame_store=store)
         engine = live_mod.LiveEngine(
             store, tiers, detect_fn=None, hit_sink=hit_sink
         )

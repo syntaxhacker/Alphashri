@@ -12,6 +12,7 @@ import hashlib
 import importlib
 import json
 import logging
+import math
 import numbers
 import os
 import queue as _queue
@@ -2510,6 +2511,47 @@ def _distinct_fetch_keys(items, default_timeframe: Optional[str] = None) -> list
     return ordered
 
 
+def _take_live_candle_snapshot(item) -> Optional[pd.DataFrame]:
+    """Pop and rebuild a stored live-detection window, or return ``None``.
+
+    Malformed/legacy payloads deliberately fall back to the normal candle
+    fetch. The private field is always removed so it never reaches a response.
+    """
+    if not isinstance(item, dict):
+        return None
+    raw = item.pop("_live_candle_snapshot", None)
+    if not isinstance(raw, list) or not raw:
+        return None
+    try:
+        stamps = []
+        rows = []
+        for candle in raw:
+            if not isinstance(candle, dict):
+                return None
+            raw_stamp = candle.get("t")
+            if raw_stamp is None or isinstance(raw_stamp, numbers.Number):
+                return None
+            stamp = pd.Timestamp(raw_stamp)
+            if pd.isna(stamp):
+                return None
+            values = [float(candle[key]) for key in ("o", "h", "l", "c", "v")]
+            if not all(math.isfinite(value) for value in values):
+                return None
+            stamps.append(stamp)
+            rows.append(values)
+        index = pd.DatetimeIndex(stamps)
+        if index.tz is None:
+            index = index.tz_localize("UTC")
+        else:
+            index = index.tz_convert("UTC")
+        frame = pd.DataFrame(
+            rows, columns=["open", "high", "low", "close", "volume"], index=index
+        )
+        return frame.sort_index()
+    except Exception:
+        return None
+
+
 def _market_for_universe(universe) -> str:
     """``"usa"`` for the US index universes, else ``"india"`` (never raises)."""
     try:
@@ -2665,7 +2707,8 @@ def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bar
                           prefetched_frames: Optional[dict] = None):
     """Attach a real candle window + last close/day change to each result item.
 
-    Candles are served from ``candles.fetch_for_timeframe`` (disk-cached), so
+    Candles are served from a live hit's bounded detection snapshot when one
+    exists, otherwise from ``candles.fetch_for_timeframe`` (disk-cached), so
     this also retrofits hits persisted before candle windows were exposed.
     The fetch covers the full Lookback window (``lookback_bars`` or the
     ``READ_LOOKBACK_BARS`` default) for detection headroom, but when
@@ -2683,6 +2726,14 @@ def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bar
         max_bars = config.CARD_MAX_BARS if for_cards else config.CHART_MAX_BARS
     fetch_lb = lookback_bars or config.READ_LOOKBACK_BARS
     items = list(items or [])
+    snapshot_frames: dict[int, pd.DataFrame] = {}
+    for item in items:
+        snapshot = _take_live_candle_snapshot(item)
+        if for_cards and snapshot is not None:
+            # Live hits already carry their bounded detection window; using it
+            # avoids a universe-sized network fan-out on every results poll.
+            # Full-chart/detail reads deliberately retain the normal fetch.
+            snapshot_frames[id(item)] = snapshot
     # Market per distinct fetch key (from each item's job, first-seen wins), so
     # a US-scoped hit is served by the US adapter and an India one by the NSE
     # path in the same request. India-only pages resolve to "india" unchanged.
@@ -2713,7 +2764,9 @@ def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bar
     # fetches are I/O-bound (disk-cache reads / upstream feed waits) and the
     # candles layer is already exercised at this concurrency in-process by
     # the SSE worker. Scheduling only — keys, order and payload unchanged.
-    ordered_keys = _distinct_fetch_keys(items, default_timeframe)
+    ordered_keys = _distinct_fetch_keys(
+        [item for item in items if id(item) not in snapshot_frames], default_timeframe
+    )
     cache: dict = {}
     # Caller-prefetched frames (same symbol/timeframe/lookback) skip the
     # fetch entirely — the symbol-detail read otherwise fetched the identical
@@ -2835,8 +2888,12 @@ def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bar
     for item in items:
         key = _item_fetch_key(item, default_timeframe)
         full = _full_key(key) if key is not None else None
+        snapshot = snapshot_frames.get(id(item))
+        frame = snapshot if snapshot is not None else (
+            cache.get(full) if full is not None else None
+        )
         _finalize_item(
-            item, cache.get(full) if full is not None else None, key=key,
+            item, frame, key=key,
             lookback_bars=lookback_bars, max_bars=max_bars,
             market=full[0] if full is not None else "india",
         )
@@ -3778,19 +3835,22 @@ def _stream_results_worker(items, *, default_timeframe, fetch_lb, lookback_bars,
     def _task(item):
         if stop.is_set() or aborted.is_set():
             return None
-        key = _item_fetch_key(item, default_timeframe)
+        # Late workers past the deadline must not mutate the caller's item or
+        # shared enrichment caches; finalize a copy only while still live.
+        target = dict(item) if isinstance(item, dict) else item
+        snapshot = _take_live_candle_snapshot(target)
+        key = _item_fetch_key(target, default_timeframe)
         full = _full_key(key) if key is not None else None
-        if key is not None and _results_enrich_recently_timed_out(key):
+        if snapshot is not None:
+            df = snapshot
+        elif key is not None and _results_enrich_recently_timed_out(key):
             # Same short-circuit as the batch path: a key that just blew the
             # budget must not make a repeat stream wait the full budget again.
             df = None
         else:
             df = _cached_fetch(full) if full is not None else None
-        # Late workers past the deadline must not mutate the caller's item or
-        # shared enrichment caches; finalize a copy only while still live.
         if stop.is_set() or aborted.is_set():
             return None
-        target = dict(item) if isinstance(item, dict) else item
         return _finalize_item(
             target, df, key=key, lookback_bars=lookback_bars, max_bars=max_bars,
             market=full[0] if full is not None else "india",
@@ -3990,7 +4050,7 @@ async def get_results(request: Request, query: _ResultsQuery = Depends(_results_
     try:
         items, total, summary = store.query_results(
             query.filters, limit=query.limit, offset=query.offset,
-            job_ids=job_ids,
+            job_ids=job_ids, include_candle_snapshots=True,
         )
     except Exception as exc:
         _chart_logger.warning("pattern results store query failed: %s", exc)
@@ -4156,6 +4216,7 @@ async def stream_results(request: Request, query: _ResultsQuery = Depends(_resul
         try:
             items, total, summary = store.query_results(
                 filters, limit=query.limit, offset=query.offset,
+                include_candle_snapshots=True,
             )
         except Exception as exc:
             _chart_logger.warning("results stream store query failed: %s", str(exc)[:300])

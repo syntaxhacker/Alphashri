@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 from db.database import SessionLocal
 
+from . import config as _pattern_config
 from .history import select_last_n
 
 try:  # models are registered via db.models on normal import
@@ -783,6 +784,13 @@ def _build_hit_row(job_id: str, hit: dict):
         "source_sig": hit.get("source_sig") or "",
         "provisional": bool(hit.get("provisional")),
     }
+    snapshot = hit.get("live_candles")
+    if isinstance(snapshot, list) and snapshot:
+        # Live results cannot re-fetch a whole universe within their deadline.
+        # payload_json carries the bounded detection window without a migration
+        # or any change to legacy rows (which simply have no snapshot).
+        limit = int(_pattern_config.CARD_MAX_BARS)
+        payload["live_candles"] = snapshot[-limit:] if limit > 0 else snapshot
     return PatternHit(
         job_id=job_id,
         symbol=(hit.get("symbol") or "").upper(),
@@ -2193,7 +2201,8 @@ def _deduped_base(session, filters, job_ids=None):
 
 def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0,
                   include_summary: bool = True, include_52w: bool = True,
-                  job_ids: Optional[list] = None):
+                  job_ids: Optional[list] = None,
+                  include_candle_snapshots: bool = False):
     """Return ``(items, total, summary)`` for the given filters.
 
     ``limit=None`` fetches every matching row (no ``LIMIT`` clause) — used by
@@ -2227,6 +2236,9 @@ def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0,
     of re-running the correlated job EXISTS per candidate row. With ``limit``
     set, offset 0 and both lite flags off, count/page/data-through collapse
     into a single statement (window aggregates over the deduped base).
+    ``include_candle_snapshots`` opts the two results-card reads into the
+    private live-detection window; every other store reader keeps the legacy
+    DTO shape without exposing candle payloads.
     """
     session = _new_session()
     try:
@@ -2268,6 +2280,10 @@ def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0,
         for row in rows:
             payload = _payload_dict(row.payload_json)
             dto = row.to_dict(payload)
+            if include_candle_snapshots:
+                snapshot = payload.get("live_candles")
+                if isinstance(snapshot, list) and snapshot:
+                    dto["_live_candle_snapshot"] = snapshot
             dto["breakout_score"] = breakout_score(dto)
             attach_derived_fields(dto)
             dto["source_sig"] = _payload_source_sig(payload)
