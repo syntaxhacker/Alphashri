@@ -153,6 +153,9 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       host: true,
+      // Codespaces / GitHub port forwarding proxies the dev server under a
+      // *.app.github.dev host; Vite's host check would 403 it without this.
+      allowedHosts: ['.app.github.dev'],
       // CSP for the SPA document in development (the API middleware only
       // covers API responses). The production policy ships in public/_headers;
       // both are defined in src/config/csp.ts. It is a header, not a meta tag,
