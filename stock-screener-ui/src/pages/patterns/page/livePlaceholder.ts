@@ -9,33 +9,14 @@
  */
 import type { LiveLoopStatus } from "@/state/chartPatterns";
 import { formatNumberIN } from "@/utils/ui-helpers";
+import {
+  liveLoopPhase,
+  liveSeedReasonLabel,
+  type LiveLoopPhase,
+} from "@/components/patterns/liveLoopStatus";
 
-export type LiveLoopPhase = "disabled" | "paused" | "waiting";
-
-/** Human label for the backend `seed_pause_reason` values. */
-const SEED_REASON_LABELS: Record<string, string> = {
-  api_budget_reserve: "API budget reserve reached",
-  live_seed_reserve: "Seeding throttled to protect the API budget",
-  api_budget_exhausted: "API budget exhausted",
-};
-
-export function liveSeedReasonLabel(reason: string | null | undefined): string | null {
-  const raw = String(reason ?? "").trim();
-  if (!raw) return null;
-  return SEED_REASON_LABELS[raw] ?? raw.replace(/_/g, " ");
-}
-
-/**
- * Coarse live-loop state. Anything without a seed pause reason is "waiting"
- * (the placeholder only renders with zero rows, so a healthy loop is still
- * waiting for its first hit); `enabled === false` is off, not slow.
- */
-export function liveLoopPhase(status: LiveLoopStatus | null | undefined): LiveLoopPhase {
-  if (!status) return "waiting";
-  if (status.enabled === false) return "disabled";
-  if (String(status.seed_pause_reason ?? "").trim()) return "paused";
-  return "waiting";
-}
+export { liveLoopPhase, liveSeedReasonLabel };
+export type { LiveLoopPhase };
 
 /** True while live is not producing and the stored-hits fallback applies. */
 export function liveFallbackActive(status: LiveLoopStatus | null | undefined): boolean {

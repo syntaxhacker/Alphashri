@@ -48,6 +48,8 @@ interface LiveStatus {
   seeded_symbols?: number | null;
   total_symbols?: number | null;
   seed_pause_reason?: string | null;
+  last_success_at?: string | null;
+  stall_count?: number | null;
 }
 
 async function login(page: Page): Promise<void> {
@@ -276,9 +278,20 @@ test.describe("Patterns workspace live verification", () => {
         `${inr(live.seeded_symbols)} / ${inr(live.total_symbols)} symbols seeded`,
       );
     }
-    if (live.last_poll_at) {
+    if (live.enabled === false) {
+      await expect(liveBadge).toContainText("Live loop off");
+    } else if (paused) {
+      await expect(liveBadge).toContainText("Live loop paused");
+    } else if ((live.stall_count ?? 0) > 0) {
+      await expect(liveBadge).toContainText("Live loop stalled");
+    } else if (live.last_poll_at) {
       const stale = Date.now() - Date.parse(live.last_poll_at) > 120_000;
-      await expect(liveBadge).toContainText(stale ? "Live loop stopped" : "Live loop:");
+      const successStale =
+        live.last_success_at != null &&
+        Date.now() - Date.parse(live.last_success_at) > 120_000;
+      await expect(liveBadge).toContainText(
+        stale ? "Live loop stopped" : successStale ? "Live loop stale" : "Live loop:",
+      );
     }
     const liveFallback = await page
       .locator('[data-testid="patterns-live-fallback-row"]')

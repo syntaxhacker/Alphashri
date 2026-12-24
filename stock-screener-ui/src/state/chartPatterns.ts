@@ -127,6 +127,12 @@ export interface LiveLoopStatus {
   seed_queue_depth?: number | null;
   /** ISO stamp of the last seed pass that reported to the status registry. */
   seed_last_pass_at?: string | null;
+  /** ISO stamp of the last poll cycle that completed cleanly (null until one does). */
+  last_success_at?: string | null;
+  /** Cumulative watchdog stall/recovery counter (0 = none). */
+  stall_count?: number | null;
+  /** ISO stamp of the last live WS frame (null until one arrives). */
+  ws_last_tick_at?: string | null;
   updated_at?: string | null;
 }
 

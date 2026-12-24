@@ -1,4 +1,4 @@
-import { formatAgeLong, formatNumberIN, parseUtcTimestampMs } from "@/utils/ui-helpers";
+import { formatNumberIN, parseUtcTimestampMs } from "@/utils/ui-helpers";
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
 import type { JSX } from "solid-js";
 import { Box, Divider, Text, Textarea, Tooltip, useDebouncedValue } from "@/ui";
@@ -20,8 +20,11 @@ import {
   type LiveLoopStatus,
 } from "@/state/chartPatterns";
 import { JobStatus } from "./JobStatus";
+import { formatLiveStatusText, liveLoopStatusView } from "./liveLoopStatus";
 import { parseSymbolList } from "./parseSymbolList";
 import { useLiveStatus } from "./useLiveStatus";
+
+export { formatLiveStatusText };
 
 export interface UniverseBarProps {
   universes: Universe[];
@@ -49,40 +52,6 @@ export function isLiveLoopStale(status: LiveLoopStatus | null, nowMs: number = D
   if (!status?.last_poll_at) return false;
   const lastPoll = parseUtcTimestampMs(status.last_poll_at);
   return !Number.isNaN(lastPoll) && nowMs - lastPoll > 120_000;
-}
-
-/** Compact live-loop health line; "" hides the badge (no status yet). */
-export function formatLiveStatusText(
-  status: LiveLoopStatus | null,
-  nowMs: number = Date.now(),
-): string {
-  if (!status) return "";
-  const lastPoll = status.last_poll_at ? parseUtcTimestampMs(status.last_poll_at) : NaN;
-  if (Number.isNaN(lastPoll)) return "Live loop starting…";
-  const agoSec = Math.max(0, Math.floor((nowMs - lastPoll) / 1000));
-  const ago = agoSec < 60 ? `${agoSec}s ago` : formatAgeLong(agoSec * 1000);
-  const seeding =
-    status.seeded_symbols != null &&
-    status.total_symbols != null &&
-    status.seeded_symbols < status.total_symbols
-      ? `seeding ${formatNumberIN(status.seeded_symbols)}/${formatNumberIN(status.total_symbols)}`
-      : null;
-  if (agoSec > 120) {
-    return `Live loop stopped · last poll ${ago}` + (seeding ? ` · ${seeding}` : "");
-  }
-  const parts = [`poll ${ago}`];
-  if (status.seeded_symbols != null) {
-    parts.push(
-      status.total_symbols != null
-        ? `seeded ${formatNumberIN(status.seeded_symbols)}/${formatNumberIN(status.total_symbols)}`
-        : `seeded ${formatNumberIN(status.seeded_symbols)}`,
-    );
-  }
-  if (seeding) parts.push(seeding);
-  if (status.detections_per_min != null) {
-    parts.push(`${formatNumberIN(Math.round(status.detections_per_min))} det/min`);
-  }
-  return `Live loop: ${parts.join(" · ")}`;
 }
 
 /** Trailing integer of a registry label ("NIFTY 50" → 50), commas stripped. */
@@ -259,8 +228,7 @@ export function UniverseBar(props: UniverseBarProps) {
   // Live-loop health: poll only while the live scope is active; any failure
   // (or a null/non-ok response) clears the signal so the badge hides.
   const liveStatus = useLiveStatus(liveActive);
-  const liveStatusText = createMemo(() => formatLiveStatusText(liveStatus()));
-  const liveStatusStale = createMemo(() => isLiveLoopStale(liveStatus()));
+  const liveStatusView = createMemo(() => liveLoopStatusView(liveStatus()));
 
   // The pill group scrolls horizontally (no wrap): when the active universe
   // changes (mount/URL hydration included), bring its pill into view so the
@@ -471,16 +439,25 @@ export function UniverseBar(props: UniverseBarProps) {
           >
             Live — updates automatically during market hours
           </Text>
-          <Show when={liveStatusText()}>
-            <span
-              data-testid="patterns-live-status"
-              className={cn(
-                "shrink-0 whitespace-nowrap text-ui-micro tabular-nums",
-                liveStatusStale() ? "text-fin-warning" : "text-fin-text-muted",
-              )}
-            >
-              {liveStatusText()}
-            </span>
+          <Show when={liveStatusView()}>
+            {(view) => (
+              <span
+                data-testid="patterns-live-status"
+                data-live-state={view().state}
+                title={view().detail}
+                className={cn(
+                  "inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-ui-micro tabular-nums",
+                  view().textClass,
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  data-testid="patterns-live-status-dot"
+                  className={cn("inline-block size-1.5 shrink-0 rounded-full", view().dotClass)}
+                />
+                {view().text}
+              </span>
+            )}
           </Show>
           <button
             type="button"

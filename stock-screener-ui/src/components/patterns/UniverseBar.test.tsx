@@ -391,7 +391,7 @@ describe("UniverseBar", () => {
           },
           now,
         ),
-      ).toBe("Live loop: poll 12s ago · seeded 2,140/3,637 · seeding 2,140/3,637 · 42 det/min");
+      ).toBe("Live loop: poll 12s ago · seeding 2,140/3,637 · 42 det/min");
       // Complete seeding omits the seeding segment.
       expect(
         formatLiveStatusText(
@@ -408,7 +408,7 @@ describe("UniverseBar", () => {
           { last_poll_at: "2026-12-15T09:50:12Z", seeded_symbols: 100, total_symbols: 200 },
           now,
         ),
-      ).toBe("Live loop stopped · last poll 10 min ago · seeding 100/200");
+      ).toBe("Live loop stopped · last poll 10 min ago · seeded 100/200");
       expect(formatLiveStatusText({ last_poll_at: null }, now)).toBe("Live loop starting…");
       expect(formatLiveStatusText({ last_poll_at: "not-a-date" }, now)).toBe(
         "Live loop starting…",
@@ -425,7 +425,7 @@ describe("UniverseBar", () => {
       });
       render(() => <UniverseBar {...liveProps()} />);
       const badge = await screen.findByTestId("patterns-live-status");
-      expect(badge).toHaveTextContent("seeded 2,140/3,637");
+      expect(badge).toHaveTextContent("seeding 2,140/3,637");
       expect(badge).toHaveTextContent("42 det/min");
       expect(badge.textContent).toMatch(/poll \d+s ago/);
     });

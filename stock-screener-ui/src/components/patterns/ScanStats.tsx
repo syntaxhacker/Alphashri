@@ -136,8 +136,13 @@ export function ScanStats(props: ScanStatsProps) {
   const seededValue = (): string | null => {
     if (!liveScope()) return null;
     const status = liveStatus();
-    if (!status || status.seeded_symbols == null || status.total_symbols == null) return null;
-    return `${num(status.seeded_symbols)} / ${num(status.total_symbols)}`;
+    if (!status) return null;
+    const seeded = status.seeded_symbols;
+    const total = status.total_symbols;
+    // Defaults are 0/0 before any seed pass reports: that is unknown coverage,
+    // not real progress, so show a dash instead of a fake zero pair.
+    if (seeded == null || total == null || total <= 0) return "—";
+    return `${num(seeded)} / ${num(total)}`;
   };
 
   const model = createMemo(() => {
