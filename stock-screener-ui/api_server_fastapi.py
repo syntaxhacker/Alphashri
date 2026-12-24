@@ -743,6 +743,22 @@ def _pattern_live_build_tiers(live_mod, cp_config) -> dict:
     return dict(tiers or {})
 
 
+def _pattern_live_active_symbols() -> list[str]:
+    """Symbols with active (forming/confirmed) hits, newest first.
+
+    Priority hint for the seed queue and poll list when the API budget cannot
+    cover the whole universe. Failures degrade to no priority rather than
+    guessing.
+    """
+    try:
+        from chart_patterns import store as _pattern_store
+
+        return list(_pattern_store.active_pattern_symbols())
+    except Exception as e:
+        print(f"[PatternsLive] active pattern priority unavailable: {e}")
+        return []
+
+
 def _pattern_live_fetch_i1():
     """The batch 1m OHLC fetcher, imported per cycle (concurrent rollout)."""
     from market_data.market_data import fetch_ohlc_batch_i1
@@ -1736,16 +1752,37 @@ def _pattern_live_stop_ws(handle) -> None:
             return
 
 
-def _pattern_live_poll_symbols(tiers, seeded_done) -> list[str]:
-    """Poll list: current-tier symbols whose seed has resolved, tier order kept.
+def _pattern_live_poll_symbols(tiers, seeded_done, priority=None) -> list[str]:
+    """Poll list: seeded symbols in priority order.
 
-    Gating on the seed task's done-set prevents the seed/poll race:
-    ``RingStore.seed`` wholesale-replaces a ring, so a polled symbol's
+    Explicit watchlist T0 symbols lead, then seeded symbols with active
+    patterns (``priority``: rank map or ordered symbols), then the rest in
+    tier order. Gating on the seed task's done-set prevents the seed/poll
+    race: ``RingStore.seed`` wholesale-replaces a ring, so a polled symbol's
     live-finalized bars would be lost if its seed landed afterwards.
     """
     if not seeded_done:
         return []
-    return [sym for sym in (tiers or {}) if sym in seeded_done]
+    symbols = [sym for sym in (tiers or {}) if sym in seeded_done]
+    if not priority:
+        return symbols
+    if isinstance(priority, dict):
+        ranks = {str(sym): int(rank) for sym, rank in priority.items()}
+    else:
+        ranks = {str(sym): idx for idx, sym in enumerate(priority)}
+    if not ranks:
+        return symbols
+    watch = [sym for sym in symbols if (tiers or {}).get(sym) == "T0"]
+    watch_set = set(watch)
+    active = sorted(
+        (sym for sym in symbols if sym not in watch_set and sym in ranks),
+        key=lambda sym: ranks[sym],
+    )
+    active_set = set(active)
+    rest = [
+        sym for sym in symbols if sym not in watch_set and sym not in active_set
+    ]
+    return watch + active + rest
 
 
 # Percent of the api consumer's minute and 30-min caps reserved for interactive
@@ -1933,22 +1970,38 @@ def _reset_pattern_seed_log_state() -> None:
 _PATTERN_LIVE_TIER_RANK = {f"T{i}": i for i in range(5)}
 
 
-def _pattern_live_seed_queue(tiers, deprioritize=None) -> list[tuple[str, str]]:
-    """Priority queue order for one seed pass: tier T0..T4, then symbol.
+def _pattern_live_seed_queue(tiers, deprioritize=None, priority=None) -> list[tuple[str, str]]:
+    """Priority queue order for one seed pass.
 
-    ``deprioritize`` (symbols whose last seed failed) sorts after every other
-    symbol so one persistently failing T0 symbol can never starve the rest of
-    the queue when the budget slice is a single fetch.
+    Explicit watchlist T0 symbols lead, then symbols with active patterns
+    (``priority``: rank map or ordered symbols, across all tiers so an active
+    T3/T4 setup is not starved behind alphabetical T1/T2 names), then the rest
+    in tier T0..T4 order -- within a band by tier, then symbol. ``deprioritize``
+    (symbols whose last seed failed) sorts after every other symbol so one
+    persistently failing symbol can never starve the rest of the queue when the
+    budget slice is a single fetch.
     """
     deferred = deprioritize or set()
-    return sorted(
-        (tiers or {}).items(),
-        key=lambda item: (
-            str(item[0]) in deferred,
-            _PATTERN_LIVE_TIER_RANK.get(str(item[1]), len(_PATTERN_LIVE_TIER_RANK)),
-            str(item[0]),
-        ),
-    )
+    if isinstance(priority, dict):
+        priority_rank = {str(sym): int(rank) for sym, rank in priority.items()}
+    else:
+        priority_rank = {str(sym): idx for idx, sym in enumerate(priority or ())}
+    non_priority = len(priority_rank) + 1
+
+    def _rank(item) -> tuple:
+        sym, tier = item
+        tier_rank = _PATTERN_LIVE_TIER_RANK.get(
+            str(tier), len(_PATTERN_LIVE_TIER_RANK)
+        )
+        return (
+            str(sym) in deferred,
+            tier_rank != 0,
+            priority_rank.get(str(sym), non_priority),
+            tier_rank,
+            str(sym),
+        )
+
+    return sorted((tiers or {}).items(), key=_rank)
 
 
 def _pattern_live_seed_supports_kwarg(live_mod, name: str) -> bool:
@@ -1984,11 +2037,12 @@ def _pattern_live_seed_pending(store, symbol: str, tfs) -> list[str]:
 
 async def _pattern_live_seed_pass(
     live_mod, store, fetch_fn, tier_tfs, tiers, *, seeded_done, status=None,
-    retry=None,
+    retry=None, priority=None,
 ) -> tuple[int, int]:
     """One priority-queue seed pass; returns ``(seeded, skipped)``.
 
-    The queue is ordered T0..T4 then symbol (``_pattern_live_seed_queue``) and
+    The queue is ordered watchlist T0, active-pattern symbols (``priority``,
+    across tiers), then T0..T4 by symbol (``_pattern_live_seed_queue``) and
     spends at most the api budget slice available to live seeding
     (``_pattern_live_seed_budget_slice``) on upstream fetches -- the
     highest-priority unseeded symbols always get the slice, so a tight budget
@@ -2054,7 +2108,9 @@ async def _pattern_live_seed_pass(
     # Retry rotation matters only when the slice is too small to reach the
     # whole queue: with an unlimited pass every symbol is attempted anyway.
     deprioritize = retry if allowance is not None else None
-    for sym, tier in _pattern_live_seed_queue(tiers, deprioritize=deprioritize):
+    for sym, tier in _pattern_live_seed_queue(
+        tiers, deprioritize=deprioritize, priority=priority
+    ):
         try:
             tfs = list(tier_tfs.get(tier) or tier_tfs.get(str(tier)) or [])
         except Exception:
@@ -2228,15 +2284,17 @@ def _log_seed_budget_state(budget_reason: str | None) -> None:
 
 async def _pattern_live_seed_task(
     live_mod, store, tiers, *, seeded_done=None, get_tiers=None,
-    rescan_sleep_sec=60,
+    rescan_sleep_sec=60, priority=None,
 ) -> None:
-    """Ring seeding as a T0..T4 priority queue; its own task, cancellable.
+    """Ring seeding as a priority queue; its own task, cancellable.
 
     Without ``get_tiers`` this is a single pass and returns. With it, the
     task loops forever: initial pass over the startup tiers, then a rescan
     of the CURRENT tiers every ``rescan_sleep_sec`` so symbols whose seed
     failed -- and symbols that enter the tiers mid-session -- get seeded on
     a later pass instead of staying dead (a 1D ring needs 60 live closes).
+    ``priority`` (optional shared rank dict updated by the poll loop each
+    cycle) promotes active-pattern symbols ahead of arbitrary tier order.
     Each pass is budget-limited (``_pattern_live_seed_pass``) and reports
     ``seed_pause_reason``/``seed_queue_depth`` into the live status registry.
 
@@ -2275,6 +2333,7 @@ async def _pattern_live_seed_task(
         seeded, skipped = await _pattern_live_seed_pass(
             live_mod, store, fetch_fn, tier_tfs, current,
             seeded_done=seeded_done, status=status, retry=seed_retry,
+            priority=priority,
         )
         depth = int(status.get("queue_depth", 0) or 0)
         # Mutually exclusive with queue_depth: a symbol missing a ring is
@@ -2387,6 +2446,14 @@ async def pattern_live_task():
     # Shared with the seed task: symbols are polled only once their seed
     # resolved (seed() wholesale-replaces rings -- see _pattern_live_seed_pass).
     seeded_done: set[str] = set()
+    # Shared with the seed task and poll loop: active-pattern symbols rank
+    # ahead of arbitrary tier order. Refreshed each cycle in place.
+    active_priority: dict[str, int] = {}
+    try:
+        active_symbols = await asyncio.to_thread(_pattern_live_active_symbols)
+    except Exception:
+        active_symbols = []
+    active_priority.update({sym: idx for idx, sym in enumerate(active_symbols)})
 
     def _current_tiers() -> dict:
         return dict(tiers)
@@ -2395,6 +2462,7 @@ async def pattern_live_task():
         _pattern_live_seed_task(
             live_mod, store, tiers,
             seeded_done=seeded_done, get_tiers=_current_tiers,
+            priority=active_priority,
         )
     )
     ws_handle = _pattern_live_start_ws(tiers, store, hit_sink)
@@ -2457,6 +2525,16 @@ async def pattern_live_task():
                     )
                 except Exception as e:
                     print(f"[PatternsLive] tier rebuild failed ({e}); keeping previous")
+                try:
+                    active_symbols = await asyncio.to_thread(
+                        _pattern_live_active_symbols
+                    )
+                except Exception:
+                    active_symbols = []
+                active_priority.clear()
+                active_priority.update(
+                    {sym: idx for idx, sym in enumerate(active_symbols)}
+                )
 
                 # --- health: bounded state, lost seed task, dead/stalled WS ---
                 # Tier churn must not grow seen_prev_ts/seeded_done over 8h.
@@ -2476,6 +2554,7 @@ async def pattern_live_task():
                         _pattern_live_seed_task(
                             live_mod, store, tiers,
                             seeded_done=seeded_done, get_tiers=_current_tiers,
+                            priority=active_priority,
                         )
                     )
                     recovered = True
@@ -2558,6 +2637,7 @@ async def pattern_live_task():
                         _pattern_live_seed_task(
                             live_mod, store, tiers,
                             seeded_done=seeded_done, get_tiers=_current_tiers,
+                            priority=active_priority,
                         )
                     )
 
@@ -2568,7 +2648,9 @@ async def pattern_live_task():
                     engine.tiers = tiers
                 except Exception:
                     pass
-                symbols = _pattern_live_poll_symbols(tiers, seeded_done)
+                symbols = _pattern_live_poll_symbols(
+                    tiers, seeded_done, active_priority
+                )
                 if not symbols:
                     print(
                         f"[PatternsLive] no seeded symbols yet "
