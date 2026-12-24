@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
@@ -188,8 +188,12 @@ vi.mock("./BacktestChart", async (importOriginal) => {
 // The per-trade list renders a chart per mounted row; stub the heavy
 // lightweight-charts wrapper so windowing is what the test measures.
 vi.mock("../chart/TradingViewChart", () => ({
-  TradingViewChart: (props: { candles?: unknown[] }) => (
-    <div data-testid="tv" data-candle-count={props.candles?.length ?? 0} />
+  TradingViewChart: (props: { candles?: unknown[]; markLines?: unknown[] }) => (
+    <div
+      data-testid="tv"
+      data-candle-count={props.candles?.length ?? 0}
+      data-marklines={JSON.stringify(props.markLines ?? [])}
+    />
   ),
 }));
 
@@ -334,6 +338,23 @@ const ORB_VARIATION = {
   is_template: true,
   is_default: true,
 };
+
+beforeAll(() => {
+  // happy-dom's IntersectionObserver never fires, which keeps per-trade charts
+  // unmounted; report every row visible so markLines can be asserted.
+  class ImmediateIO {
+    cb: IntersectionObserverCallback;
+    constructor(cb: IntersectionObserverCallback) { this.cb = cb; }
+    observe(el: Element) {
+      this.cb([{ isIntersecting: true, target: el } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+    }
+    disconnect() {}
+    unobserve() {}
+    takeRecords() { return []; }
+    root = null; rootMargin = ""; thresholds = [];
+  }
+  vi.stubGlobal("IntersectionObserver", ImmediateIO);
+});
 
 beforeEach(() => {
   localStorage.clear();
@@ -1441,6 +1462,100 @@ describe("BacktestPage URL state", () => {
     expect(screen.getByTestId("param-enable_shorts")).toBeInTheDocument();
     expect(screen.queryByTestId("param-or_minutes")).not.toBeInTheDocument();
     expect(screen.queryByTestId("param-sl_pct")).not.toBeInTheDocument();
+  });
+
+  it("renders no OR-H/OR-L lines on per-trade charts for the shared EMA_CROSS p= link, while SL/TP and ORB do", async () => {
+    const sharedQuery =
+      "?p=N4IgbiBcIBwIwAYCGA2OBTArAWhQ962ALEukdkgMYDsARtgMwBMCMKDtiMAJpSADQgAnlADaIABIARAGIBhAEIBBAHIBpEAF1BAJyigAzgBcA9gAcA%2BgBsTBgxbOUjUOIPQA7JLSvoLBgBYmOkYGUEY6AK7oAL6CodDoALZIFpQ6tqHRQA";
+    const strategies = [
+      { id: "orb", name: "Opening Range Breakout", description: "", params: [] },
+      { id: "ema_cross", name: "EMA Crossover", description: "", params: [] },
+    ];
+    const variations = [
+      {
+        id: "810a61e5-60ee-4ae4-ac7b-320863b108dc",
+        internal_id: 9,
+        name: "EMA 9/21 Cross Template",
+        strategy_type: "EMA_CROSS",
+        description: "",
+        is_template: true,
+        is_default: false,
+        ema_fast_period: 9,
+        ema_slow_period: 21,
+        stop_loss_pct: 0.5,
+        enable_shorts: false,
+      },
+    ];
+    // Backend backfills or_high/or_low on every trade regardless of strategy.
+    const candles = Array.from({ length: 6 }, (_, i) => ({
+      time: `2025-06-15T09:${String(30 + i).padStart(2, "0")}:00`,
+      date: "2025-06-15",
+      open: 100 + i,
+      high: 106 + i,
+      low: 94 + i,
+      close: 100 + i,
+      volume: 1000,
+    }));
+    const trade = {
+      side: "LONG", entry_price: 100, exit_price: 104, quantity: 1,
+      gross_pnl: 4, gross_pnl_pct: 4, trading_costs: 1, net_pnl: 3,
+      net_pnl_pct: 3, exit_reason: "TP", hold_duration_minutes: 30,
+      entry_time: "2025-06-15T09:30:00", exit_time: "2025-06-15T10:00:00",
+      sl_price: 98, tp_price: 104, or_high: 105, or_low: 95,
+      ema_fast_period: 9, ema_slow_period: 21,
+    };
+    const emaChartData = {
+      symbol: "HDFCBANK",
+      timeframe: 1440,
+      candles,
+      trades: [{ type: "entry", trade_id: 1, time: trade.entry_time, date: "2025-06-15", price: 100, trade }],
+      orb_zones: [],
+      pivot_levels: [],
+      week52_levels: [],
+      date_range: { start: "2025-06-15", end: "2025-06-15" },
+      total_candles: candles.length,
+      total_trades: 1,
+    };
+
+    setStrategies(strategies as never);
+    setVariations(variations as never);
+    setResults(
+      [{ symbol: "HDFCBANK", net_pnl: 3, trades: 1, win_rate: 100, pf: 1 }] as never,
+      { net_pnl: 3, total_costs: 1, win_rate: 100, trades: 1, gross_pnl: 4 } as never,
+    );
+    setChartDataBatch({ HDFCBANK: emaChartData } as never);
+    setUrl(sharedQuery);
+    mountPage(false);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-preset-label")).toHaveTextContent(
+        "EMA 9/21 Cross Template (EMA Crossover)",
+      ),
+    );
+    fireEvent.click(screen.getByTestId("chart-mode-trades"));
+    expect(await screen.findByTestId("trade-charts")).toBeInTheDocument();
+
+    const labelsOf = (charts: HTMLElement[]) =>
+      charts.flatMap((chart) =>
+        (JSON.parse(chart.getAttribute("data-marklines") ?? "[]") as Array<{
+          label: { formatter: string };
+        }>).map((line) => line.label.formatter),
+      );
+    await waitFor(() => expect(screen.getAllByTestId("tv").length).toBeGreaterThan(0));
+    const emaLabels = labelsOf(screen.getAllByTestId("tv"));
+    expect(emaLabels.some((l) => l.startsWith("OR-H") || l.startsWith("OR-L"))).toBe(false);
+    expect(emaLabels).toContain("SL 98.00");
+    expect(emaLabels).toContain("TP 104.00");
+
+    // Same chart_data with ORB selected must show OR-H/OR-L — proving the
+    // levels exist in the fixture and the markLines mock is wired live.
+    setSelectedVariationId(null);
+    setSelectedStrategy("orb");
+    await waitFor(() => {
+      const orbLabels = labelsOf(screen.getAllByTestId("tv"));
+      expect(orbLabels).toContain("OR-H 105.00");
+      expect(orbLabels).toContain("OR-L 95.00");
+    });
   });
 });
 
