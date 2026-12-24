@@ -25,7 +25,11 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.fixture(autouse=True)
-def _clear_pattern_state():
+def _clear_pattern_state(monkeypatch):
+    # These fixtures intentionally use a fixed 2026-12-01 hit date; pin the
+    # current-session sink gate to that day so the snapshot tests stay
+    # date-independent as the wall clock advances.
+    monkeypatch.setattr(srv, "_pattern_live_today_iso", lambda: "2026-12-01")
     srv._pattern_live_reset_sink_state()
     cp_api._clear_read_caches()
     cp_api._reset_results_enrich_timeouts()
