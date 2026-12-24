@@ -12,6 +12,7 @@
     "test": "vitest run --dir src",
     "test:unit": "vitest run --dir src",
     "test:fast": "vitest run --dir src --changed",
+    "test:failures": "node scripts/dev/vitest-failures.mjs",
     "test:mocks": "vitest run tests/mocks",
     "test:scripts": "node --test scripts/*.test.mjs scripts/ci/*.test.mjs",
     "test:evidence-audit": "node --test scripts/evidence-audit.test.mjs",
