@@ -225,6 +225,9 @@ export function PatternGrid(props: PatternGridProps) {
   let geometryFrame = 0;
   let measureFrame = 0;
   let measureForce = false;
+  // Keys whose hit changed since the last measure: they get re-measured even
+  // though they already have a height. Null means no per-key request.
+  let measureKeys: Set<string> | null = null;
   const windowed = () => scrollOwner() !== null;
 
   // Column count follows the width auto-fill resolves: a column appears
@@ -308,9 +311,10 @@ export function PatternGrid(props: PatternGridProps) {
   };
 
   // One batched read pass over mounted cards, then a single signal write. Only
-  // unmeasured cards are read on scroll; a hit update forces a re-measure
-  // because a card can change height (details opened, live badge).
-  const measureMountedCards = (force: boolean) => {
+  // unmeasured cards (and the keys whose hit changed) are read; a full pass is
+  // reserved for a column change. A live update must never force a layout read of
+  // every mounted card just to rediscover the same heights.
+  const measureMountedCards = (force: boolean, keys: ReadonlySet<string> | null) => {
     if (!gridEl) return;
     let changed = false;
     let sum = 0;
@@ -318,7 +322,7 @@ export function PatternGrid(props: PatternGridProps) {
     for (const card of gridEl.querySelectorAll<HTMLElement>("[data-window-card]")) {
       const key = card.dataset.windowCard;
       if (!key) continue;
-      if (!force && cardHeights.has(key)) continue;
+      if (!force && !keys?.has(key) && cardHeights.has(key)) continue;
       const height = card.getBoundingClientRect().height;
       if (!(height > 0)) continue;
       sum += height;
@@ -329,17 +333,25 @@ export function PatternGrid(props: PatternGridProps) {
         changed = true;
       }
     }
-    if (count > 0) averageCardHeight = sum / count;
+    // A one-card re-measure must not swing the estimate every unmeasured row
+    // uses for its spacer height; only a full pass updates it.
+    if (count > 0 && keys === null) averageCardHeight = sum / count;
     if (changed) setHeightsVersion((version) => version + 1);
   };
-  const scheduleMeasure = (force = false) => {
-    measureForce = measureForce || force;
+  const scheduleMeasure = (options: { force?: boolean; keys?: Iterable<string> } = {}) => {
+    if (options.force) measureForce = true;
+    if (options.keys) {
+      measureKeys ??= new Set();
+      for (const key of options.keys) measureKeys.add(key);
+    }
     if (measureFrame !== 0) return;
     const run = () => {
       measureFrame = 0;
       const forced = measureForce;
+      const keys = measureKeys;
       measureForce = false;
-      measureMountedCards(forced);
+      measureKeys = null;
+      measureMountedCards(forced, keys);
     };
     if (typeof requestAnimationFrame !== "function") {
       run();
@@ -349,8 +361,24 @@ export function PatternGrid(props: PatternGridProps) {
   };
 
   createEffect(on(windowedKeys, () => scheduleMeasure(), { defer: true }));
-  createEffect(on(() => props.hits, () => scheduleMeasure(true), { defer: true }));
-  createEffect(on(columns, () => scheduleMeasure(true), { defer: true }));
+  createEffect(on(columns, () => scheduleMeasure({ force: true }), { defer: true }));
+  // A live update re-sends every DTO, but content-equal rows keep their previous
+  // object: only new or genuinely changed rows can change height, so those are
+  // the only cards re-measured.
+  createEffect(
+    on(
+      rows,
+      (current, previous) => {
+        if (!previous) return;
+        const changed = new Set<string>();
+        for (const [key, hit] of current.byKey) {
+          if (previous.byKey.get(key) !== hit) changed.add(key);
+        }
+        if (changed.size > 0) scheduleMeasure({ keys: changed });
+      },
+      { defer: true },
+    ),
+  );
 
   onMount(() => {
     const grid = gridEl;
