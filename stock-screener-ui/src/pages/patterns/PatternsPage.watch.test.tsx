@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import type { PatternHitDTO, PatternSummary } from "@/types/chartPatterns";
@@ -76,6 +76,13 @@ vi.mock("@/components/patterns/PatternFullscreenView", () => ({
     </Show>
   ),
 }));
+
+// Warm the lazy WatchPanel chunk before any timed interaction. A cold dynamic
+// import can outlast waitFor's poll window under load, failing the Watch-tab
+// click on import latency rather than a missing view.
+beforeAll(async () => {
+  await import("./page/WatchPanel");
+});
 
 function makeHit(overrides: Partial<PatternHitDTO> = {}): PatternHitDTO {
   return {

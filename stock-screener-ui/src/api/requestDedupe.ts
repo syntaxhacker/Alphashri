@@ -13,6 +13,12 @@ interface Flight {
 
 const flights = new Map<string, Flight>();
 
+/** Test-only teardown (`__resetX` convention): abort and drop pending flights. */
+export function __resetInFlightRequestsForTests(): void {
+  for (const flight of flights.values()) flight.controller.abort();
+  flights.clear();
+}
+
 /**
  * `key` must encode every parameter that changes the response. The first caller
  * supplies the loader; later callers with the same key join it. Each caller may

@@ -108,11 +108,7 @@ function renderPanel(ctx?: Accessor<DockPanelContext>) {
 
 async function resetCorrelationStore() {
   const mod = await import("@/state/sectorCorrelation");
-  mod.setMarket("india");
-  mod.setLookbackDays(90);
-  mod.setCorrelationData(null as any);
-  mod.setIsLoading(false);
-  mod.setError(null);
+  mod.__resetSectorCorrelationStore();
 }
 
 beforeEach(async () => {
