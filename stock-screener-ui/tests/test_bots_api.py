@@ -30,6 +30,23 @@ from tests.helpers.db import import_all_models
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def _equity_bots_enabled_for_tests(monkeypatch):
+    """Bot-start tests exercise the enabled path; default-off is pinned separately."""
+    monkeypatch.setenv("EQUITY_BOTS_ENABLED", "1")
+
+
+def test_equity_bots_are_off_by_default(monkeypatch):
+    from api.bots_api.bots_router import equity_bots_disabled
+
+    monkeypatch.delenv("EQUITY_BOTS_ENABLED", raising=False)
+    monkeypatch.delenv("EQUITY_BOTS_DISABLED", raising=False)
+    assert equity_bots_disabled() is True
+    monkeypatch.setenv("EQUITY_BOTS_ENABLED", "1")
+    assert equity_bots_disabled() is False
+    monkeypatch.setenv("EQUITY_BOTS_DISABLED", "1")
+    assert equity_bots_disabled() is True
+
 
 @pytest.fixture
 def app():
@@ -636,9 +653,10 @@ class TestBotControl:
         response = client.post(f"/api/bots/{nonexistent_uuid}/start")
         assert response.status_code == 404
 
-    def test_start_inactive_bot_fails(self, client, db_session):
+    def test_start_inactive_bot_fails(self, client, db_session, monkeypatch):
         """Test starting an inactive bot auto-activates it."""
         from db.models import BotConfig
+        monkeypatch.setenv("EQUITY_BOTS_ENABLED", "1")
 
         bot = BotConfig(
             name="Inactive Bot",
@@ -652,7 +670,7 @@ class TestBotControl:
         db_session.refresh(bot)
 
         with patch('api.bots_api.bot_operations.is_bot_running', return_value=(False, None)), \
-             patch('api.bots_api.bots_router.start_bot_process') as mock_start:
+             patch('api.bots_api.bot_operations.start_bot_process') as mock_start:
             mock_start.return_value = MagicMock(pid=99999)
 
             response = client.post(f"/api/bots/{bot.id}/start")
@@ -1568,14 +1586,20 @@ class TestProcessManagement:
             assert bots_router.bot_runtime_status(1, 1, True) == ("RUNNING", None)
 
     @patch('subprocess.Popen')
-    def test_start_bot_process_mock(self, mock_popen):
+    def test_start_bot_process_mock(self, mock_popen, monkeypatch):
         """Test starting a bot process."""
         from api.bots_api.bots_router import start_bot_process
+        monkeypatch.setenv("EQUITY_BOTS_ENABLED", "1")
         mock_process = MagicMock()
         mock_process.pid = 12345
         mock_popen.return_value = mock_process
 
-        with patch('api.bots_api.bots_router._db_available', True):
+        # Keep the mock out of the module registries: a leaked mock process
+        # later reads as an exited bot (bogus CRASHED exit code) in other suites.
+        with patch('api.bots_api.bots_router._db_available', True), \
+             patch('api.bots_api.bots_router._bot_processes', {}), \
+             patch('api.bots_api.bots_router._bot_exits', {}), \
+             patch('api.bots_api.bots_router._bot_logs', {}):
             process = start_bot_process(user_id=1, bot_id=1)
             assert process == mock_process
 

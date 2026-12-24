@@ -415,15 +415,25 @@ def bot_to_response(bot: BotConfig, user_id: int = 0, db: Optional[Session] = No
 HEADLESS_STRATEGY_PREFIXES: tuple = ("OPT_",)
 
 
-def equity_bots_disabled() -> bool:
-    """Kill-switch: ``EQUITY_BOTS_DISABLED=1`` blocks every equity bot start.
-
-    Set it in ``.env`` (or the environment) to keep the equity bots down across
-    app restarts; auto-recovery and "Start all" both honour it. Unset / ``0``
-    re-enables them. The options-paper engine is unaffected.
-    """
-    return (os.environ.get("EQUITY_BOTS_DISABLED", "") or "").strip().lower() \
+def equity_bots_enabled() -> bool:
+    """Opt-in flag: equity bots start only when ``EQUITY_BOTS_ENABLED=1``."""
+    return (os.environ.get("EQUITY_BOTS_ENABLED", "") or "").strip().lower() \
         in ("1", "true", "yes", "on")
+
+
+def equity_bots_disabled() -> bool:
+    """Kill-switch: equity bots are OFF unless explicitly enabled.
+
+    Two flags, both honoured by auto-recovery, "Start all" and every
+    ``start_bot_process`` call:
+    - ``EQUITY_BOTS_ENABLED=1`` turns equity bots on (opt-in; default off).
+    - ``EQUITY_BOTS_DISABLED=1`` always wins, even when enabled.
+    The options-paper engine is unaffected.
+    """
+    if (os.environ.get("EQUITY_BOTS_DISABLED", "") or "").strip().lower() \
+            in ("1", "true", "yes", "on"):
+        return True
+    return not equity_bots_enabled()
 
 
 def is_headless_strategy(strategy_type: Optional[str]) -> bool:
@@ -463,8 +473,8 @@ def start_bot_process(user_id: int, bot_id: int, test_mode: bool = False, live_t
             return None
 
     if equity_bots_disabled():
-        console.print("[yellow]EQUITY_BOTS_DISABLED is set — refusing to start "
-                      "any equity bot. Unset it to re-enable.[/yellow]")
+        console.print("[yellow]Equity bots are off — refusing to start any "
+                      "equity bot. Set EQUITY_BOTS_ENABLED=1 to enable.[/yellow]")
         return None
 
     lock_key = f"bot:{user_id}:{bot_id}:start_lock"

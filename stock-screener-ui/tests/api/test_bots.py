@@ -42,6 +42,11 @@ from api.bots_api import router as bots_router
 import config
 
 
+@pytest.fixture(autouse=True)
+def _equity_bots_enabled_for_tests(monkeypatch):
+    """Bot-start tests exercise the enabled path; default-off is pinned in test_bots_api."""
+    monkeypatch.setenv("EQUITY_BOTS_ENABLED", "1")
+
 
 @pytest.fixture
 def mock_db_session():
@@ -580,8 +585,9 @@ class TestBotControl:
     """Tests for bot control endpoints."""
 
     @pytest.mark.integration
-    def test_start_bot(self, client_with_db, test_bot):
+    def test_start_bot(self, client_with_db, test_bot, monkeypatch):
         """Test POST /api/bots/{bot_id}/start."""
+        monkeypatch.setenv("EQUITY_BOTS_ENABLED", "1")
         with patch('api.bots_api.bot_operations.is_bot_running', return_value=(False, None)), \
              patch('api.bots_api.bot_operations.start_bot_process') as mock_start:
 
@@ -609,9 +615,10 @@ class TestBotControl:
             assert data["pid"] == 12345
 
     @pytest.mark.integration
-    def test_start_inactive_bot(self, client_with_db, test_db, test_user):
+    def test_start_inactive_bot(self, client_with_db, test_db, test_user, monkeypatch):
         """Test POST /api/bots/{bot_id}/start auto-activates inactive bot."""
         from db.models import BotConfig
+        monkeypatch.setenv("EQUITY_BOTS_ENABLED", "1")
 
         bot = BotConfig(
             name=f"Inactive Bot {uuid_module.uuid4()}",
@@ -623,7 +630,7 @@ class TestBotControl:
         test_db.refresh(bot)
 
         with patch('api.bots_api.bot_operations.is_bot_running', return_value=(False, None)), \
-             patch('api.bots_api.bots_router.start_bot_process') as mock_start:
+             patch('api.bots_api.bot_operations.start_bot_process') as mock_start:
             mock_start.return_value = MagicMock(pid=99999)
 
             response = client_with_db.post(f"/api/bots/{bot.uuid}/start")
@@ -640,8 +647,9 @@ class TestBotControl:
         assert response.status_code == 404
 
     @pytest.mark.integration
-    def test_start_bot_test_mode(self, client_with_db, test_bot):
+    def test_start_bot_test_mode(self, client_with_db, test_bot, monkeypatch):
         """Test POST /api/bots/{bot_id}/start with test_mode=True."""
+        monkeypatch.setenv("EQUITY_BOTS_ENABLED", "1")
         with patch('api.bots_api.bot_operations.is_bot_running', return_value=(False, None)), \
              patch('api.bots_api.bot_operations.start_bot_process') as mock_start:
 

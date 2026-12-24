@@ -304,7 +304,14 @@ def start_bot(
         if running:
             return {"message": f"Bot {bot_id} already running", "pid": pid}
 
+        if equity_bots_disabled():
+            raise HTTPException(
+                status_code=409,
+                detail="Equity bots are off (set EQUITY_BOTS_ENABLED=1 to enable)",
+            )
         process = start_bot_process(user_id, bot.id, test_mode, bot.live_trading if hasattr(bot, 'live_trading') else False)
+        if process is None:
+            raise HTTPException(status_code=409, detail="Bot could not be started")
 
         return {
             "message": f"Bot {bot_id} started",
@@ -320,7 +327,7 @@ def start_all_bots(
 ):
     """Start all inactive/stopped bots for the current user."""
     if equity_bots_disabled():
-        return {"message": "EQUITY_BOTS_DISABLED is set — equity bots are off",
+        return {"message": "Equity bots are off (set EQUITY_BOTS_ENABLED=1 to enable)",
                 "started": []}
     require_db(_db_available)
     user_id = get_user_id(user)
@@ -860,7 +867,7 @@ async def bot_auto_recovery_task():
     from .bots_router import is_bot_running, start_bot_process
 
     if equity_bots_disabled():
-        print("[Auto-Recovery] EQUITY_BOTS_DISABLED=1 — equity bots are off; task idle")
+        print("[Auto-Recovery] Equity bots are off — task idle (set EQUITY_BOTS_ENABLED=1 to enable)")
         return
 
     await asyncio.sleep(30)
