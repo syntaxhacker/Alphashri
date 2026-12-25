@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { JobDTO, PatternHitDTO, PatternSummary } from "../types/chartPatterns";
 import { ApiError } from "../api/apiError";
+import { parsePatternParams } from "../hooks/usePatternUrlSync";
 
 vi.mock("../api/chartPatterns", async () => {
   const actual = await vi.importActual<typeof import("../api/chartPatterns")>("../api/chartPatterns");
@@ -497,6 +498,110 @@ describe("auto-scan on empty universe|timeframe", () => {
     expect(mocked.startScan).toHaveBeenCalledTimes(1);
     expect(mocked.startScan).toHaveBeenCalledWith(
       expect.objectContaining({ universe: "us_sp500" }),
+    );
+  });
+
+  it("auto-scans a fresh scope hydrated from the filtered grid URL", async () => {
+    const parsed = parsePatternParams(
+      new URLSearchParams(
+        "universe=all_equity_tradeable&avgvol=150&view=grid&tf=5m&direction=bullish",
+      ),
+    );
+    expect(parsed.filters).toEqual({ direction: ["bullish"], min_avg_volume_10d: 150 });
+    // No completed scan exists for all_equity_tradeable|5m yet.
+    mocked.fetchSummary.mockResolvedValue({
+      scanned: 0,
+      patterns: 0,
+      in_view: 0,
+      confirmed: 0,
+      bullish: 0,
+      bearish: 0,
+      data_through: null,
+      last_scan_at: null,
+    });
+
+    batchSelectionLoads(() => {
+      selectUniverse(parsed.universe!);
+      if (parsed.timeframes) selectTimeframes(parsed.timeframes);
+      applyFilters(parsed.filters);
+    });
+    await flush();
+
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({
+        universe: "all_equity_tradeable",
+        timeframe: "5m",
+        direction: ["bullish"],
+      }),
+    );
+    expect(mocked.startScan).toHaveBeenCalledTimes(1);
+    expect(mocked.startScan).toHaveBeenCalledWith(
+      expect.objectContaining({
+        universe: "all_equity_tradeable",
+        timeframe: "5m",
+        min_avg_volume_10d: 150,
+      }),
+    );
+    expect(mocked.startScan.mock.calls[0][0]).not.toHaveProperty("direction");
+  });
+
+  it("does not auto-scan an unknown universe once the registry is loaded", async () => {
+    mocked.fetchUniverses.mockResolvedValue({
+      universes: [{ id: "nifty500", label: "Nifty 500", count: 500 }],
+      default: "nifty500",
+    });
+    await loadCatalog();
+    setUniverse("banana");
+    setFilter("min_avg_volume_10d", null);
+    selectTimeframe("15m");
+    await flush();
+
+    expect(mocked.startScan).not.toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "banana" }),
+    );
+  });
+
+  it("falls back to the default universe on loadCatalog when hydrated with an unknown one", async () => {
+    mocked.fetchUniverses.mockResolvedValue({
+      universes: [{ id: "nifty500", label: "Nifty 500", count: 500 }],
+      default: "nifty500",
+    });
+    setUniverse("banana");
+    await loadCatalog();
+    await flush();
+
+    expect(getChartPatternsState().universe).toBe("nifty500");
+    expect(mocked.startScan).not.toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "banana" }),
+    );
+  });
+
+  it("defers early auto-scan until the catalog settles, so a URL-hydrated unknown universe never POSTs /scan", async () => {
+    let releaseCatalog!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseCatalog = resolve;
+    });
+    mocked.fetchTimeframes.mockImplementation(async () => {
+      await gate;
+      return [];
+    });
+    mocked.fetchUniverses.mockResolvedValue({
+      universes: [{ id: "nifty500", label: "Nifty 500", count: 500 }],
+      default: "nifty500",
+    });
+    const catalogPromise = loadCatalog();
+    batchSelectionLoads(() => selectUniverse("banana"));
+    await flush();
+    expect(mocked.startScan).not.toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "banana" }),
+    );
+
+    releaseCatalog();
+    await catalogPromise;
+    await flush();
+    expect(getChartPatternsState().universe).toBe("nifty500");
+    expect(mocked.startScan).not.toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "banana" }),
     );
   });
 });
@@ -1352,6 +1457,10 @@ describe("auto-scan bookkeeping", () => {
     ).toBe(false);
 
     setUniverse("nifty500");
+    mocked.fetchSummary.mockResolvedValue({
+      ...SUMMARY,
+      last_scan_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+    });
     setFilter("q", "bank");
     await flush();
     mocked.startScan.mockClear();
@@ -2386,6 +2495,10 @@ describe("hydration load coalescing", () => {
   it("batchSelectionLoads fires one pair for the final query, not one per adopted field", async () => {
     // Cold tf=all URL adoption (container): universe, timeframe and filters
     // land in sequence; only the final query may hit the network.
+    mocked.fetchSummary.mockResolvedValue({
+      ...SUMMARY,
+      last_scan_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+    });
     batchSelectionLoads(() => {
       selectUniverse("nifty50");
       selectTimeframes(["5m"]);

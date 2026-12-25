@@ -92,17 +92,21 @@ SCAN_DETECTOR_VERSION = 8
 _FRAME_INTERIOR_COLS = ("close", "high", "low", "volume")
 
 
-def _detector_signature(data_through: Optional[str] = None) -> str:
-    """Cheap detector/data signature for the freshness key.
+def _detector_signature(data_through: Optional[str] = None, market: str = "india") -> str:
+    """Cheap detector/market/data signature for the freshness key.
 
-    ``v{version}`` identifies the detector build; the trailing ``|data:{date}``
-    (the job's ``data_through``, when known) records which session's data
-    produced the hits. The reuse gate compares the detector part — a detector
-    change (or a job from before signatures existed) forces a recompute.
-    Intra-session data freshness stays bounded by the ``_is_fresh`` TTL/session
-    check, not by this string.
+    ``v{version}`` identifies the detector build, ``|market:{market}`` (for
+    non-India scans) keeps US and India signatures distinct, and the trailing
+    ``|data:{date}`` (the job's ``data_through``, when known) records which
+    session's data produced the hits. The market suffix must precede the data
+    suffix so a completed job's signature starts with the run's ``_det_sig``
+    and passes ``_signature_matches``. Intra-session data freshness stays
+    bounded by the ``_is_fresh`` TTL/session check, not by this string.
     """
     base = f"v{SCAN_DETECTOR_VERSION}"
+    market_key = str(market or "india").strip().lower()
+    if market_key not in ("", "india"):
+        base += f"|market:{market_key}"
     if data_through:
         return f"{base}|data:{data_through}"
     return base
@@ -223,6 +227,8 @@ def _signature_matches(prev: dict, current: Optional[str] = None) -> bool:
         current = _detector_signature()
     stored = _stored_scan_signature(prev)
     if not stored:
+        return False
+    if "|market:" in stored and "|market:" not in current:
         return False
     return stored == current or stored.startswith(current + "|")
 
@@ -782,12 +788,9 @@ def run_job(job_id: str) -> None:
     # The detector signature is job-invariant. Compute it once here and share
     # it with every worker and with the terminal job state instead of
     # rebuilding it in each symbol and in each state update.
-    _det_sig = _detector_signature()
-    if market != "india":
-        # US results are never interchangeable with India ones even when the
-        # detector build matches: the suffix keeps the whole-scan reuse gate and
-        # the stored scan_signature market-specific. India's string is untouched.
-        _det_sig = f"{_det_sig}|market:{market}"
+    # Non-India scans carry a market suffix so their hits and whole-scan reuse
+    # gate can never be satisfied by an India job with the same detector build.
+    _det_sig = _detector_signature(market=market)
 
     try:
         if raw_symbols:
@@ -854,7 +857,7 @@ def run_job(job_id: str) -> None:
     # ``force=True`` bypasses this and always recomputes. Symbol-scoped jobs
     # always run — their scope is explicit and may differ from the last custom
     # scan even when the (shared) ``custom`` universe looks fresh.
-    force = bool(params.get("force"))
+    force = bool(params.get("force") or params.get("refresh"))
     if not force and not raw_symbols and not is_replay:
         try:
             prev = store.latest_completed_job(universe, timeframe)
@@ -1418,7 +1421,7 @@ def run_job(job_id: str) -> None:
                 should_delete = False
         elif universe == "custom":
             delete_symbols = symbols
-        _done_det_sig = _detector_signature(max_date)
+        _done_det_sig = _detector_signature(max_date, market=market)
         _done_state: dict = {
             "status": "completed", "done": done, "failed": failed,
             "skipped": skipped, "no_hits": no_hits, "reused_hits": reused_hits,

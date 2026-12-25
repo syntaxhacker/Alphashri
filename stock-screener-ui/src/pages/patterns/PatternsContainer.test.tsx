@@ -57,6 +57,11 @@ vi.mock("@/state/chartPatterns", () => ({
   forceRefresh: vi.fn(),
   DEFAULT_TIMEFRAME: "1D",
   CUSTOM_UNIVERSE: "custom",
+  isKnownPatternUniverse: vi.fn((universe: string | null | undefined, universes: readonly { id: string }[]) => {
+    if (!universe) return false;
+    if (universes.length === 0) return true;
+    return universes.some((u) => u.id === universe) || universe === "custom" || universe === "live";
+  }),
   DEFAULT_PATTERN_FILTERS: {
     family: [],
     pattern_id: [],
@@ -96,6 +101,7 @@ import {
   loadCatalog,
   selectTimeframe,
   selectTimeframes,
+  selectUniverse,
 } from "@/state/chartPatterns";
 import { PatternsContainer } from "./PatternsContainer";
 import { parsePatternParams } from "@/hooks/usePatternUrlSync";
@@ -290,6 +296,58 @@ describe("PatternsContainer", () => {
     expect(off.to).not.toContain("seqgap=");
     expect(off.to).not.toContain("seqbars=");
     expect(off.to).not.toContain("seqstatus=");
+  });
+
+  test("canonicalizes plural CSV aliases into singular params without stale keys", async () => {
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer(
+      "/patterns?families=reversal,continuation&directions=bullish,bearish&avgvol=150",
+    );
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+    expect(vi.mocked(applyFilters)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        family: ["reversal", "continuation"],
+        direction: ["bullish", "bearish"],
+        min_avg_volume_10d: 150,
+      }),
+    );
+
+    mockGetState.mockReturnValue(
+      makeState({
+        filters: {
+          ...state.filters,
+          family: ["reversal", "continuation"],
+          direction: ["bullish", "bearish"],
+          min_avg_volume_10d: 150,
+        },
+      }),
+    );
+    notify();
+    await waitFor(() => expect(navCalls.at(-1)?.to).toContain("family=reversal"));
+    const write = navCalls.at(-1)!.to;
+    const params = paramsOf(write);
+    expect(params.getAll("family")).toEqual(["reversal", "continuation"]);
+    expect(params.getAll("direction")).toEqual(["bullish", "bearish"]);
+    expect(params.get("avgvol")).toBe("150");
+    expect(params.has("families")).toBe(false);
+    expect(params.has("directions")).toBe(false);
+    expect(write).not.toContain("%2C");
+  });
+
+  test("does not adopt an unknown universe from the URL; canonicalizes to the default", async () => {
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer("/patterns?universe=banana");
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+    expect(vi.mocked(selectUniverse)).not.toHaveBeenCalledWith("banana");
+
+    mockGetState.mockReturnValue(
+      makeState({ filters: { ...state.filters, symbols: ["IRCON"] } }),
+    );
+    notify();
+    await waitFor(() => expect(navCalls.at(-1)?.to).toContain("universe=nifty500"));
+    expect(navCalls.at(-1)!.to).not.toContain("banana");
   });
 
   test("popstate adopts back/forward URL state", async () => {

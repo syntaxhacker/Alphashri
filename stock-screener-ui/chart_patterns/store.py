@@ -2546,11 +2546,13 @@ def _scanned_count(session, filters: dict, base) -> int:
         if filters.get("job_id"):
             row = (
                 session.query(PatternComputeJob)
-                .filter(PatternComputeJob.id == filters["job_id"])
+                .filter(
+                    PatternComputeJob.id == filters["job_id"],
+                    PatternComputeJob.status == "completed",
+                )
                 .first()
             )
-            if row:
-                return int(row.total or row.done or 0)
+            return int(row.total or row.done or 0) if row else 0
         if filters.get("universe") or filters.get("timeframe"):
             # Report the symbol count of the latest completed scan for the combo,
             # not the sum across every historical job (which grows unbounded).
@@ -2568,26 +2570,6 @@ def _scanned_count(session, filters: dict, base) -> int:
             ).first()
             if row and row[0]:
                 return int(row[0])
-            # No completed job matches: fall back to the latest job's total
-            # regardless of status (queued/running/failed/cancelled), else 0.
-            # The distinct-hits count would under-report (hits may be empty or
-            # filtered); the job row is the source of truth for scan size.
-            q_latest = session.query(PatternComputeJob.total)
-            if filters.get("universe"):
-                q_latest = q_latest.filter(
-                    PatternComputeJob.universe == filters["universe"]
-                )
-            if filters.get("timeframe"):
-                q_latest = q_latest.filter(
-                    PatternComputeJob.timeframe == filters["timeframe"]
-                )
-            latest = q_latest.order_by(
-                PatternComputeJob.finished_at.desc().nullslast(),
-                PatternComputeJob.created_at.desc(),
-                PatternComputeJob.id.desc(),
-            ).first()
-            if latest and latest[0]:
-                return int(latest[0])
             return 0
         return int(base.with_entities(func.count(func.distinct(PatternHit.symbol))).scalar() or 0)
     except Exception:

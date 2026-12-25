@@ -239,8 +239,8 @@ export function sameDockSelection(
 }
 
 /**
- * Multi-value query param with a compact comma-separated plural form.
- * `key` may repeat (`pattern=a&pattern=b`); `plural` holds `a,b`.
+ * Multi-value query param accepting both repeats and comma-separated lists on
+ * either the singular or plural alias (`pattern=a&pattern=b`, `patterns=a,b`).
  * Returns deduped values preserving order. Values are upper-cased for
  * symbols, left as-is otherwise.
  */
@@ -250,8 +250,24 @@ function multiParam(params: URLSearchParams, key: string, plural: string, upper 
     const val = upper ? v.trim().toUpperCase() : v.trim();
     if (val !== "" && !out.includes(val)) out.push(val);
   };
-  for (const v of params.getAll(key)) push(v);
-  for (const v of (params.get(plural) ?? "").split(",")) push(v);
+  for (const raw of [...params.getAll(key), ...params.getAll(plural)]) {
+    for (const part of raw.split(",")) push(part);
+  }
+  return out;
+}
+
+/** Direction ids the backend `IN` filter accepts (all lowercase). */
+const KNOWN_DIRECTIONS = new Set(["bullish", "bearish", "neutral"]);
+
+/** Fold known direction values to lowercase and drop unknown tokens. */
+function directionParam(params: URLSearchParams): string[] {
+  const out: string[] = [];
+  for (const raw of [...params.getAll("direction"), ...params.getAll("directions")]) {
+    for (const part of raw.split(",")) {
+      const value = part.trim().toLowerCase();
+      if (KNOWN_DIRECTIONS.has(value) && !out.includes(value)) out.push(value);
+    }
+  }
   return out;
 }
 
@@ -288,7 +304,7 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
   if (pattern.length > 0) filters.pattern_id = pattern;
   const family = multiParam(params, "family", "families");
   if (family.length > 0) filters.family = family;
-  const direction = multiParam(params, "direction", "directions");
+  const direction = directionParam(params);
   if (direction.length > 0) filters.direction = direction;
   const status = multiParam(params, "status", "statuses");
   if (status.length > 0) filters.status = status;
@@ -322,7 +338,7 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
   const minVolumeM = numberOrNull(params.get("volm"));
   if (minVolumeM != null) filters.min_volume_m = minVolumeM;
   const minAvgVolume10d = numberOrNull(params.get("avgvol"));
-  if (minAvgVolume10d != null) filters.min_avg_volume_10d = minAvgVolume10d;
+  if (minAvgVolume10d != null && minAvgVolume10d > 0) filters.min_avg_volume_10d = minAvgVolume10d;
 
   // Ordered sequence matching: the toggle only counts as on for an explicit
   // truthy value, and the step-status list mirrors `setup=` (lowercased CSV).
