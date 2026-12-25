@@ -381,16 +381,31 @@ describe("runBacktest", () => {
     expect(body.save_to_history).toBe(true);
   });
 
-  it("defaults saveToHistory to false", async () => {
-    mockedFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({ results: [] }),
-    } as Response);
+  it("defaults saveToHistory to true so every UI run is saved to history", async () => {
+    const savedUuid = "bt-history-1";
+    mockedFetch.mockImplementation(async (url) => {
+      if (String(url).includes("/api/backtest/history")) {
+        return jsonResponse({
+          history: [{
+            id: savedUuid,
+            strategy_id: "orb_breakout",
+            strategy_name: "ORB Best",
+            parameters: { days: 30 },
+            symbols: ["TATASTEEL", "INFY"],
+            metrics: { total_pnl: 100, total_pnl_pct: 1, win_rate: 50, total_trades: 2 },
+            created_at: "2026-11-10T10:30:00Z",
+          }],
+        });
+      }
+      return jsonResponse({ results: [], saved_uuid: savedUuid });
+    });
 
     await runBacktest();
 
     const body = JSON.parse((mockedFetch.mock.calls[0][1] as RequestInit).body as string);
-    expect(body.save_to_history).toBe(false);
+    expect(body.save_to_history).toBe(true);
+    const history = await fetchBacktestHistory();
+    expect(history.map((row) => row.id)).toContain(savedUuid);
   });
 
   it("returns null when response contains error", async () => {
@@ -1061,6 +1076,8 @@ describe("queued backtest jobs", () => {
     const promise = runBacktest();
     await vi.advanceTimersByTimeAsync(0);
 
+    const submitBody = JSON.parse((mockedFetch.mock.calls[0][1] as RequestInit).body as string);
+    expect(submitBody.save_to_history).toBe(true);
     expect(statusCalls).toBe(1);
     expect(setProgress).toHaveBeenCalledWith({ current: 0, total: 100, message: "queued" });
     expect(isBacktestJobPolling()).toBe(true);

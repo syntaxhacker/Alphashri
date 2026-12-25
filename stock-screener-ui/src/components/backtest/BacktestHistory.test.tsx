@@ -26,26 +26,73 @@ const setDays = vi.fn();
 const setChartDataBatch = vi.fn();
 const setSelectedChartSymbol = vi.fn();
 const setSelectedVariationId = vi.fn();
+const setSelectedVariation = vi.fn();
+const setParamsKeepVariation = vi.fn();
 const setIncludeCosts = vi.fn();
 
-vi.mock("../../state/backtest", () => ({
-  setResults: (...a: unknown[]) => setResults(...a),
-  setParams: (...a: unknown[]) => setParams(...a),
-  setSelectedStrategy: (...a: unknown[]) => setSelectedStrategy(...a),
-  setSelectedSymbols: (...a: unknown[]) => setSelectedSymbols(...a),
-  setDays: (...a: unknown[]) => setDays(...a),
-  setChartDataBatch: (...a: unknown[]) => setChartDataBatch(...a),
-  setSelectedChartSymbol: (...a: unknown[]) => setSelectedChartSymbol(...a),
-  setSelectedVariationId: (...a: unknown[]) => setSelectedVariationId(...a),
-  setIncludeCosts: (...a: unknown[]) => setIncludeCosts(...a),
-  getBacktestState: () => ({ variations: [] }),
-}));
+vi.mock("../../state/backtest", async () => {
+  const actual = await vi.importActual<typeof import("../../state/backtest")>(
+    "../../state/backtest",
+  );
+  return {
+    ...actual,
+    setResults: (...a: Parameters<typeof actual.setResults>) => {
+      setResults(...a);
+      actual.setResults(...a);
+    },
+    setParams: (...a: Parameters<typeof actual.setParams>) => {
+      setParams(...a);
+      actual.setParams(...a);
+    },
+    setSelectedStrategy: (...a: Parameters<typeof actual.setSelectedStrategy>) => {
+      setSelectedStrategy(...a);
+      actual.setSelectedStrategy(...a);
+    },
+    setSelectedSymbols: (...a: Parameters<typeof actual.setSelectedSymbols>) => {
+      setSelectedSymbols(...a);
+      actual.setSelectedSymbols(...a);
+    },
+    setDays: (...a: Parameters<typeof actual.setDays>) => {
+      setDays(...a);
+      actual.setDays(...a);
+    },
+    setChartDataBatch: (...a: Parameters<typeof actual.setChartDataBatch>) => {
+      setChartDataBatch(...a);
+      actual.setChartDataBatch(...a);
+    },
+    setSelectedChartSymbol: (...a: Parameters<typeof actual.setSelectedChartSymbol>) => {
+      setSelectedChartSymbol(...a);
+      actual.setSelectedChartSymbol(...a);
+    },
+    setSelectedVariationId: (...a: Parameters<typeof actual.setSelectedVariationId>) => {
+      setSelectedVariationId(...a);
+      actual.setSelectedVariationId(...a);
+    },
+    setSelectedVariation: (...a: Parameters<typeof actual.setSelectedVariation>) => {
+      setSelectedVariation(...a);
+      actual.setSelectedVariation(...a);
+    },
+    setParamsKeepVariation: (...a: Parameters<typeof actual.setParamsKeepVariation>) => {
+      setParamsKeepVariation(...a);
+      actual.setParamsKeepVariation(...a);
+    },
+    setIncludeCosts: (...a: Parameters<typeof actual.setIncludeCosts>) => {
+      setIncludeCosts(...a);
+      actual.setIncludeCosts(...a);
+    },
+  };
+});
 
 import {
   BacktestHistory,
   HISTORY_DETAIL_COLUMN_IDS,
   HISTORY_TABLE_COLUMN_IDS,
 } from "./BacktestHistory";
+import {
+  getBacktestState,
+  resetBacktestState,
+  setVariations,
+} from "../../state/backtest";
 
 function Wrapper({ children }: { children: JSX.Element }) {
   return <UIProvider>{children}</UIProvider>;
@@ -74,6 +121,8 @@ const secondItem: BacktestHistoryItem = {
 };
 
 beforeEach(() => {
+  resetBacktestState();
+  setVariations([]);
   fetchBacktestHistory.mockReset();
   deleteBacktest.mockReset();
   fetchBacktestDetails.mockReset();
@@ -552,7 +601,15 @@ describe("BacktestHistory", () => {
         <BacktestHistory active />
       </Wrapper>
     ));
-    const fullStamp = new Date(item.created_at!).toLocaleString();
+    const fullStamp = new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(new Date(item.created_at!));
     const dateCell = await screen.findByTitle(fullStamp);
     expect(dateCell.textContent).toMatch(/^\d{2} [A-Za-z]{3} \d{2}$/);
     expect(dateCell.textContent).not.toBe(fullStamp);
@@ -611,5 +668,117 @@ describe("BacktestHistory", () => {
     await Promise.resolve();
     expect(screen.queryByText("ORB Best")).not.toBeInTheDocument();
     expect(screen.getByText("VWAP Reclaim")).toBeInTheDocument();
+  });
+
+  it("lists strategy, symbols, days, IST timestamp, net P&L and win rate", async () => {
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    expect(await screen.findByText("ORB Best")).toBeInTheDocument();
+    const istStamp = new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(new Date(item.created_at!));
+    expect(screen.getByTitle(istStamp)).toBeInTheDocument();
+    expect(screen.getByText("+₹12.5K")).toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId("history-expand-btn-bt-1"));
+    const detail = screen.getByTestId("history-detail-bt-1");
+    expect(detail).toHaveTextContent(/Window:\s*90d/);
+    expect(detail).toHaveTextContent(/Symbols:\s*RELIANCE, TCS/);
+    expect(detail).toHaveTextContent(/Win rate:\s*62\.5%/);
+    expect(fetchBacktestDetails).not.toHaveBeenCalled();
+  });
+
+  it("labels the saved variation on the expanded detail line", async () => {
+    setVariations([{
+      id: "var-uuid",
+      internal_id: 7,
+      name: "ORB Locked 1:2",
+      strategy_type: "orb",
+      params_json: { locked: true },
+    } as never]);
+    fetchBacktestHistory.mockResolvedValue([{ ...item, variation_id: "7" } as never]);
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    await fireEvent.click(await screen.findByTestId("history-expand-btn-bt-1"));
+    expect(screen.getByTestId("history-detail-bt-1")).toHaveTextContent(/Variation:\s*ORB Locked 1:2/);
+  });
+
+  it("Load restores a locked variation's params_json, saved config and results", async () => {
+    const lockedVariation = {
+      id: "locked-uuid",
+      internal_id: 7,
+      name: "ORB Locked 1:2",
+      strategy_type: "orb",
+      is_template: false,
+      is_default: false,
+      params_json: {
+        locked: true,
+        risk_reward: "1:2",
+        min_day_return_pct: 0.4,
+        or_minutes: 15,
+      },
+    };
+    setVariations([lockedVariation as never]);
+    const savedResults = [{ symbol: "RELIANCE", net_pnl: 12500, trades: 16 }];
+    fetchBacktestDetails.mockResolvedValue({
+      ...item,
+      variation_id: "7",
+      strategy_id: "orb",
+      // The saved parameters omit a locked key; params_json must still restore it.
+      parameters: { days: 45, include_costs: false, or_minutes: 15, risk_reward: "1:2" },
+      results: savedResults,
+      totals: { net_pnl: 12500, win_rate: 62.5 },
+      chart_data: undefined,
+    });
+
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    await fireEvent.click(await screen.findByTestId("history-load-btn-bt-1"));
+    await waitFor(() => expect(setResults).toHaveBeenCalledWith(savedResults, { net_pnl: 12500, win_rate: 62.5 }));
+
+    const state = getBacktestState();
+    expect(state.selectedVariation).toBe("7");
+    expect(state.selectedStrategy).toBe("orb");
+    expect(state.days).toBe(45);
+    expect(state.includeCosts).toBe(false);
+    expect(state.selectedSymbols).toEqual(["RELIANCE", "TCS"]);
+    expect(state.params).toMatchObject({
+      risk_reward: "1:2",
+      min_day_return_pct: 0.4,
+      or_minutes: 15,
+    });
+    expect(state.params).not.toHaveProperty("locked");
+    // A locked variation loaded from history must not lose its params_json
+    // when a saved config omits one of the locked keys.
+    expect(setSelectedVariation).toHaveBeenCalledWith(lockedVariation.id);
+  });
+
+  it("delete removes the saved run via DELETE with no extra history read", async () => {
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    await fireEvent.click(await screen.findByTestId("history-delete-btn-bt-1"));
+    await waitFor(() => expect(deleteBacktest).toHaveBeenCalledTimes(1));
+    expect(deleteBacktest).toHaveBeenCalledWith("bt-1");
+    expect(await screen.findByTestId("backtest-history-empty")).toBeInTheDocument();
+    expect(fetchBacktestHistory).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 });

@@ -286,7 +286,7 @@ async function submitBacktestJob(
 
 /** POST /api/backtest/jobs; returns the 202 job envelope, or null if unsupported. */
 export async function startBacktestJob(
-  saveToHistory = false,
+  saveToHistory = true,
   signal?: AbortSignal,
 ): Promise<BacktestJobAccepted | null> {
   const submitted = await submitBacktestJob(saveToHistory, signal);
@@ -526,7 +526,7 @@ async function executeSyncRunBacktest(
   return applyBacktestResult(data);
 }
 
-export async function runBacktest(saveToHistory = false): Promise<BacktestResponse | null> {
+export async function runBacktest(saveToHistory = true): Promise<BacktestResponse | null> {
   const state = getBacktestState();
   // A newer run (or explicit cancel) aborts the older request/poll so a late
   // frame from the stale generation cannot write results or progress.

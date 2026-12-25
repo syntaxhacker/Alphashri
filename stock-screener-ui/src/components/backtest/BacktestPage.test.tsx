@@ -81,10 +81,15 @@ vi.mock("./index", async () => {
       });
       return el;
     },
-    BacktestHistory: (props: { active?: boolean }) => {
+    BacktestHistory: (props: { active?: boolean; onLoad?: (savedAt?: string | null) => void }) => {
       const el = document.createElement("div");
       el.setAttribute("data-testid", "history-tab-probe");
       el.setAttribute("data-active", props.active ? "true" : "false");
+      const load = document.createElement("button");
+      load.setAttribute("data-testid", "probe-history-load");
+      load.textContent = "Load saved backtest";
+      load.addEventListener("click", () => props.onLoad?.("2026-11-10T10:30:00.000Z"));
+      el.appendChild(load);
       return el;
     },
   };
@@ -217,6 +222,7 @@ import {
   setSelectedSymbols,
   setSelectedStrategy,
   setSelectedVariationId,
+  setSelectedVariation,
   setTradeHistory,
   setResults,
   setChartDataBatch,
@@ -633,7 +639,7 @@ describe("BacktestPage edge stats wiring", () => {
     fireEvent.click(screen.getByTestId("toolbar-run-btn"));
 
     await waitFor(() => expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("10–11"));
-    expect(vi.mocked(runBacktest)).toHaveBeenCalledWith(false);
+    expect(vi.mocked(runBacktest)).toHaveBeenCalledWith(true);
 
     // Editing config does not change the displayed results, so the run stats
     // still describe what is on screen (provenance stays truthful too).
@@ -2447,5 +2453,55 @@ describe("sortResults", () => {
 
   it("returns an empty list for null results", () => {
     expect(sortResults(null, "pf", "desc")).toEqual([]);
+  });
+});
+
+describe("BacktestPage history quick-use", () => {
+  it("saves every primary Run to history by default", async () => {
+    vi.mocked(runBacktest).mockResolvedValue({} as never);
+    mountPage(false);
+    fireEvent.click(screen.getByTestId("run-backtest-btn"));
+    await waitFor(() => expect(runBacktest).toHaveBeenCalledWith(true));
+  });
+
+  it("History tab reaches saved runs and Load restores results with a dated IST provenance", async () => {
+    seedTwoSymbolResults();
+    mountPage(false);
+    openStage("results");
+    fireEvent.click(screen.getByTestId("backtest-tab-history"));
+    expect(await screen.findByTestId("history-tab-probe")).toHaveAttribute("data-active", "true");
+
+    fireEvent.click(screen.getByTestId("probe-history-load"));
+    await waitFor(() =>
+      expect(screen.getByTestId("panel-toggle-results")).toHaveAttribute("aria-selected", "true"),
+    );
+    const line = screen.getByTestId("run-provenance-line");
+    expect(line).toHaveTextContent(/^Loaded from history/);
+    expect(line).toHaveTextContent(formatHistorySavedAt("2026-11-10T10:30:00.000Z")!);
+    expect(line).toHaveTextContent("10 Nov 2026, 16:00");
+  });
+
+  it("?p= URL sync does not clobber a locked variation restored from history", async () => {
+    setStrategies(C04_STRATEGIES as never);
+    setVariations(C04_VARIATIONS as never);
+    setUrl(`?p=${C04_SHARED_P}`);
+    mountPage(false);
+    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("20"));
+    // User loads a saved run that restores the locked C04 variation + results.
+    setSelectedVariation("20");
+    setResults(
+      [{ symbol: "RELIANCE", net_pnl: 500, trades: 3 }] as never,
+      { net_pnl: 500, win_rate: 66.7, trades: 3 } as never,
+    );
+    openStage("results");
+    fireEvent.click(screen.getByTestId("backtest-tab-history"));
+    fireEvent.click(screen.getByTestId("probe-history-load"));
+    await waitFor(() => expect(window.location.search).not.toContain("?p="));
+    const state = getBacktestState();
+    expect(state.selectedVariation).toBe("20");
+    expect(state.selectedStrategy).toBe("ema_cross");
+    expect(state.params).toMatchObject({ risk_reward: "1:2", min_day_return_pct: 1.0 });
+    expect(isLockedVariation(C04_VARIATION as never, state.params)).toBe(true);
+    expect(state.results).toEqual([{ symbol: "RELIANCE", net_pnl: 500, trades: 3 }]);
   });
 });

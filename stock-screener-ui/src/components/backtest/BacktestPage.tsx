@@ -504,7 +504,10 @@ function useBacktestActions(
   tradeFilters: () => TradeFilters,
   onRunComplete?: () => void,
 ) {
-  const [saveToHistory, setSaveToHistory] = createSignal(true);
+  // Saving is unconditional for UI runs; the config chip stays checked so its
+  // display agrees with what Run actually sends.
+  const [saveToHistory, setSaveToHistoryRaw] = createSignal(true);
+  const setSaveToHistory = (_enabled: boolean) => setSaveToHistoryRaw(true);
   const [selectedTf, setSelectedTf] = createSignal<string>("");
   const [selectedTradeId, setSelectedTradeId] = createSignal<number | null>(null);
   let tfRequestSeq = 0;
@@ -720,7 +723,8 @@ function useBacktestActions(
     highlightTradeRow(tradeNumber, document.querySelector('[data-testid="trade-history-table"]'), false);
   };
 
-  const handleRunBacktest = () => runWithStats(false);
+  // Every UI run is saved so History is populated without opting in.
+  const handleRunBacktest = () => runWithStats(saveToHistory());
   const handleRunAndSave = () => runWithStats(true);
 
   const handleViewChartAndTrades = (symbol: string) => {
@@ -1096,6 +1100,8 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
   const errorRetryCountdown = createRetryCountdown(errorRetryAfterMs);
   const queryParams = useBacktestQueryParams();
   const [activeTab, setActiveTab] = createSignal<string>("results");
+  const [loadedHistorySavedAt, setLoadedHistorySavedAt] = createSignal<string | null>(null);
+  const historySavedAt = () => loadedHistorySavedAt() ?? props.historySavedAt;
   const [tradeFilters, setTradeFilters] = createSignal<TradeFilters>(DEFAULT_TRADE_FILTERS);
   // Default-closed: the equity strip is a summary, so it starts folded and
   // keeps whatever the user chose. It is deliberately NOT tied to chart mode.
@@ -1132,6 +1138,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
     if (opts?.focus !== false) focusStageHeading(id);
   };
   const actions = useBacktestActions(state, () => layout.chartMode(), tradeFilters, () => {
+    setLoadedHistorySavedAt(null);
     // A finished run stages Results only when the user was watching the chart;
     // an open analysis view is not yanked away.
     layout.setIndexOpen(true);
@@ -1319,15 +1326,10 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
     const tf = snap.timeframe
       ? (/^\d+$/.test(snap.timeframe) ? `${snap.timeframe}m` : snap.timeframe)
       : null;
-    // Results restored from saved history were not "Ran" now. History keeps
-    // the results but not the producer's run capture, and the saved timestamp
-    // lives on BacktestHistoryDetails, which this page never receives - so the
-    // lead is honest but the date/time still needs a BacktestHistory change.
+    // Results restored from saved history were not "Ran" now; the saved
+    // timestamp arrives from BacktestHistory through BacktestLeftPanel.
     const fromHistory = actions.historyLoaded();
-    // The saved timestamp is forwarded by BacktestHistory; BacktestLeftPanel
-    // currently drops it (reported), so the app renders the dateless label
-    // until that two-line forward lands.
-    const savedLabel = fromHistory ? formatHistorySavedAt(props.historySavedAt) : null;
+    const savedLabel = fromHistory ? formatHistorySavedAt(historySavedAt()) : null;
     const parts = [
       fromHistory ? "Loaded from history" : `Ran ${strategy}`,
       ...(savedLabel ? [savedLabel] : []),
@@ -1986,6 +1988,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                 resultsSortDirection={actions.resultsSort.direction()}
                 onRowClick={actions.handleViewChartAndTrades}
                 onSort={actions.resultsSort.handleSort}
+                onHistoryLoad={(savedAt) => setLoadedHistorySavedAt(savedAt ?? null)}
               />
             </StageBody>
           </Show>
