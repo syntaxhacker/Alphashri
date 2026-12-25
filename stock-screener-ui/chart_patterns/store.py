@@ -2570,6 +2570,28 @@ def _scanned_count(session, filters: dict, base) -> int:
             ).first()
             if row and row[0]:
                 return int(row[0])
+            # No completed job matches: fall back to the latest non-failed job's
+            # total (queued/running/cancelled), else 0. A failed job never
+            # counts as scanned; a distinct-hit count would under-report.
+            q_latest = session.query(PatternComputeJob.total).filter(
+                PatternComputeJob.status != "failed",
+                PatternComputeJob.total.isnot(None),
+            )
+            if filters.get("universe"):
+                q_latest = q_latest.filter(
+                    PatternComputeJob.universe == filters["universe"]
+                )
+            if filters.get("timeframe"):
+                q_latest = q_latest.filter(
+                    PatternComputeJob.timeframe == filters["timeframe"]
+                )
+            latest = q_latest.order_by(
+                PatternComputeJob.finished_at.desc().nullslast(),
+                PatternComputeJob.created_at.desc(),
+                PatternComputeJob.id.desc(),
+            ).first()
+            if latest and latest[0]:
+                return int(latest[0])
             return 0
         return int(base.with_entities(func.count(func.distinct(PatternHit.symbol))).scalar() or 0)
     except Exception:

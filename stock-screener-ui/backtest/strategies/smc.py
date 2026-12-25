@@ -24,7 +24,7 @@ _project_root_dir = os.path.dirname(_ui_dir)
 if _project_root_dir not in sys.path:
     sys.path.insert(0, _project_root_dir)
 
-from backtest.adapters import register_adapter
+from backtest.adapters import get_adapter, register_adapter
 from backtest.adapters.smc import SmcCandleAdapter
 
 register_adapter("smc", SmcCandleAdapter())
@@ -69,11 +69,13 @@ def _parse_risk_reward(value) -> float:
 def run_single_stock_backtest(args):
     """Run backtest for a single stock through the generic pipeline."""
     from ..generic import legacy_single_stock_envelope, run_single_stock_generic
+    from . import adapter_lookup_in_generic
 
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
-    return legacy_single_stock_envelope(
-        run_single_stock_generic(('smc', symbol, params, days, access_token))
-    )
+    with adapter_lookup_in_generic(get_adapter):
+        return legacy_single_stock_envelope(
+            run_single_stock_generic(('smc', symbol, params, days, access_token))
+        )
 
 
 

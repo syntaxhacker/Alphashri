@@ -149,6 +149,16 @@ def bench():
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
+    # The pinned goldens were captured on origin/develop before commits
+    # 396c62afe and 4cd78dba8 changed EMA-cross exit/entry rules (C04). Run the
+    # EMA leg of the benchmark under those pre-C04 rules so the golden keeps
+    # guarding optimization parity while production retains C04 defaults.
+    from backtest.adapters.ema_cross import LEGACY_PARITY_PARAMS
+
+    module.STRATEGIES = tuple(
+        (sid, cls, {**params, **LEGACY_PARITY_PARAMS} if sid == "ema_cross" else params)
+        for sid, cls, params in module.STRATEGIES
+    )
     return module
 
 

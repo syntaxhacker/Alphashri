@@ -12,6 +12,7 @@ Available strategies:
 """
 
 import os
+from contextlib import contextmanager
 
 # BACKTEST_ENGINE is retired: candle is the only engine. The env var is still
 # read so an explicit BACKTEST_ENGINE=candle keeps working for one release;
@@ -75,6 +76,24 @@ STRATEGIES = {
     'base_20d': _LazyStrategy('new_patterns_week42', 'Base20dBreakoutStrategy'),
     'base_52w': _LazyStrategy('new_patterns_week42', 'Base52wProximityStrategy'),
 }
+
+
+@contextmanager
+def adapter_lookup_in_generic(lookup):
+    """Route the shared generic pipeline's adapter lookup through ``lookup``.
+
+    Strategy wrappers re-export ``get_adapter`` from the shared registry; this
+    makes their module-level binding authoritative for dispatch (including test
+    monkeypatches) without duplicating pipeline logic in each wrapper.
+    """
+    from backtest import generic
+
+    original = generic.get_adapter
+    generic.get_adapter = lookup
+    try:
+        yield
+    finally:
+        generic.get_adapter = original
 
 
 def get_strategy(strategy_id: str):

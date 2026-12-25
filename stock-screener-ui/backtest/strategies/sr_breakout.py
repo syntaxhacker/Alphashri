@@ -30,7 +30,7 @@ _project_root_dir = os.path.dirname(_ui_dir)
 if _project_root_dir not in sys.path:
     sys.path.insert(0, _project_root_dir)
 
-from backtest.adapters import register_adapter
+from backtest.adapters import get_adapter, register_adapter
 from backtest.adapters.sr_breakout import SrBreakoutCandleAdapter
 from backtest.candle_engine import allows_equal_sl_tp
 
@@ -87,11 +87,13 @@ def get_previous_day_data(df: pd.DataFrame, current_date) -> Optional[tuple]:
 def run_single_stock_backtest(args):
     """Run backtest for a single stock through the generic pipeline."""
     from ..generic import legacy_single_stock_envelope, run_single_stock_generic
+    from . import adapter_lookup_in_generic
 
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
-    return legacy_single_stock_envelope(
-        run_single_stock_generic(('sr_breakout', symbol, params, days, access_token))
-    )
+    with adapter_lookup_in_generic(get_adapter):
+        return legacy_single_stock_envelope(
+            run_single_stock_generic(('sr_breakout', symbol, params, days, access_token))
+        )
 
 
 class SRBreakoutStrategy(BaseStrategy):

@@ -32,7 +32,7 @@ if _project_root_dir not in sys.path:
 # Import shared ORB utilities (single source of truth for OR calculations) is no
 # longer needed here: the candle adapter `backtest.adapters.orb` owns OR maths.
 
-from backtest.adapters import register_adapter
+from backtest.adapters import get_adapter, register_adapter
 from backtest.adapters.orb import OrbCandleAdapter
 from backtest.candle_engine import allows_equal_sl_tp
 
@@ -85,11 +85,13 @@ def resolve_take_profit_pct(params: Dict) -> float:
 def run_single_stock_backtest(args):
     """Run backtest for a single stock through the generic pipeline."""
     from ..generic import legacy_single_stock_envelope, run_single_stock_generic
+    from . import adapter_lookup_in_generic
 
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
-    return legacy_single_stock_envelope(
-        run_single_stock_generic(('orb', symbol, params, days, access_token))
-    )
+    with adapter_lookup_in_generic(get_adapter):
+        return legacy_single_stock_envelope(
+            run_single_stock_generic(('orb', symbol, params, days, access_token))
+        )
 
 
 class ORBStrategy(BaseStrategy):
