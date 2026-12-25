@@ -32,11 +32,6 @@ import {
 import { getStrategyDefaults } from "../../config/backtestDefaults";
 import { shortVariationId } from "../../utils/backtestVariationId";
 
-// Exact reported shared link: ?p= value for short variation "20" + all 50 NIFTY50 symbols.
-// Its lz-string form contains '+', so payloadToUrl percent-encodes it as '%2B'.
-const C04_SHARED_P =
-  "N4IgbiBcIEwAwgDQgM5RAUwLYEMD6AxgE4D2KayAnlANogCCAIvQHICSAoiwCpIPPsACgHkAStwDKfeiIAys4QAlhEwdIltWg%2Bmx7SAGmwkAhVgGk%2BxiR0v0AUvYC09AKrdhtuwDFdrAMI2yKYO3roSAGqWHLKWivTimuIxyH5sgrL0fH7C9LK6jJp8jKKiHIyMAJp8HGx%2BihyiALLCvMgc3A0suXwA4qL0Go18in6yHXXDjF5%2BpiwWyIpTo2xegSCK%2BbnZw-ku7LLhony1J7PzIGzcfscsXlXI%2BWw9Hsh2EgDqEh3RfHZswj4WHwzC16GYznwxnxGgAyIbIRrxNxsaH0fT1XLcRR8HiCa7IFgcL6yGosRh8YQsHr4kAid4NPpscnIUp5fxrExsPKrPgSRSiNj9RqA3nGXS8vaCOJNTLIK5SOX0bj0bIsCQueEgbiNQSRRXKr4cH5yjh1TXcS6sPjcUp6ZAuMb9AKNbYAXQAvkA";
-
 const NIFTY50_SYMBOLS = [
   "ADANIENT", "ADANIPORTS", "APOLLOHOSP", "ASIANPAINT", "AXISBANK",
   "BSE", "BAJAJ-AUTO", "BAJFINANCE", "BAJAJFINSV", "BEL",
@@ -157,17 +152,24 @@ describe("backtest URL payload round-trip", () => {
     expect(urlToPayload(new URLSearchParams(url))).toEqual(payload);
   });
 
-  test("decodes the reported 50-symbol %2B shared link without falling back to ORB", () => {
-    const search = new URLSearchParams(`?p=${C04_SHARED_P}`);
-    expect(decodeConfig(C04_SHARED_P)).toEqual({
-      variation: "20",
+  test("decodes a 50-symbol %2B shared link without falling back to ORB", () => {
+    const encoded = encodeConfig({
+      variation: "9",
       strategy: "ema_cross",
       symbols: NIFTY50_SYMBOLS,
     });
-    const parsed = parseBacktestQuery(search, { variationIds: new Set(["20"]) });
+    expect(encoded).toContain("+");
+    const sharedP = encodeURIComponent(encoded);
+    const search = new URLSearchParams(`?p=${sharedP}`);
+    expect(decodeConfig(sharedP)).toEqual({
+      variation: "9",
+      strategy: "ema_cross",
+      symbols: NIFTY50_SYMBOLS,
+    });
+    const parsed = parseBacktestQuery(search, { variationIds: new Set(["9"]) });
     expect(parsed.source).toBe("p");
     expect(parsed.issues).toEqual([]);
-    expect(parsed.payload?.variation).toBe("20");
+    expect(parsed.payload?.variation).toBe("9");
     expect(parsed.payload?.strategy).toBe("ema_cross");
     expect(parsed.payload?.symbols).toHaveLength(50);
     expect(parsed.payload?.symbols).toEqual(NIFTY50_SYMBOLS);
@@ -530,9 +532,9 @@ describe("short backtest share URLs", () => {
   const lockedVariations = [
     ...VARIATIONS,
     {
-      id: "2f0c1e7e-b444-4669-8cb7-c110c515b139",
-      internal_id: 20,
-      name: "EMA 9/21 C04 (1:2)",
+      id: "a1b2c3d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      internal_id: 42,
+      name: "Locked EMA 9/21 (1:2)",
       strategy_type: "EMA_CROSS",
       is_template: false,
       is_default: false,
@@ -568,7 +570,7 @@ describe("short backtest share URLs", () => {
       days: 180,
       params: { timeframe: 15 },
     });
-    expect(urlToPayload(new URLSearchParams("?v=22"))).toEqual({ variation: "22" });
+    expect(urlToPayload(new URLSearchParams("?v=42"))).toEqual({ variation: "42" });
     expect(urlToPayload(new URLSearchParams("?u=nifty50&d=45"))).toEqual({
       symbols: nifty50,
       days: 45,
@@ -597,16 +599,16 @@ describe("short backtest share URLs", () => {
     const qs = configToShortUrl(
       presetState({
         selectedStrategy: "ema_cross",
-        selectedVariation: "20",
+        selectedVariation: "42",
         params: { ema_fast_period: 9, ema_slow_period: 21, risk_reward: "1:2", timeframe: 5 },
       }),
       lockedVariations,
     );
-    expect(qs).toBe("u=nifty50&v=20");
+    expect(qs).toBe("u=nifty50&v=42");
     expect(qs!.length).toBeLessThan(30);
     expect(urlToPayload(new URLSearchParams(qs!))).toEqual({
       symbols: nifty50,
-      variation: "20",
+      variation: "42",
     });
   });
 

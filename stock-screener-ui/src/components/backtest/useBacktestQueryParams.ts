@@ -240,7 +240,7 @@ export function payloadToUrl(payload: BacktestConfigPayload): string | null {
 
 /**
  * Canonical share query for a state whose symbols equal a preset universe:
- * `?u=nifty50&v=20&d=180` (defaults omitted). Any config the short keys
+ * `?u=nifty50&v=9&d=180` (defaults omitted). Any config the short keys
  * cannot express (custom symbols, costs off, non-variation param overrides)
  * falls back to the compressed `?p=` encoding.
  */
@@ -516,7 +516,7 @@ export function sanitizeConfigPayload(
 
 /**
  * Read hand-writable query strings: short share params
- * (`?u=nifty50&v=22&s=ema_cross&d=90&t=15`) and the legacy plain form
+ * (`?u=nifty50&v=9&s=ema_cross&d=90&t=15`) and the legacy plain form
  * (`?strategy=pattern_trade&symbols=WAAREEENER&days=365`). Compressed `?p=...`
  * links keep precedence when fully valid; plain parameters cannot decompress
  * into a typo'd strategy id and are easy to edit/bookmark.

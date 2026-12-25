@@ -236,42 +236,6 @@ STRATEGIES = [
         'max_positions': 5,
     },
     {
-        'name': 'EMA 9/21 C04 (1:2)',
-        'strategy_type': 'EMA_CROSS',
-        'template_name': 'EMA 9/21 Cross Template',
-        'description': 'Locked C04 EMA 9/21 1:2 variation. 90d: 62.45% WR / PF 1.269 / +₹26,358. Full ~5y (2022-2026, 3515 trades): 49.16% WR / PF 0.749 / −₹369,312 — loses over full history and trails buy-and-hold. Do not tweak params.',
-        'ema_fast_period': 9,
-        'ema_slow_period': 21,
-        'sl_pct': 1.0,
-        'tp_pct': 2.0,
-        'enable_shorts': False,
-        'params_json': '{"risk_reward":"1:2","min_day_return_pct":1.0,"exit_on_reverse_cross":false,"trail_arm_pct":0.2,"trail_giveback_pct":0.1,"timeframe":5,"trade_size":100,"cooldown_bars":3,"capital":100000,"locked":true}',
-    },
-    {
-        'name': 'EMA 9/21 C04+ (1:2)',
-        'strategy_type': 'EMA_CROSS',
-        'template_name': 'EMA 9/21 Cross Template',
-        'description': 'Locked C04+ EMA 9/21 1:2 variation (loosened). 90d: 780 trades / 50.77% WR / PF 1.579 / +₹272,639 (equal-cap +₹59,129). Full ~5y (10973 trades): 43.36% WR / PF 0.896 / −₹670,290 — loses over full history and trails equal-cap buy-and-hold. Do not tweak params.',
-        'ema_fast_period': 9,
-        'ema_slow_period': 21,
-        'sl_pct': 1.0,
-        'tp_pct': 2.0,
-        'enable_shorts': False,
-        'params_json': '{"ema_fast_period":9,"ema_slow_period":21,"stop_loss_pct":1.0,"take_profit_pct":2.0,"risk_reward":"1:2","min_day_return_pct":0.25,"trail_arm_pct":0.0,"trail_giveback_pct":0.1,"cooldown_bars":3,"enable_shorts":false,"exit_on_reverse_cross":false,"no_entry_after_min":840,"timeframe":5,"trade_size":100,"capital":100000,"locked":true}',
-    },
-    {
-        'name': 'EMA 9/21 LongHold 1D (1:2)',
-        'strategy_type': 'EMA_CROSS_DAILY',
-        'template_name': 'EMA 9/21 Cross Template',
-        'description': 'Locked EMA 9/21 LongHold 1D (1:2) variation. 90d: 63 trades / 76.19% WR / PF 14.12 / +₹539,172 fixed with 76% lower costs (₹7,833). Full ~6y (1419 trades): 56.24% WR / PF 1.598 / +₹2,061,037 fixed (+₹1,159,854 eq) — only profitable EMA variant, but trails equal-cap buy-and-hold (+₹15,096,347 / +301.93%). Do not tweak params.',
-        'ema_fast_period': 9,
-        'ema_slow_period': 21,
-        'sl_pct': 3.0,
-        'tp_pct': 6.0,
-        'enable_shorts': False,
-        'params_json': '{"ema_fast_period":9,"ema_slow_period":21,"stop_loss_pct":3.0,"take_profit_pct":6.0,"risk_reward":"1:2","trail_arm_pct":2.0,"trail_giveback_pct":1.0,"exit_on_reverse_cross":true,"cooldown_bars":6,"max_hold_bars":20,"enable_shorts":false,"timeframe":1440,"trade_size":100,"capital":100000,"locked":true}',
-    },
-    {
         'name': 'EMA 8/20 Cross',
         'strategy_type': 'EMA_CROSS',
         'template_name': 'EMA 8/20 Cross Template',
@@ -294,6 +258,33 @@ STRATEGIES = [
         'max_positions': 3,
     },
 ]
+
+REMOVED_LOCKED_VARIATION_NAMES = (
+    'EMA 9/21 C04 (1:2)',
+    'EMA 9/21 C04+ (1:2)',
+    'EMA 9/21 LongHold 1D (1:2)',
+)
+
+
+def delete_retired_locked_variations(db) -> int:
+    """Idempotently delete retired locked variations left by earlier seeds."""
+    retired_ids = [
+        row[0]
+        for row in db.query(StrategyConfig.id)
+        .filter(StrategyConfig.name.in_(REMOVED_LOCKED_VARIATION_NAMES))
+        .all()
+    ]
+    if not retired_ids:
+        return 0
+    db.execute(
+        bot_strategies.delete().where(bot_strategies.c.strategy_id.in_(retired_ids))
+    )
+    deleted = db.query(StrategyConfig).filter(
+        StrategyConfig.name.in_(REMOVED_LOCKED_VARIATION_NAMES)
+    ).delete(synchronize_session=False)
+    console.print(f"[yellow]Removed {deleted} retired locked variation(s)[/yellow]")
+    return deleted
+
 
 SAMPLE_STOCKS = [
     {'symbol': 'RELIANCE', 'base_price': 2500},
@@ -737,7 +728,8 @@ def seed_qa_data(seed_journals: bool = False):
 
         console.print("\n[bold]Step 2: Creating Strategies[/bold]")
         all_strategies = create_strategies(db)
-        
+        delete_retired_locked_variations(db)
+
         variation_names = [s['name'] for s in STRATEGIES]
         skip_52w = {'52W Chaser Swing', '52W Target Swing'}
         variations = {name: config for name, config in all_strategies.items()

@@ -357,22 +357,22 @@ const ORB_VARIATION = {
   is_default: true,
 };
 
-// Exact reported shared link: short variation "20" + all 50 NIFTY50 symbols,
-// percent-encoded because its lz-string form contains '+'.
-const C04_SHARED_P =
-  "N4IgbiBcIEwAwgDQgM5RAUwLYEMD6AxgE4D2KayAnlANogCCAIvQHICSAoiwCpIPPsACgHkAStwDKfeiIAys4QAlhEwdIltWg%2Bmx7SAGmwkAhVgGk%2BxiR0v0AUvYC09AKrdhtuwDFdrAMI2yKYO3roSAGqWHLKWivTimuIxyH5sgrL0fH7C9LK6jJp8jKKiHIyMAJp8HGx%2BihyiALLCvMgc3A0suXwA4qL0Go18in6yHXXDjF5%2BpiwWyIpTo2xegSCK%2BbnZw-ku7LLhony1J7PzIGzcfscsXlXI%2BWw9Hsh2EgDqEh3RfHZswj4WHwzC16GYznwxnxGgAyIbIRrxNxsaH0fT1XLcRR8HiCa7IFgcL6yGosRh8YQsHr4kAid4NPpscnIUp5fxrExsPKrPgSRSiNj9RqA3nGXS8vaCOJNTLIK5SOX0bj0bIsCQueEgbiNQSRRXKr4cH5yjh1TXcS6sPjcUp6ZAuMb9AKNbYAXQAvkA";
+// Percent-encoded shared link: synthetic locked variation "42" + all 50
+// NIFTY50 symbols, whose lz-string form contains '+'.
+const LOCKED_SHARED_P =
+  "N4IgbiBcICwEwgDQgM5RAUwLYEMD6AxgE4D2KayAnlANogCCAIvQHICSAoiwCpIPPsACgHkAStwDKfeiIAys4QAlhEwdIltWg%2Bmx7SAGmwkAhVgGk%2BxiR0v0AUvYC09AKrdhtuwDFdrAMI2yKYO3roSAGqWHLKWivTimuIxyH5sgrL0fH7C9LK6jJp8jKKiHIyMAJp8HGx%2BihyiALLCvMgc3A0suXwA4qL0Go18in6yHXXDjF5%2BpiwWyIpTo2xegSCK%2BbnZw-ku7LLhony1J7PzIGzcfscsXlXI%2BWw9Hsh2EgDqEh3RfHZswj4WHwzC16GYznwxnxGgAyIbIRrxNxsaH0fT1XLcRR8HiCa7IFgcL6yGosRh8YQsHr4kAid4NPpscnIUp5fxrExsPKrPgSRSiNj9RqA3nGXS8vaCOJNTLIK5SOX0bj0bIsCQueEgbiNQSRRXKr4cH5yjh1TXcS6sPjcUp6ZAuMb9AKNbYAXQAvkA";
 
-const C04_STRATEGIES = [
+const LOCKED_STRATEGIES = [
   { id: "orb", name: "Opening Range Breakout", description: "", params: [] },
   { id: "ema_cross", name: "EMA Crossover", description: "", params: [] },
 ];
 
-const C04_VARIATION = {
-  id: "2f0c1e7e-b444-4669-8cb7-c110c515b139",
-  internal_id: 20,
-  name: "EMA 9/21 C04 (1:2)",
+const LOCKED_VARIATION = {
+  id: "a1b2c3d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+  internal_id: 42,
+  name: "Locked EMA 9/21 (1:2)",
   strategy_type: "EMA_CROSS",
-  description: "Locked C04 EMA 9/21 1:2 variation",
+  description: "Locked EMA 9/21 1:2 variation",
   is_template: false,
   is_active: true,
   is_default: false,
@@ -395,7 +395,7 @@ const C04_VARIATION = {
   },
 };
 
-const C04_VARIATIONS = [
+const LOCKED_VARIATIONS = [
   ORB_VARIATION,
   {
     id: "810a61e5-60ee-4ae4-ac7b-320863b108dc",
@@ -408,7 +408,7 @@ const C04_VARIATIONS = [
     ema_fast_period: 9,
     ema_slow_period: 21,
   },
-  C04_VARIATION,
+  LOCKED_VARIATION,
 ];
 
 beforeAll(() => {
@@ -1740,25 +1740,25 @@ describe("BacktestPage URL state", () => {
     expect(labels).toContain("TP 104.00");
   });
 
-  it("decodes the raw percent-encoded reported ?p= value and hydrates locked C04, never ORB", async () => {
-    const c04Query = `?p=${C04_SHARED_P}`;
+  it("decodes the raw percent-encoded ?p= value and hydrates a locked variation, never ORB", async () => {
+    const lockedQuery = `?p=${LOCKED_SHARED_P}`;
     const expected = {
-      variation: "20",
+      variation: "42",
       strategy: "ema_cross",
       symbols: expect.arrayContaining(["M&M", "RELIANCE", "TCS"]),
     };
-    expect(decodeConfig(C04_SHARED_P)).toMatchObject(expected);
-    expect(decodeConfig(C04_SHARED_P)?.symbols).toHaveLength(50);
-    expect(decodeConfig(new URLSearchParams(c04Query).get("p")!)).toMatchObject(expected);
+    expect(decodeConfig(LOCKED_SHARED_P)).toMatchObject(expected);
+    expect(decodeConfig(LOCKED_SHARED_P)?.symbols).toHaveLength(50);
+    expect(decodeConfig(new URLSearchParams(lockedQuery).get("p")!)).toMatchObject(expected);
 
-    setStrategies(C04_STRATEGIES as never);
-    setVariations(C04_VARIATIONS as never);
-    setUrl(c04Query);
+    setStrategies(LOCKED_STRATEGIES as never);
+    setVariations(LOCKED_VARIATIONS as never);
+    setUrl(lockedQuery);
     mountPage(false);
 
     await waitFor(() =>
       expect(screen.getByTestId("backtest-preset-label")).toHaveTextContent(
-        "EMA 9/21 C04 (1:2)",
+        "Locked EMA 9/21 (1:2)",
       ),
     );
     expect(screen.getByTestId("backtest-preset-label")).not.toHaveTextContent("Orb");
@@ -1766,7 +1766,7 @@ describe("BacktestPage URL state", () => {
 
     const state = getBacktestState();
     expect(state.selectedStrategy).toBe("ema_cross");
-    expect(state.selectedVariation).toBe("20");
+    expect(state.selectedVariation).toBe("42");
     expect(state.selectedSymbols).toHaveLength(50);
     expect(state.selectedSymbols).toContain("M&M");
     expect(state.params).toMatchObject({
@@ -1781,35 +1781,35 @@ describe("BacktestPage URL state", () => {
       trail_arm_pct: 0.2,
       trail_giveback_pct: 0.1,
     });
-    expect(isLockedVariation(C04_VARIATION as never, state.params)).toBe(true);
+    expect(isLockedVariation(LOCKED_VARIATION as never, state.params)).toBe(true);
     expect(state.params).not.toHaveProperty("or_minutes");
     expect(state.params).not.toHaveProperty("sl_pct");
     expect(configProbe.props.at(-1)?.selectedStrategy).toBe("ema_cross");
-    expect(configProbe.props.at(-1)?.selectedVariation).toBe("20");
+    expect(configProbe.props.at(-1)?.selectedVariation).toBe("42");
     expect(screen.getByTestId("toolbar-run-btn")).toBeEnabled();
   });
 
   it("hydrates a link whose p= value still contains %2B after URLSearchParams (never ORB)", async () => {
     // Link handlers that escape '%' as '%25' leave '%2B' inside searchParams.get('p').
-    const c04Query = `?p=${encodeURIComponent(C04_SHARED_P)}`;
-    expect(new URLSearchParams(c04Query).get("p")).toContain("%2B");
+    const lockedQuery = `?p=${encodeURIComponent(LOCKED_SHARED_P)}`;
+    expect(new URLSearchParams(lockedQuery).get("p")).toContain("%2B");
 
-    setStrategies(C04_STRATEGIES as never);
-    setVariations(C04_VARIATIONS as never);
-    setUrl(c04Query);
+    setStrategies(LOCKED_STRATEGIES as never);
+    setVariations(LOCKED_VARIATIONS as never);
+    setUrl(lockedQuery);
     mountPage(false);
 
     await waitFor(() =>
       expect(screen.getByTestId("backtest-preset-label")).toHaveTextContent(
-        "EMA 9/21 C04 (1:2)",
+        "Locked EMA 9/21 (1:2)",
       ),
     );
     expect(screen.queryByTestId("backtest-url-banner")).not.toBeInTheDocument();
     const state = getBacktestState();
     expect(state.selectedStrategy).toBe("ema_cross");
-    expect(state.selectedVariation).toBe("20");
+    expect(state.selectedVariation).toBe("42");
     expect(state.selectedSymbols).toHaveLength(50);
-    expect(isLockedVariation(C04_VARIATION as never, state.params)).toBe(true);
+    expect(isLockedVariation(LOCKED_VARIATION as never, state.params)).toBe(true);
   });
 });
 
@@ -2355,19 +2355,19 @@ describe("BacktestPage trades empty body", () => {
 describe("BacktestPage short share URLs", () => {
   const nifty50 = [...BACKTEST_UNIVERSES.nifty50];
 
-  it("hydrates ?u=nifty50&v=20&d=180 into the locked C04 config and keeps the short URL", async () => {
-    setStrategies(C04_STRATEGIES as never);
-    setVariations(C04_VARIATIONS as never);
-    setUrl("?u=nifty50&v=20&d=180");
+  it("hydrates ?u=nifty50&v=42&d=180 into the locked config and keeps the short URL", async () => {
+    setStrategies(LOCKED_STRATEGIES as never);
+    setVariations(LOCKED_VARIATIONS as never);
+    setUrl("?u=nifty50&v=42&d=180");
     mountPage(false);
 
     await waitFor(() =>
-      expect(screen.getByTestId("backtest-preset-label")).toHaveTextContent("EMA 9/21 C04 (1:2)"),
+      expect(screen.getByTestId("backtest-preset-label")).toHaveTextContent("Locked EMA 9/21 (1:2)"),
     );
     expect(screen.queryByTestId("backtest-url-banner")).not.toBeInTheDocument();
     const state = getBacktestState();
     expect(state.selectedSymbols).toEqual(nifty50);
-    expect(state.selectedVariation).toBe("20");
+    expect(state.selectedVariation).toBe("42");
     expect(state.selectedStrategy).toBe("ema_cross");
     expect(state.days).toBe(180);
     expect(state.params).toMatchObject({
@@ -2376,53 +2376,53 @@ describe("BacktestPage short share URLs", () => {
       risk_reward: "1:2",
       trail_arm_pct: 0.2,
     });
-    expect(isLockedVariation(C04_VARIATION as never, state.params)).toBe(true);
-    expect(configProbe.props.at(-1)?.selectedVariation).toBe("20");
+    expect(isLockedVariation(LOCKED_VARIATION as never, state.params)).toBe(true);
+    expect(configProbe.props.at(-1)?.selectedVariation).toBe("42");
 
-    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=20&d=180"));
+    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=42&d=180"));
     expect(window.location.search.length).toBeLessThan(30);
     expect(window.location.search).not.toContain("%2B");
   });
 
   it("hydrates the short URL identically to the legacy 50-symbol %2B ?p= link", async () => {
-    setStrategies(C04_STRATEGIES as never);
-    setVariations(C04_VARIATIONS as never);
-    setUrl(`?p=${C04_SHARED_P}`);
+    setStrategies(LOCKED_STRATEGIES as never);
+    setVariations(LOCKED_VARIATIONS as never);
+    setUrl(`?p=${LOCKED_SHARED_P}`);
     mountPage(false);
-    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("20"));
+    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("42"));
     const legacySignature = backtestConfigSignature(getBacktestState());
     const legacyParams = { ...getBacktestState().params };
     cleanup();
 
     resetBacktestState();
-    setStrategies(C04_STRATEGIES as never);
-    setVariations(C04_VARIATIONS as never);
-    setUrl("?u=nifty50&v=20");
+    setStrategies(LOCKED_STRATEGIES as never);
+    setVariations(LOCKED_VARIATIONS as never);
+    setUrl("?u=nifty50&v=42");
     mountPage(false);
-    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("20"));
+    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("42"));
     expect(backtestConfigSignature(getBacktestState())).toBe(legacySignature);
     expect(getBacktestState().params).toEqual(legacyParams);
-    expect(isLockedVariation(C04_VARIATION as never, getBacktestState().params)).toBe(true);
-    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=20"));
+    expect(isLockedVariation(LOCKED_VARIATION as never, getBacktestState().params)).toBe(true);
+    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=42"));
   });
 
   it("ignores an unknown u preset without a notice while still applying v", async () => {
-    setStrategies(C04_STRATEGIES as never);
-    setVariations(C04_VARIATIONS as never);
-    setUrl("?u=not-a-real-index&v=20");
+    setStrategies(LOCKED_STRATEGIES as never);
+    setVariations(LOCKED_VARIATIONS as never);
+    setUrl("?u=not-a-real-index&v=42");
     mountPage(false);
 
-    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("20"));
+    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("42"));
     expect(screen.queryByTestId("backtest-url-banner")).not.toBeInTheDocument();
     expect(getBacktestState().selectedSymbols).toEqual(["NETWEB", "SBILIFE"]);
   });
 
   it("switches back to ?p= for custom symbols and restores ?u= on a reordered preset", async () => {
-    setStrategies(C04_STRATEGIES as never);
-    setVariations(C04_VARIATIONS as never);
-    setUrl("?u=nifty50&v=20");
+    setStrategies(LOCKED_STRATEGIES as never);
+    setVariations(LOCKED_VARIATIONS as never);
+    setUrl("?u=nifty50&v=42");
     mountPage(false);
-    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=20"));
+    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=42"));
 
     setSelectedSymbols(["TCS", "RELIANCE"]);
     await waitFor(() => {
@@ -2432,7 +2432,7 @@ describe("BacktestPage short share URLs", () => {
     });
 
     setSelectedSymbols([...nifty50].reverse());
-    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=20"));
+    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=42"));
   });
 });
 
@@ -2482,13 +2482,13 @@ describe("BacktestPage history quick-use", () => {
   });
 
   it("?p= URL sync does not clobber a locked variation restored from history", async () => {
-    setStrategies(C04_STRATEGIES as never);
-    setVariations(C04_VARIATIONS as never);
-    setUrl(`?p=${C04_SHARED_P}`);
+    setStrategies(LOCKED_STRATEGIES as never);
+    setVariations(LOCKED_VARIATIONS as never);
+    setUrl(`?p=${LOCKED_SHARED_P}`);
     mountPage(false);
-    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("20"));
-    // User loads a saved run that restores the locked C04 variation + results.
-    setSelectedVariation("20");
+    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("42"));
+    // User loads a saved run that restores the locked variation + results.
+    setSelectedVariation("42");
     setResults(
       [{ symbol: "RELIANCE", net_pnl: 500, trades: 3 }] as never,
       { net_pnl: 500, win_rate: 66.7, trades: 3 } as never,
@@ -2498,10 +2498,10 @@ describe("BacktestPage history quick-use", () => {
     fireEvent.click(screen.getByTestId("probe-history-load"));
     await waitFor(() => expect(window.location.search).not.toContain("?p="));
     const state = getBacktestState();
-    expect(state.selectedVariation).toBe("20");
+    expect(state.selectedVariation).toBe("42");
     expect(state.selectedStrategy).toBe("ema_cross");
     expect(state.params).toMatchObject({ risk_reward: "1:2", min_day_return_pct: 1.0 });
-    expect(isLockedVariation(C04_VARIATION as never, state.params)).toBe(true);
+    expect(isLockedVariation(LOCKED_VARIATION as never, state.params)).toBe(true);
     expect(state.results).toEqual([{ symbol: "RELIANCE", net_pnl: 500, trades: 3 }]);
   });
 });

@@ -418,7 +418,7 @@ describe("setSelectedVariation", () => {
     setVariations([{
       id: "v-c04",
       internal_id: 42,
-      name: "EMA 9/21 C04 (1:2)",
+      name: "Locked EMA 9/21 (1:2)",
       strategy_type: "ema_cross",
       description: "",
       is_template: true,
@@ -449,7 +449,7 @@ describe("setSelectedVariation", () => {
     setVariations([{
       id: "v-c04-str",
       internal_id: 43,
-      name: "EMA 9/21 C04 (1:2)",
+      name: "Locked EMA 9/21 (1:2)",
       strategy_type: "ema_cross",
       description: "",
       is_template: true,

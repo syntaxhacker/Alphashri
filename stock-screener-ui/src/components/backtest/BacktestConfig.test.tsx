@@ -1172,7 +1172,7 @@ describe("BacktestConfig", () => {
   });
 
   describe("locked seeded variation", () => {
-    const c04Params = {
+    const lockedParams = {
       risk_reward: "1:2",
       min_day_return_pct: 1.0,
       exit_on_reverse_cross: false,
@@ -1183,13 +1183,13 @@ describe("BacktestConfig", () => {
       cooldown_bars: 3,
       capital: 100000,
     };
-    const c04Variation = () => mockVariation({
-      id: "var-c04",
+    const lockedVariation = () => mockVariation({
+      id: "var-locked",
       internal_id: 42,
-      name: "EMA 9/21 C04 (1:2)",
+      name: "Locked EMA 9/21 (1:2)",
       strategy_type: "ema_cross",
       is_template: true,
-      params_json: { ...c04Params, locked: true },
+      params_json: { ...lockedParams, locked: true },
     });
     const unlockedVariation = () => mockVariation({
       id: "var-unlocked",
@@ -1206,8 +1206,8 @@ describe("BacktestConfig", () => {
             selectedStrategy: "ema_cross",
             selectedVariation: "42",
             strategies: [mockStrategy({ id: "ema_cross", name: "EMA Cross" })],
-            variations: [c04Variation()],
-            params: { ...c04Params },
+            variations: [lockedVariation()],
+            params: { ...lockedParams },
             selectedSymbols: ["TCS"],
             onRun,
           })}
@@ -1237,13 +1237,13 @@ describe("BacktestConfig", () => {
 
     it("restores all editable param controls when switching to an unlocked variation", () => {
       const [selectedVariation, setSelectedVariation] = createSignal<string | null>("42");
-      const [params, setParams] = createSignal<Record<string, any>>({ ...c04Params });
+      const [params, setParams] = createSignal<Record<string, any>>({ ...lockedParams });
       render(() => <BacktestConfig
           {...defaultProps({
             selectedStrategy: "ema_cross",
             selectedVariation: selectedVariation(),
             strategies: [mockStrategy({ id: "ema_cross", name: "EMA Cross" })],
-            variations: [c04Variation(), unlockedVariation()],
+            variations: [lockedVariation(), unlockedVariation()],
             params: params(),
             onParamChange: (key, value) => setParams((prev) => ({ ...prev, [key]: value })),
           })}
