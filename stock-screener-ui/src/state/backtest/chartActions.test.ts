@@ -21,6 +21,7 @@ function makeState(overrides: any = {}) {
     tradeHistory: null,
     tradeHistorySymbol: null,
     tradeHistoryBySymbol: new Map(),
+    results: null,
     ...overrides,
   };
 }
@@ -202,6 +203,24 @@ describe("chartActions", () => {
     expect(patches[0].tradeHistorySymbol).toBe("INFY");
     expect(patches[0].chartData).toBeInstanceOf(Map);
     expect(state.chartData.has("INFY")).toBe(true);
+  });
+
+  it("passes canonical results[0].trade_list as fallback for blank nested-trade markers", async () => {
+    const actual = await vi.importActual<typeof import("../../api/chartBuilder")>("../../api/chartBuilder");
+    mockedChartTradesToTrades.mockImplementation(actual.chartTradesToTrades);
+    const canonical = [{ ...rawTrade, trade_id: 1, side: "LONG" }] as any[];
+    const blankMarkers = [
+      { trade_id: 1, type: "entry", time: "2025-06-15T09:30", date: "2025-06-15", price: 100, trade: {} },
+      { trade_id: 1, type: "exit", time: "2025-06-15T10:00", date: "2025-06-15", price: 110, trade: {} },
+    ] as any[];
+    state.results = [{ symbol: "INFY", trade_list: canonical }] as any;
+
+    actions.setChartData("INFY", { symbol: "INFY", trades: blankMarkers } as any);
+
+    expect(mockedChartTradesToTrades).toHaveBeenCalledWith(blankMarkers, canonical);
+    expect(patches[0].tradeHistory).toEqual([
+      expect.objectContaining({ entry_price: 100, exit_price: 110, net_pnl: 95, side: "LONG" }),
+    ]);
   });
 
   it("setChartData keeps previous tradeHistory when a non-current symbol has no trades", () => {

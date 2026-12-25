@@ -89,7 +89,7 @@ import {
   getLastBacktestRunCapture,
   isBacktestJobPolling,
 } from "../../api/backtest";
-import type { BacktestStats, PooledRawTrade } from "../../types/backtest";
+import type { BacktestStats, PooledRawTrade, Trade } from "../../types/backtest";
 import { chartTradesToTrades } from "../../api/chartBuilder";
 import { getHolidayState, subscribeToHolidays, loadHolidays } from "../../state/holidays";
 import { formatCurrencyCompact } from "../../utils/ui-helpers";
@@ -1266,7 +1266,10 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
     const sym = tradesSymbol();
     if (sym) {
       const cd = chartData().get(sym);
-      if (cd) return chartTradesToTrades(cd.trades ?? []);
+      if (cd) {
+        const canonical = (getBacktestState().results?.[0] as unknown as { trade_list?: Trade[] } | undefined)?.trade_list;
+        return chartTradesToTrades(cd.trades ?? [], canonical);
+      }
       return tradeHistorySymbol() === sym ? (tradeHistory() ?? []) : [];
     }
     return tradeHistory() ?? [];

@@ -207,10 +207,12 @@ export function normalizeBacktest(
   }));
 
   if (emaData && emaData.length > 0) {
-    const emaLen = emaData[0].data.length;
-    if (emaLen !== rawCandles.length) {
-      emaData.length = 0;
-    }
+    // Every plotted EMA shares the candle x-axis; a single misaligned series
+    // (e.g. stale native-length visuals on a resampled timeframe) blanks them all.
+    const aligned = emaData.every(
+      (e) => Array.isArray(e.data) && e.data.length === rawCandles.length,
+    );
+    if (!aligned) emaData.length = 0;
   }
 
   const markLines: MarkLineData[] = [];

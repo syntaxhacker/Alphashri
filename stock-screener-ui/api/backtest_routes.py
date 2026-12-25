@@ -1260,6 +1260,69 @@ async def run_monte_carlo(
         raise _execution_failed('montecarlo_execution_failed') from None
 
 
+def _recompute_ema_visuals_for_tf(candles_df, cached_visuals, bt_config, chart_timeframe):
+    """Align cached ``ema_series`` with ``candles_df`` after a timeframe switch.
+
+    Cached EMA points belong to the native run candles, so replaying them on a
+    resampled frame leaves the x-axis and indicator lengths disagreeing.
+    Recompute on the displayed closes with the same SMA-seeded, session-aware EMA
+    used by ``ema_cross.py`` / ``ema_cross_daily.py``; on any failure return
+    ``(None, True)`` so the route drops visuals instead of emitting bad lengths.
+    """
+    if not isinstance(cached_visuals, dict) or not cached_visuals.get('ema_series'):
+        return cached_visuals, False
+    try:
+        import re
+
+        import pandas as pd
+        import config as app_config
+        from backtest.chart_data import format_candle_data, _index_is_intraday
+        from backtest.strategies.ema_cross import _session_ema_values
+        from trading.indicators import ema_sma_seed
+
+        rows = format_candle_data(candles_df)
+        closes = [float(r['close']) for r in rows]
+        if not closes or any(not (v == v) for v in closes):
+            raise ValueError('no usable closes for EMA recomputation')
+        ist_index = pd.DatetimeIndex(
+            [f"{r['date']}T{r['time_str']}:00" for r in rows], tz=app_config.IST
+        )
+        periodic = (
+            (chart_timeframe is not None and int(chart_timeframe) >= 1440)
+            or (chart_timeframe is None and not _index_is_intraday(ist_index))
+        )
+        params = (bt_config or {}).get('params') or {}
+        default_periods = (
+            int(params.get('ema_fast_period', 9)),
+            int(params.get('ema_slow_period', 21)),
+        )
+        recomputed = []
+        for idx, spec in enumerate(cached_visuals['ema_series']):
+            if not isinstance(spec, dict):
+                raise ValueError('malformed ema_series entry')
+            label = spec.get('label')
+            match = re.search(r'(\d+)', str(label or ''))
+            period = int(match.group(1)) if match else default_periods[min(idx, 1)]
+            if period < 1:
+                raise ValueError('invalid EMA period')
+            values = (
+                ema_sma_seed(closes, period, full=True)
+                if periodic
+                else _session_ema_values(closes, ist_index, period)
+            )
+            if len(values) != len(closes):
+                raise ValueError('recomputed EMA length does not match candles')
+            recomputed.append({
+                'label': label or f'EMA {period}',
+                'color': spec.get('color') or ('#10ac84' if idx == 0 else '#ee5253'),
+                'data': values,
+            })
+        return {**cached_visuals, 'ema_series': recomputed}, False
+    except Exception:
+        logger.warning('Chart EMA visuals incompatible with requested timeframe', exc_info=True)
+        return None, True
+
+
 @router.get("/chart/{symbol}")
 async def get_chart_data(
     symbol: str,
@@ -1308,6 +1371,8 @@ async def get_chart_data(
         strategy = cache.get('strategy', '')
 
         include_52w_line = strategy == '52w_chaser'
+        visuals = cached_visuals
+        visuals_incompatible_tf = False
         chart_cache_key = None
         tf_minutes = None
         tf_id = None
@@ -1351,10 +1416,14 @@ async def get_chart_data(
                 trades_fp = hash(repr(trades))
             except Exception:
                 trades_fp = id(trades)
+            try:
+                visuals_fp = hash(repr(cached_visuals))
+            except Exception:
+                visuals_fp = id(cached_visuals)
             chart_cache_key = (
                 current_user.id, symbol.upper(), tf_minutes,
                 str(date_range_start), str(date_range_end),
-                or_minutes, include_52w_line, strategy, trades_fp,
+                or_minutes, include_52w_line, strategy, trades_fp, visuals_fp,
             )
             cached_chart = _chart_tf_cache.get(chart_cache_key)
             if cached_chart is not None:
@@ -1407,6 +1476,9 @@ async def get_chart_data(
                     )
                 candles_df = df_tf
                 chart_timeframe = tf_minutes
+            visuals, visuals_incompatible_tf = _recompute_ema_visuals_for_tf(
+                candles_df, cached_visuals, bt_config, chart_timeframe
+            )
         else:
             candles_df = native_candles_df
 
@@ -1414,9 +1486,22 @@ async def get_chart_data(
             build_chart_data_for_symbol,
             symbol, candles_df, trades, or_minutes,
             include_52w_line=include_52w_line,
-            visuals=cached_visuals,
+            visuals=visuals,
             timeframe=chart_timeframe,
         )
+        built_visuals = chart_data.get('visuals')
+        built_ema = (
+            built_visuals.get('ema_series')
+            if isinstance(built_visuals, dict) else None
+        )
+        if built_ema and any(
+            not isinstance(s, dict) or len(s.get('data') or []) != len(chart_data['candles'])
+            for s in built_ema
+        ):
+            chart_data['visuals'] = None
+            visuals_incompatible_tf = True
+        if visuals_incompatible_tf:
+            chart_data['visuals_incompatible_tf'] = True
         if chart_cache_key is not None:
             _chart_tf_cache.put(chart_cache_key, chart_data)
         return await _to_thread(_sanitize_for_json, chart_data)
