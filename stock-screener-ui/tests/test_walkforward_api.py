@@ -95,9 +95,13 @@ class RecordingAdapter:
         # by the validator); the wfo-live-fix dummy omitted required
         # core fields, which the wrap now (correctly) rejects.
         def _t(entry_i, exit_i, pnl):
+            # LONG price move must agree with gross_pnl for the P0 sign guard.
+            entry_price = 100.0 + max(0.0, -float(pnl))
+            exit_price = entry_price + float(pnl)
             return {"entry_time": _fmt(candles.ist_datetime(entry_i)),
                     "exit_time": _fmt(candles.ist_datetime(exit_i)),
-                    "entry_price": 100.0, "exit_price": 101.0, "quantity": 1,
+                    "entry_price": entry_price, "exit_price": exit_price,
+                    "quantity": 1,
                     "gross_pnl": float(pnl), "trading_costs": 0.0,
                     "net_pnl": float(pnl), "net_pnl_pct": 0.0,
                     "exit_reason": "EOD", "side": "LONG",
@@ -598,6 +602,8 @@ class TestValidateTradesHardening(unittest.TestCase):
             with self.subTest(side=ok_side):
                 trade = _valid_week42_trade_dict()
                 trade["side"] = ok_side
+                if ok_side.upper() == "SHORT":
+                    trade["gross_pnl"], trade["net_pnl"] = -10.0, -11.0
                 self.assertEqual(
                     validate_trades([trade], context="accum_breakout"), [trade])
         # Missing / None / empty optional side stays tolerated (week42 design).
@@ -644,8 +650,8 @@ class TestEmaCrossSynthetic(unittest.TestCase):
         body = {"strategy_id": "ema_cross", "symbols": ["SYNTH"], "days": 90,
                 "params": {**EMA_BASE, "timeframe": 15},
                 "param_grid": [
-                    {"ema_fast_period": 5, "ema_slow_period": 15},
-                    {"ema_fast_period": 9, "ema_slow_period": 21}],
+                    {"ema_fast_period": 9, "ema_slow_period": 21},
+                    {"ema_fast_period": 5, "ema_slow_period": 15}],
                 "train_bars": 500, "test_bars": 100, "step_bars": 100,
                 "warmup_bars": 250}
         progress = {}
