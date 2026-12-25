@@ -6,24 +6,19 @@ First-class daily strategy id ``ema_cross_daily`` (distinct from the intraday
 with the locked, verified long-hold parameter set.
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Dict, List
 
 import config
-import pandas as pd
 
 IST = config.IST
 
 from .base import BaseStrategy, RISK_REWARD_PARAM, StrategyParam, validate_risk_reward
 from .ema_cross import _chart_inputs
+from .. import generic
 from ..candle_engine import allows_equal_sl_tp
 from ..stats import compute_stats
-from backtest.adapters import (
-    DAILY_EMA_CROSS_ID,
-    get_adapter,
-    register_adapter,
-    validate_trades,
-)
+from backtest.adapters import DAILY_EMA_CROSS_ID, register_adapter
 from backtest.adapters.ema_cross_daily import (
     DAILY_COOLDOWN_BARS,
     DAILY_EMA_FAST_PERIOD,
@@ -85,119 +80,35 @@ def _float_or_default(raw, default: float) -> float:
         return default
 
 
+def _local_result_extras_hook(result, stats, trades):
+    """Local StrategySpec.result_extras_hook for the daily long-hold exit buckets."""
+    if result is not None:
+        result.pop('eod_exits', None)
+        result['trail_exits'] = stats['exits'].get('TRAIL', 0)
+        result['reverse_cross_exits'] = stats['exits'].get('REVERSE_CROSS', 0)
+        result['max_hold_exits'] = stats['exits'].get('MAX_HOLD', 0)
+    return result
+
+
+def _local_envelope_hook(out):
+    """Restore the wrapper-only envelope shape produced by the generic pipeline."""
+    if not out.get('success'):
+        return out
+    if out.get('result') is not None:
+        out['result'] = _local_result_extras_hook(out['result'], out['stats'], out['trade_list'])
+    return generic.legacy_single_stock_envelope(out)
+
+
 def run_single_stock_daily_backtest(args):
     """Fetch native 1D candles and run the daily EMA cross adapter for one symbol."""
     symbol, params, days = args[:3]
     access_token = args[3] if len(args) > 3 else None
     params = params or {}
 
-    try:
-        from backtest.utils import get_upstox_client_from_db, get_upstox_client_with_token
-
-        if access_token:
-            api, error = get_upstox_client_with_token(access_token, quiet=True)
-        else:
-            api, error = get_upstox_client_from_db(quiet=True)
-        if error or not api:
-            return {'symbol': symbol, 'success': False, 'error': error or 'Failed to get Upstox client'}
-
-        today = datetime.now(IST)
-        to_date = today.strftime('%Y-%m-%d')
-        from_date = (today - timedelta(days=days + 30)).strftime('%Y-%m-%d')
-        df = api.fetch_historical_data_v3(
-            symbol=symbol, unit="days", interval=1, to_date=to_date, from_date=from_date
-        )
-        if df is None or df.empty:
-            return {'symbol': symbol, 'success': False, 'error': 'No data'}
-
-        df_copy = df[['open', 'high', 'low', 'close', 'volume']].copy()
-        if not isinstance(df_copy.index, pd.DatetimeIndex):
-            df_copy.index = pd.to_datetime(df_copy.index)
-        df_copy.index = (
-            df_copy.index.tz_localize('UTC') if df_copy.index.tz is None
-            else df_copy.index.tz_convert('UTC')
-        )
-
-        from ..candle_engine import CandleData
-
-        resolved = {
-            'ema_fast_period': _int_or_default(params.get('ema_fast_period'), DEFAULTS['ema_fast_period']),
-            'ema_slow_period': _int_or_default(params.get('ema_slow_period'), DEFAULTS['ema_slow_period']),
-            'stop_loss_pct': _float_or_default(params.get('stop_loss_pct'), DEFAULTS['stop_loss_pct']),
-            'take_profit_pct': _float_or_default(params.get('take_profit_pct'), DEFAULTS['take_profit_pct']),
-            'risk_reward': params.get('risk_reward', DEFAULTS['risk_reward']),
-            'trade_size': _int_or_default(params.get('trade_size'), DEFAULTS['trade_size']),
-            'cooldown_bars': _int_or_default(params.get('cooldown_bars'), DEFAULTS['cooldown_bars']),
-            'max_hold_bars': _int_or_default(params.get('max_hold_bars'), DEFAULTS['max_hold_bars']),
-            'min_day_return_pct': 0.0,
-            'exit_on_reverse_cross': bool(params.get('exit_on_reverse_cross', DEFAULTS['exit_on_reverse_cross'])),
-            'trail_arm_pct': _float_or_default(params.get('trail_arm_pct'), DEFAULTS['trail_arm_pct']),
-            'trail_giveback_pct': _float_or_default(params.get('trail_giveback_pct'), DEFAULTS['trail_giveback_pct']),
-            'timeframe': 1440,
-        }
-        trades = get_adapter(DAILY_EMA_CROSS_ID).run_on_candles(
-            CandleData.from_frame(df_copy), resolved, symbol
-        )
-        if trades is None:
-            return {'symbol': symbol, 'success': False, 'error': 'No bars'}
-        trades = validate_trades(trades, context=DAILY_EMA_CROSS_ID)
-
-        candle_data = {
-            'index': [
-                idx.isoformat() if getattr(idx, 'tzinfo', None) is not None
-                else (idx.strftime('%Y-%m-%dT%H:%M:%S') if hasattr(idx, 'strftime') else str(idx)[:19])
-                for idx in df.index
-            ],
-            'open': df['open'].tolist(),
-            'high': df['high'].tolist(),
-            'low': df['low'].tolist(),
-            'close': df['close'].tolist(),
-            'volume': df['volume'].tolist() if 'volume' in df.columns else [0] * len(df),
-        }
-        if not trades:
-            return {
-                'symbol': symbol, 'success': True, 'trades': 0,
-                'result': None, 'candles': candle_data, 'trade_list': [],
-            }
-
-        include_costs = bool(params.get('include_costs', True))
-        s = compute_stats(trades, include_costs=include_costs)
-        pf = round(s['profit_factor'], 2) if s['profit_factor'] is not None else None
-        result = {
-            'symbol': symbol,
-            'trades': s['trades'],
-            'wins': s['wins'],
-            'losses': s['losses'],
-            'breakeven': s['breakeven'],
-            'win_rate': round(s['win_rate'], 1),
-            'gross_pnl': s['gross_pnl'],
-            'total_costs': s['total_costs'],
-            'net_pnl': s['net_pnl'],
-            'pf': pf,
-            'profit_factor': pf,
-            'expectancy': s['expectancy'],
-            'avg_win': s['avg_win'],
-            'avg_loss': s['avg_loss'],
-            'gross_profit': s['gross_profit'],
-            'gross_loss': s['gross_loss'],
-            'max_drawdown': s['max_drawdown'],
-            'maxdd': s['max_drawdown']['abs_inr'],
-            'max_drawdown_pct': s['max_drawdown']['pct'],
-            'sharpe_ratio': s['sharpe_ratio'],
-            'net_pnl_pct': s['net_pnl_pct'],
-            'stats': s,
-            'tp_exits': s['exits'].get('TP', 0),
-            'sl_exits': s['exits'].get('SL', 0),
-            'trail_exits': s['exits'].get('TRAIL', 0),
-            'reverse_cross_exits': s['exits'].get('REVERSE_CROSS', 0),
-            'max_hold_exits': s['exits'].get('MAX_HOLD', 0),
-        }
-        return {
-            'symbol': symbol, 'success': True, 'trades': s['trades'],
-            'result': result, 'candles': candle_data, 'trade_list': trades,
-        }
-    except Exception as e:
-        return {'symbol': symbol, 'success': False, 'error': str(e)}
+    out = generic.run_single_stock_generic(
+        (DAILY_EMA_CROSS_ID, symbol, params, days, access_token)
+    )
+    return _local_envelope_hook(out)
 
 
 class EmaCrossDailyStrategy(BaseStrategy):

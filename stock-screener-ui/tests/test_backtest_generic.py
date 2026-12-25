@@ -290,6 +290,98 @@ def test_missing_data_returns_honest_failure(monkeypatch):
     assert out.get("trade_list", []) == []
 
 
+def _recent_daily_frame():
+    closes = [100.0] * 25 + [100.0 + 12.0 * i / 15 for i in range(1, 16)]
+    closes += [112.0, 111.0, 110.0, 108.0, 107.0, 106.0] + [106.0] * 20
+    opens = [100.0] + closes[:-1]
+    highs = [112.0] + [max(o, c) * 1.003 for o, c in zip(opens[1:], closes[1:])]
+    lows = [min(o, c) * 0.997 for o, c in zip(opens, closes)]
+    idx = pd.bdate_range("2026-12-24", periods=len(closes), freq="B", tz="UTC")
+    return pd.DataFrame(
+        {"open": opens, "high": highs, "low": lows, "close": closes, "volume": 100000},
+        index=idx,
+    )
+
+
+@pytest.mark.parametrize(
+    "strategy_id,module_name,frame_key,params,expected_result_keys",
+    [
+        (
+            "ema_cross", "backtest.strategies.ema_cross", "5",
+            {"enable_shorts": True, "min_day_return_pct": 0.0},
+            {"tp_exits", "sl_exits", "eod_exits", "trail_exits"},
+        ),
+        (
+            DAILY_EMA_CROSS_ID, "backtest.strategies.ema_cross_daily", "days",
+            {},
+            {"tp_exits", "sl_exits", "trail_exits", "reverse_cross_exits", "max_hold_exits"},
+        ),
+        (
+            "52w_target", "backtest.strategies.week52_target", "recent",
+            {},
+            {
+                "symbol", "trades", "wins", "losses", "win_rate", "gross_pnl",
+                "total_costs", "net_pnl", "pf", "trailing_exits", "sl_exits",
+                "max_hold_exits",
+            },
+        ),
+    ],
+)
+def test_migrated_wrappers_delegate_to_generic_with_bespoke_hooks(
+    monkeypatch, fake_client, strategy_id, module_name, frame_key, params, expected_result_keys
+):
+    import importlib
+
+    module = importlib.import_module(module_name)
+    if frame_key == "recent":
+        fake_client.frames["days"] = _recent_daily_frame()
+    seen = []
+    orig = generic.run_single_stock_generic
+
+    def spy(args):
+        seen.append(args[0])
+        return orig(args)
+
+    monkeypatch.setattr(generic, "run_single_stock_generic", spy)
+    worker = {
+        "ema_cross": lambda: module.run_single_stock_backtest((SYMBOL, params, 30, TOKEN)),
+        DAILY_EMA_CROSS_ID: lambda: module.run_single_stock_daily_backtest((SYMBOL, params, 30, TOKEN)),
+        "52w_target": lambda: module.run_single_stock_week52_target((SYMBOL, params, 30, TOKEN)),
+    }[strategy_id]
+    out = worker()
+
+    assert seen == [strategy_id]
+    assert out["success"] is True, out
+    assert set(out) == {"symbol", "success", "trades", "result", "candles", "trade_list"}
+    assert out["trade_list"]
+    assert out["result"] is not None
+    direct = orig((strategy_id, SYMBOL, params, 30, TOKEN))
+    assert out["trade_list"] == direct["trade_list"]
+    if strategy_id == "52w_target":
+        assert set(out["result"]) == expected_result_keys
+        assert out["result"]["win_rate"] == round(direct["stats"]["win_rate"], 2)
+    else:
+        assert expected_result_keys <= set(out["result"])
+        if strategy_id == DAILY_EMA_CROSS_ID:
+            assert "eod_exits" not in out["result"]
+    assert out["candles"] == direct["candles"]
+
+
+def test_chaser_remains_intact_because_generic_validate_params_rejects_cooldown(monkeypatch, fake_client):
+    from backtest.strategies import week52_chaser
+
+    fake_client.frames["days"] = _recent_daily_frame()
+    params = {"cooldown_days": 1, "include_costs": True}
+    generic_out = generic.run_single_stock_generic(("52w_chaser", SYMBOL, params, 30, TOKEN))
+    assert generic_out["success"] is False
+    assert "Cooldown Days" in generic_out["error"]
+
+    wrapper_out = week52_chaser.run_single_stock_backtest((SYMBOL, params, 30, TOKEN))
+    assert wrapper_out["success"] is True, wrapper_out
+    assert {"symbol", "success", "trades", "result", "candles"} <= set(wrapper_out)
+    assert "config" not in wrapper_out and "run_time" not in wrapper_out
+
+
 def test_generic_backtest_runner_runs_symbol_list(fake_client):
     params = {
         "ema_fast_period": 9, "ema_slow_period": 21,
@@ -304,3 +396,131 @@ def test_generic_backtest_runner_runs_symbol_list(fake_client):
     assert out["totals"]["trades"] == 2 * out["results"][0]["trades"] > 0
     assert out["skipped_stocks"] == []
     assert set(out["chart_data"]) == {SYMBOL, "SYNTH2"}
+
+
+def _smc_frame():
+    rows = (
+        [(100.0, 100.5, 99.5, 100.0)] * 6
+        + [(100.0, 101.0, 99.0, 100.5), (100.0, 100.8, 99.2, 100.0)]
+        + [(105.0, 110.0, 104.0, 109.0), (115.0, 120.0, 114.0, 119.0)]
+    )
+    return pd.DataFrame(
+        [(o, h, l, c, 1000) for o, h, l, c in rows],
+        columns=["open", "high", "low", "close", "volume"],
+        index=pd.date_range("2026-01-05T03:45:00Z", periods=len(rows), freq="1min", tz="UTC"),
+    )
+
+
+MIGRATED_CASES = [
+    (
+        "orb", "1",
+        {"or_minutes": 15, "sl_pct": 1.0, "take_profit_pct": 1.2,
+         "trade_size": 100, "timeframe": "1", "include_costs": True,
+         "enable_shorts": False, "cooldown_bars": 3, "breakout_buffer_pct": 0.3},
+        None,
+    ),
+    (
+        "sr_breakout", "1",
+        {"pivot_type": "classic", "breakout_buffer_pct": 0.1,
+         "stop_loss_pct": 0.5, "take_profit_pct": 1.5,
+         "trade_size": 100, "timeframe": "1", "include_costs": True,
+         "enable_shorts": False, "cooldown_bars": 3},
+        _sr_frame,
+    ),
+    (
+        "smc", "1",
+        {"timeframe": "1", "swing_lookback": 5, "min_rr": 1.5,
+         "risk_reward": 2.0, "trade_size": 1},
+        _smc_frame,
+    ),
+]
+
+
+@pytest.mark.parametrize("strategy_id,frame_key,params,frame_builder", MIGRATED_CASES)
+def test_migrated_wrappers_match_generic_byte_for_byte(
+    fake_client, monkeypatch, strategy_id, frame_key, params, frame_builder
+):
+    if frame_builder is not None:
+        fake_client.frames[frame_key] = frame_builder()
+    spec = generic.spec_for(strategy_id)
+    assert spec.result_extras_hook is not None
+    assert spec.candle_payload_hook is generic._raw_index_candle_payload
+    assert spec.preflight_hook is generic._PREFLIGHT_HOOKS.get(strategy_id)
+
+    calls = []
+    original = generic.run_single_stock_generic
+
+    def spy(args):
+        calls.append(args)
+        return original(args)
+
+    monkeypatch.setattr(generic, "run_single_stock_generic", spy)
+    import importlib
+
+    wrapper_fn = importlib.import_module(f"backtest.strategies.{strategy_id}").run_single_stock_backtest
+    generic_out = original((strategy_id, SYMBOL, params, 30, TOKEN))
+    wrapper_out = wrapper_fn((SYMBOL, dict(params), 30, TOKEN))
+
+    assert calls == [(strategy_id, SYMBOL, params, 30, TOKEN)]
+    assert generic_out["success"] is True, generic_out
+    assert set(wrapper_out) == {"symbol", "success", "trades", "result", "candles", "trade_list"}
+    for key in wrapper_out:
+        assert wrapper_out[key] == generic_out[key]
+    assert wrapper_out["trade_list"]
+    assert wrapper_out["result"]["net_pnl"] == generic_out["stats"]["net_pnl"]
+    if strategy_id in ("orb", "sr_breakout"):
+        assert set(wrapper_out["result"]) == {
+            "symbol", "trades", "wins", "losses", "win_rate", "gross_pnl",
+            "total_costs", "net_pnl", "pf", "profit_factor",
+            "tp_exits", "sl_exits", "eod_exits",
+        }
+    else:
+        assert set(wrapper_out["result"]) == {
+            "symbol", "trades", "wins", "losses", "win_rate", "gross_pnl",
+            "total_costs", "net_pnl", "pf", "profit_factor",
+        }
+
+
+def test_migrated_candle_payload_preserves_original_index_labels(fake_client):
+    ist_frame = _orb_frame()
+    ist_frame.index = ist_frame.index.tz_convert("Asia/Kolkata")
+    fake_client.frames["1"] = ist_frame
+    params = MIGRATED_CASES[0][2]
+
+    out = generic.run_single_stock_generic(("orb", SYMBOL, params, 30, TOKEN))
+    assert out["success"] is True, out
+    assert out["candles"]["index"][0] == "2024-01-15T09:15:00"
+    assert len(out["candles"]["index"]) == len(out["candles"]["close"])
+    entries = [t["entry_time"] for t in out["trade_list"]]
+    assert all(entries[0][:10] <= t[:10] <= out["candles"]["index"][-1][:10] for t in entries)
+
+
+def test_orb_generic_honours_cooldown_minutes_and_legacy_tp_pct(fake_client):
+    fake_client.frames["1"] = _orb_frame()
+    params = {
+        "or_minutes": 15, "sl_pct": 1.0, "tp_pct": 1.2, "take_profit_pct": None,
+        "trade_size": 100, "timeframe": "1", "enable_shorts": False,
+        "cooldown_minutes": 10, "breakout_buffer_pct": 0.3,
+    }
+    out = generic.run_single_stock_generic(("orb", SYMBOL, params, 30, TOKEN))
+    assert out["success"] is True, out
+    resolved = out["config"]["params"]
+    assert resolved["cooldown_bars"] == 10
+    assert resolved["take_profit_pct"] == 1.2
+    assert out["trade_list"] == generic.get_adapter("orb").run_on_candles(
+        CandleData.from_frame(normalize_ohlcv_utc(fake_client.frames["1"])), resolved, SYMBOL, days=30
+    )
+
+
+def test_smc_generic_preflight_preserves_wrapper_error(fake_client):
+    fake_client.frames["1"] = _smc_frame()
+    params = {"timeframe": "1", "swing_lookback": 20, "min_rr": 1.5,
+              "risk_reward": 2.0, "trade_size": 1}
+    out = generic.run_single_stock_generic(("smc", SYMBOL, params, 30, TOKEN))
+    assert out["success"] is False
+    assert out["error"] == (
+        "Insufficient bars for SMC: 1m candles give at most 10 bars per IST session "
+        "but swing_lookback=20 needs 22 (swing_lookback + 2); "
+        "use a smaller swing lookback or timeframe"
+    )
+

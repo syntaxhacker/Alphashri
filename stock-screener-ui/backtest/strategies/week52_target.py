@@ -17,20 +17,15 @@ import math
 from typing import Dict, List
 
 from .base import BaseStrategy, StrategyParam
-from .base_52w import (
-    add_project_root_to_path,
-    empty_backtest_result,
-    get_broker_access_token,
-    summarize_trades,
-)
+from .base_52w import add_project_root_to_path, get_broker_access_token
 
 add_project_root_to_path(__file__)
 
 from trading.week52.defaults import TargetDefaults
 
-from backtest.adapters import get_adapter, register_adapter, validate_trades
+from backtest import generic
+from backtest.adapters import register_adapter
 from backtest.adapters.week52_target import Week52TargetCandleAdapter
-from backtest.candle_engine import CandleData
 
 register_adapter("52w_target", Week52TargetCandleAdapter())
 
@@ -234,115 +229,84 @@ class Week52TargetStrategy(BaseStrategy):
         return []
 
 
-def run_single_stock_week52_target(args):
-    """Run backtest for a single stock with 52W Target strategy."""
-    symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
+def _local_result_extras_hook(result, stats, trades):
+    """Local StrategySpec.result_extras_hook: target's 2dp win_rate and exit buckets."""
+    exits = stats.get('exits') or {}
+    return {
+        'symbol': result['symbol'],
+        'trades': stats['trades'],
+        'wins': stats['wins'],
+        'losses': stats['losses'],
+        'win_rate': round(stats['win_rate'], 2),
+        'gross_pnl': round(stats['gross_pnl'], 2),
+        'total_costs': round(stats['total_costs'], 2),
+        'net_pnl': round(stats['net_pnl'], 2),
+        'pf': round(stats['profit_factor'], 2) if stats['profit_factor'] is not None else None,
+        'trailing_exits': exits.get('TRAILING_STOP', 0),
+        'sl_exits': exits.get('SL', 0),
+        'max_hold_exits': exits.get('MAX_HOLDING', 0),
+    }
 
-    try:
-        from backtest.utils import (
-            get_upstox_client_from_db, get_upstox_client_with_token,
-            get_52w_backtest_dates, normalize_ohlcv_utc,
-            filter_df_to_requested_range,
-            filter_trades_by_cutoff, build_candle_data, compute_52w_result_metrics,
-        )
 
-
-        entry_threshold_pct = float(params.get('entry_threshold_pct', TargetDefaults.entry_threshold_pct))
-        stop_loss_pct = float(params.get('stop_loss_pct', TargetDefaults.sl_pct))
-        trailing_stop_pct = float(params.get('trailing_stop_pct', TargetDefaults.trailing_stop_pct))
-        max_holding_days = int(params.get('max_holding_days', TargetDefaults.max_holding_days))
-        cooldown_days = int(params.get('cooldown_days', TargetDefaults.cooldown_days))
-        trade_size = int(params.get('trade_size', 100))
-        include_costs = bool(params.get('include_costs', True))
-
-        resolved_params = {
-            'entry_threshold_pct': entry_threshold_pct,
-            'stop_loss_pct': stop_loss_pct,
-            'trailing_stop_pct': trailing_stop_pct,
-            'max_holding_days': max_holding_days,
-            'cooldown_days': cooldown_days,
-            'trade_size': trade_size,
-        }
-
-        to_date, from_date, _fetch_days = get_52w_backtest_dates(days)
-
-        if access_token:
-            api, error = get_upstox_client_with_token(access_token, quiet=True)
-        else:
-            api, error = get_upstox_client_from_db(quiet=True)
-        
-        if error or not api:
-            return {'symbol': symbol, 'success': False, 'error': error or 'No API client'}
-
-        df = api.fetch_historical_data_v3(
-            symbol=symbol, unit="days", interval=1, to_date=to_date, from_date=from_date
-        )
-
-        if df is None or df.empty:
-            return {'symbol': symbol, 'success': False, 'error': 'No data'}
-
-        # Normalize + filter using shared
-        df_copy = normalize_ohlcv_utc(df)
-        df_for_backtest, cutoff_date = filter_df_to_requested_range(df_copy, days)
-
-        if df_for_backtest.empty:
-            return {'symbol': symbol, 'success': False, 'error': 'No data in date range'}
-
-        trades = get_adapter("52w_target").run_on_candles(
-            CandleData.from_frame(df_copy), resolved_params, symbol
-        )
-        if trades is None:
-            return {'symbol': symbol, 'success': False, 'error': 'No bars'}
-        trades = validate_trades(trades, context="week52_target")
-
-        if not trades:
-            return empty_backtest_result(symbol, df_for_backtest)
-
-        trades = filter_trades_by_cutoff(trades, cutoff_date)
-
-        if not trades:
-            return empty_backtest_result(symbol, df_for_backtest)
-
-        stats = summarize_trades(trades, include_costs)
-
-        # use shared metrics (it will emit the keys target expects + some extras harmlessly)
-        # Canonical PF is None (not inf) when there are profits but no losses; keep None rather than round(None).
-        metrics = compute_52w_result_metrics(trades, include_costs=include_costs, strategy_kind='target')
-        result = {
-            'symbol': symbol,
-            'trades': metrics.get('trades', stats['total_trades']),
-            'wins': metrics.get('wins', stats['wins']),
-            'losses': metrics.get('losses', stats['losses']),
-            'win_rate': round(stats['win_rate'], 2),
-            'gross_pnl': round(stats['gross_pnl'], 2),
-            'total_costs': round(stats['total_costs'], 2),
-            'net_pnl': round(stats['net_pnl'], 2),
-            'pf': round(stats['profit_factor'], 2) if stats['profit_factor'] is not None else None,
-            'trailing_exits': metrics.get('trailing_exits', 0),
-            'sl_exits': metrics.get('sl_exits', 0),
-            'max_hold_exits': metrics.get('max_hold_exits', 0),
-        }
-
-        # Use only the backtest period data for charting
-        candle_data = build_candle_data(df_for_backtest)
-
-        return {
-            'symbol': symbol,
-            'success': True,
-            'trades': stats['total_trades'],
-            'result': result,
-            'candles': candle_data,
-            'trade_list': trades,
-        }
-
-    except Exception as e:
+def _local_envelope_hook(out, symbol):
+    """Restore the wrapper-only payload shape produced by the generic pipeline."""
+    if not out.get('success'):
         global _backtest_error_log_count
         if _backtest_error_log_count < _BACKTEST_ERROR_LOG_LIMIT:
-            logger.exception(
-                "Backtest failed for %s (first failure in batch; suppressing per-symbol tracebacks)",
-                symbol,
+            logger.error(
+                "Backtest failed for %s (first failure in batch; suppressing per-symbol tracebacks): %s",
+                symbol, out.get('error'),
             )
             _backtest_error_log_count += 1
         else:
-            logger.warning("Backtest failed for %s: %s", symbol, e)
-        return {'symbol': symbol, 'success': False, 'error': str(e)}
+            logger.warning("Backtest failed for %s: %s", symbol, out.get('error'))
+        error = out.get('error')
+        if error == 'Failed to get Upstox client':
+            error = 'No API client'
+        return {'symbol': symbol, 'success': False, 'error': error}
+
+    trades = out['trade_list']
+    if not trades:
+        return {
+            'symbol': symbol,
+            'success': True,
+            'trades': 0,
+            'result': None,
+            'candles': out['candles'],
+        }
+    return {
+        'symbol': symbol,
+        'success': True,
+        'trades': out['trades'],
+        'result': _local_result_extras_hook(out['result'], out['stats'], trades),
+        'candles': out['candles'],
+        'trade_list': trades,
+    }
+
+
+def run_single_stock_week52_target(args):
+    """Run backtest for a single stock with 52W Target strategy."""
+    symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
+    params = params or {}
+
+    entry_threshold_pct = float(params.get('entry_threshold_pct', TargetDefaults.entry_threshold_pct))
+    stop_loss_pct = float(params.get('stop_loss_pct', TargetDefaults.sl_pct))
+    trailing_stop_pct = float(params.get('trailing_stop_pct', TargetDefaults.trailing_stop_pct))
+    max_holding_days = int(params.get('max_holding_days', TargetDefaults.max_holding_days))
+    cooldown_days = int(params.get('cooldown_days', TargetDefaults.cooldown_days))
+    trade_size = int(params.get('trade_size', 100))
+    include_costs = bool(params.get('include_costs', True))
+
+    resolved_params = {
+        'entry_threshold_pct': entry_threshold_pct,
+        'stop_loss_pct': stop_loss_pct,
+        'trailing_stop_pct': trailing_stop_pct,
+        'max_holding_days': max_holding_days,
+        'cooldown_days': cooldown_days,
+        'trade_size': trade_size,
+        'include_costs': include_costs,
+    }
+    out = generic.run_single_stock_generic(
+        ('52w_target', symbol, resolved_params, days, access_token)
+    )
+    return _local_envelope_hook(out, symbol)
