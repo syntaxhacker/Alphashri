@@ -29,7 +29,7 @@ import numpy as np
 import pandas as pd
 
 from backtest.adapters import register_adapter
-from backtest.candle_engine import CandleData, build_trade_record
+from backtest.candle_engine import CandleData, build_trade_record, resolve_trade_context
 
 DEFAULT_PARAMS = {
     "left": 2,
@@ -366,6 +366,7 @@ def simulate_trendline_fvg_trades(
                 extra=extra,
                 sl_price=pos["stop"],
                 tp_price=pos["target"],
+                params=resolve_trade_context(params, symbol),
             )
         )
         position = None

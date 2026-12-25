@@ -6,6 +6,14 @@ Abstract interface for all trading strategies.
 
 import config
 
+from ..candle_engine import (
+    DEFAULT_RISK_REWARD,
+    INCLUDE_TRADE_METRICS_FLAG,
+    parse_risk_reward,
+    resolve_adapter_sl_tp,
+    resolve_sl_tp_params,
+)
+
 from abc import ABC, abstractmethod
 from contextvars import ContextVar
 from datetime import datetime, timezone
@@ -35,6 +43,24 @@ class StrategyParam:
 
     def to_dict(self):
         return asdict(self)
+
+
+RISK_REWARD_PARAM = StrategyParam(
+    key='risk_reward',
+    label='Risk Reward',
+    type='select',
+    default=DEFAULT_RISK_REWARD,
+    options=['1:1', '1:2', 'custom'],
+)
+
+
+def validate_risk_reward(value) -> List[str]:
+    """Return validation errors for a ``risk_reward`` param (empty when valid)."""
+    try:
+        parse_risk_reward(value)
+    except ValueError as exc:
+        return [str(exc)]
+    return []
 
 
 class BaseStrategy(ABC):

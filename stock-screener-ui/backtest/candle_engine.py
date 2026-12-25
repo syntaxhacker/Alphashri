@@ -20,8 +20,10 @@ own priority chain, so a shared helper would force unlike exit rules
 into one shape. Strategy lanes implement trailing locally over arrays.
 """
 
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+import math
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -31,15 +33,52 @@ from backtest.costs import calculate_trading_costs
 
 __all__ = [
     "CandleData",
+    "DEFAULT_CAPITAL",
+    "DEFAULT_RISK_REWARD",
+    "INCLUDE_TRADE_METRICS_FLAG",
+    "allows_equal_sl_tp",
     "build_trade_record",
     "ema_array",
     "first_hit",
+    "instrument_kind_for_symbol",
     "is_daily_bar_frame",
+    "parse_risk_reward",
+    "LIVE_TRADE_METRICS",
+    "resolve_adapter_sl_tp",
+    "resolve_sl_tp_params",
+    "resolve_trade_context",
     "sma_array",
+    "TRADE_METRIC_KEYS",
 ]
 
 _IST_TZ = "Asia/Kolkata"
 _IST = ZoneInfo(_IST_TZ)
+
+DEFAULT_CAPITAL = 100000.0
+DEFAULT_RISK_REWARD = "1:2"
+DEFAULT_RISK_PER_TRADE_PCT = 1.0
+# Internal flag set by the live API path: additive trade metrics must never
+# appear on default adapter calls used by parity goldens.
+INCLUDE_TRADE_METRICS_FLAG = "include_trade_metrics"
+# Live API context carries the opt-in flag + risk/capital params through
+# strategy wrappers that rebuild their own adapter param subsets.
+LIVE_TRADE_METRICS: ContextVar[dict | None] = ContextVar(
+    "backtest_live_trade_metrics", default=None
+)
+# Index spot/premium ticks at 0.05 for every underlying in
+# api.options_underlying.INDEX_CONTRACT_META; used only when that registry
+# cannot be imported or a non-registered index symbol is backtested.
+_DEFAULT_INDEX_TICK = 0.05
+_INDEX_SYMBOL_PREFIXES = (
+    "NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "BANKEX",
+)
+# Additive trade-record keys forwarded by chart_data.format_trade_markers.
+TRADE_METRIC_KEYS = (
+    "capital", "risk_points", "reward_points", "price_points", "ticks",
+    "instrument_kind", "tick_size", "risk_reward", "sl_pct", "tp_pct",
+    "sl_points", "tp_points", "sl_ticks", "tp_ticks", "sizing_mode",
+    "points", "lots", "lot_size", "symbol",
+)
 
 # Fixed +05:30 equals Asia/Kolkata for every instant >= _IST_FIXED_MIN_NS_UTC
 # (1945-10-14T17:30:00Z, zoneinfo-verified); earlier instants take the pandas
@@ -213,7 +252,311 @@ def first_hit(c, start, side, sl_price=None, tp_price=None, end=None):
     return (start_i + tp_off, tp_price, "TP")
 
 
-def build_trade_record(entry_price, exit_price, entry_time, exit_time, qty, side, exit_reason, extra=None, sl_price=None, tp_price=None) -> dict:
+def _as_float(value):
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if math.isfinite(out) else None
+
+
+def _round2(value):
+    return round(value, 2) if value is not None else None
+
+
+def parse_risk_reward(value):
+    """Return the numeric reward:risk ratio from a preset, numeric ratio or custom.
+
+    ``"1:1"`` -> 1.0, ``"1:2"`` -> 2.0, ``2.5`` / ``"2.5"`` -> 2.5.
+    ``"custom"`` returns None so explicit SL/TP levels govern without derivation.
+    """
+    numeric = _as_float(value)
+    if numeric is not None:
+        if numeric <= 0:
+            raise ValueError(f"risk_reward ratio must be > 0, got {numeric}")
+        return numeric
+    if value is None or isinstance(value, bool):
+        return None
+    text = str(value).strip().lower().replace(" ", "")
+    if text in ("", "custom", "manual"):
+        return None
+    if ":" in text:
+        parts = text.split(":")
+        if len(parts) != 2:
+            raise ValueError(f"invalid risk_reward preset {value!r}")
+        risk, reward = _as_float(parts[0]), _as_float(parts[1])
+        if risk is None or reward is None or risk <= 0 or reward <= 0:
+            raise ValueError(f"invalid risk_reward preset {value!r}")
+        return reward / risk
+    raise ValueError(f"invalid risk_reward {value!r}")
+
+
+def allows_equal_sl_tp(params=None) -> bool:
+    """True only when ``risk_reward`` resolves to a 1:1 preset (equal SL/TP).
+
+    Legacy and Custom params without a 1:1 ratio keep the strict ``SL < TP``
+    rule so an accidentally equal explicit pair is still rejected.
+    """
+    if not params or params.get("risk_reward") is None:
+        return False
+    try:
+        return parse_risk_reward(params.get("risk_reward")) == 1.0
+    except ValueError:
+        return False
+
+
+def resolve_sl_tp_params(params=None) -> dict:
+    """Resolve canonical SL/TP percentages and the reward:risk ratio from params.
+
+    Explicit ``take_profit_pct``/``tp_pct`` always wins. When ``risk_reward``
+    is set and no explicit TP exists, ``tp_pct = sl_pct * ratio``. Aliases
+    ``stop_loss_pct``/``stop_loss`` and ``tp_pct``/``take_profit_pct`` are
+    preserved in the returned copy without mutating the caller's dict.
+    """
+    resolved = dict(params) if params else {}
+    sl = next(
+        (_as_float(resolved[k]) for k in ("sl_pct", "stop_loss_pct", "stop_loss")
+         if _as_float(resolved.get(k)) is not None),
+        None,
+    )
+    tp = next(
+        (_as_float(resolved[k]) for k in ("take_profit_pct", "tp_pct")
+         if _as_float(resolved.get(k)) is not None),
+        None,
+    )
+    if sl is not None:
+        resolved["sl_pct"] = sl
+    if tp is not None:
+        resolved["tp_pct"] = tp
+        resolved["take_profit_pct"] = tp
+
+    ratio = parse_risk_reward(resolved.get("risk_reward"))
+    if sl is not None and tp is None and ratio is not None:
+        derived_tp = sl * ratio
+        resolved["tp_pct"] = derived_tp
+        resolved["take_profit_pct"] = derived_tp
+    if sl is not None and sl > 0 and tp is not None:
+        ratio = abs(tp) / abs(sl)
+    if ratio is not None:
+        resolved["risk_reward_ratio"] = ratio
+    return resolved
+
+
+def resolve_trade_context(params, symbol=None) -> dict:
+    """Merge live-API metrics context into adapter params (copy, never mutates).
+
+    Direct adapter calls (parity goldens) have no context and get ``params``
+    unchanged. For a preset/numeric ``risk_reward`` we drop the wrapper's
+    default TP so ``resolve_sl_tp_params`` derives TP = SL × ratio.
+    """
+    ctx = LIVE_TRADE_METRICS.get()
+    if not ctx:
+        return params
+    out = dict(params or {})
+    for key, value in ctx.items():
+        if value is not None:
+            out.setdefault(key, value)
+    if symbol is not None and "symbol" not in out:
+        out["symbol"] = symbol
+    try:
+        ratio = parse_risk_reward(ctx.get("risk_reward"))
+    except ValueError:
+        ratio = None
+    if ratio is not None:
+        out.pop("take_profit_pct", None)
+        out.pop("tp_pct", None)
+    return out
+
+
+def resolve_adapter_sl_tp(params, default_sl_pct, default_tp_pct):
+    """Resolve adapter SL/TP percent when ``risk_reward`` is present, else None.
+
+    Returning None for legacy param dicts keeps each adapter's exact alias
+    precedence (and therefore parity goldens) untouched; when ``risk_reward``
+    is set, presets/numeric ratios derive TP from SL unless TP is explicit.
+    """
+    if not params or params.get("risk_reward") is None:
+        return None
+    base = dict(params)
+    sl = next(
+        (_as_float(base[k]) for k in ("sl_pct", "stop_loss_pct", "stop_loss")
+         if _as_float(base.get(k)) is not None),
+        None,
+    )
+    if sl is None:
+        sl = float(default_sl_pct)
+    base["sl_pct"] = sl
+    resolved = resolve_sl_tp_params(base)
+    tp = _as_float(resolved.get("tp_pct"))
+    if tp is None:
+        tp = float(default_tp_pct)
+    return float(sl), float(tp)
+
+
+def _index_contract_meta() -> dict:
+    try:
+        from api.options_underlying import INDEX_CONTRACT_META
+
+        return INDEX_CONTRACT_META
+    except Exception:
+        return {}
+
+
+def _normalize_symbol(symbol) -> str:
+    return str(symbol or "").strip().upper().replace(" ", "").replace("-", "").replace("_", "")
+
+
+def instrument_kind_for_symbol(symbol) -> str:
+    """``"index"`` for NIFTY/BANKNIFTY/SENSEX/FINNIFTY/MIDCPNIFTY etc., else ``"equity"``."""
+    text = str(symbol or "").strip().upper()
+    if text.startswith(("NSE_INDEX|", "BSE_INDEX|")):
+        return "index"
+    normalized = _normalize_symbol(text)
+    if normalized in _index_contract_meta() or normalized.startswith(_INDEX_SYMBOL_PREFIXES):
+        return "index"
+    return "equity"
+
+
+def _index_tick_size(symbol) -> float:
+    meta = _index_contract_meta()
+    text = str(symbol or "").strip().upper()
+    if "|" in text:
+        display = _normalize_symbol(text.split("|", 1)[1])
+        for key, entry in meta.items():
+            if display == key or display == _normalize_symbol(entry.get("name", "")):
+                return _as_float(entry.get("tick_size")) or _DEFAULT_INDEX_TICK
+        if display.startswith("NIFTY50"):
+            return _as_float(meta.get("NIFTY", {}).get("tick_size")) or _DEFAULT_INDEX_TICK
+        if display.startswith("NIFTYBANK"):
+            return _as_float(meta.get("BANKNIFTY", {}).get("tick_size")) or _DEFAULT_INDEX_TICK
+    key = _normalize_symbol(text)
+    if key in meta:
+        return _as_float(meta[key].get("tick_size")) or _DEFAULT_INDEX_TICK
+    return _DEFAULT_INDEX_TICK
+
+
+def _index_lot_size(symbol) -> float:
+    meta = _index_contract_meta()
+    key = _normalize_symbol(symbol)
+    if key in meta:
+        return _as_float(meta[key].get("lot_size")) or 0.0
+    return 0.0
+
+
+def _enrich_trade_record(rec, *, entry_price, exit_price, qty, side,
+                         sl_price, tp_price, params, extra):
+    """Merge opt-in capital/quantity/points/ticks metrics into a trade record."""
+    resolved = resolve_sl_tp_params(params)
+    capital = _as_float(resolved.get("capital"))
+    if capital is None or capital <= 0:
+        capital = DEFAULT_CAPITAL
+
+    symbol = resolved.get("symbol") or (extra or {}).get("symbol")
+    kind = resolved.get("instrument_kind") or instrument_kind_for_symbol(symbol)
+    if kind not in ("index", "equity"):
+        kind = "equity"
+    tick_size = _as_float(resolved.get("tick_size"))
+    if kind == "index" and (tick_size is None or tick_size <= 0):
+        tick_size = _index_tick_size(symbol)
+    elif tick_size is not None and tick_size <= 0:
+        tick_size = None
+
+    entry = _as_float(entry_price)
+    exit_ = _as_float(exit_price)
+    sl_px = _as_float(sl_price)
+    tp_px = _as_float(tp_price)
+    sl_pct = _as_float(resolved.get("sl_pct"))
+    tp_pct = _as_float(resolved.get("tp_pct"))
+
+    recorded_risk_points = _as_float(rec.get("risk_points"))
+    risk_points = (
+        recorded_risk_points if recorded_risk_points is not None
+        else abs(entry - sl_px) if entry is not None and sl_px is not None
+        else (abs(entry) * abs(sl_pct) / 100 if entry is not None and sl_pct is not None else None)
+    )
+    reward_points = (
+        abs(tp_px - entry) if entry is not None and tp_px is not None
+        else (abs(entry) * abs(tp_pct) / 100 if entry is not None and tp_pct is not None else None)
+    )
+    price_points = (
+        (entry - exit_) if side == "SHORT" else (exit_ - entry)
+    ) if entry is not None and exit_ is not None else None
+
+    sizing_mode = "risk" if (
+        bool(resolved.get("risk_based_sizing"))
+        or str(resolved.get("sizing_mode", "")).strip().lower() == "risk"
+    ) else "fixed"
+    if sizing_mode == "risk":
+        risk_pct = _as_float(resolved.get("risk_per_trade_pct"))
+        if risk_pct is None or risk_pct < 0:
+            risk_pct = DEFAULT_RISK_PER_TRADE_PCT
+        risk_budget = capital * abs(risk_pct) / 100.0
+        sized_qty = max(1, int(risk_budget // risk_points)) if risk_points and risk_points > 0 else abs(qty)
+    else:
+        trade_size = _as_float(resolved.get("trade_size"))
+        sized_qty = int(trade_size) if trade_size is not None and trade_size > 0 else abs(qty)
+
+    if sized_qty != abs(qty) and entry is not None and exit_ is not None and entry > 0:
+        gross_pnl = (entry - exit_) * sized_qty if side == "SHORT" else (exit_ - entry) * sized_qty
+        costs = calculate_trading_costs(entry, exit_, sized_qty, side=side)
+        net_pnl = gross_pnl - costs["total_costs"]
+        rec.update({
+            "quantity": sized_qty,
+            "gross_pnl": round(gross_pnl, 2),
+            "gross_pnl_pct": round(_gross_pnl_pct(entry, exit_, sized_qty, side), 2),
+            "trading_costs": round(costs["total_costs"], 2),
+            "net_pnl": round(net_pnl, 2),
+            "net_pnl_pct": round((net_pnl / (entry * sized_qty)) * 100, 2),
+        })
+    elif sized_qty != abs(qty):
+        rec["quantity"] = sized_qty
+
+    ratio = _as_float(resolved.get("risk_reward_ratio"))
+    if ratio is None and risk_points and risk_points > 0 and reward_points is not None:
+        ratio = reward_points / risk_points
+
+    def _in_ticks(points):
+        return _round2(points / tick_size) if kind == "index" and points is not None and tick_size else None
+
+    lot_size = _as_float(resolved.get("lot_size"))
+    if kind == "index" and (lot_size is None or lot_size <= 0):
+        lot_size = _index_lot_size(symbol) or None
+    lots = _round2(sized_qty / lot_size) if kind == "index" and lot_size and lot_size > 0 else None
+
+    rec.update({
+        "capital": capital,
+        "risk_points": _round2(risk_points),
+        "reward_points": _round2(reward_points),
+        "price_points": _round2(price_points),
+        "points": _round2(price_points),
+        "ticks": _in_ticks(price_points),
+        "instrument_kind": kind,
+        "tick_size": tick_size if kind == "index" else None,
+        "risk_reward": _round2(ratio),
+        "sl_pct": _round2(sl_pct),
+        "tp_pct": _round2(tp_pct),
+        "sl_points": _round2(risk_points),
+        "tp_points": _round2(reward_points),
+        "sl_ticks": _in_ticks(risk_points),
+        "tp_ticks": _in_ticks(reward_points),
+        "sizing_mode": sizing_mode,
+        "lot_size": lot_size if kind == "index" else None,
+        "lots": lots,
+    })
+    if symbol is not None:
+        rec["symbol"] = symbol
+    return rec
+
+
+def _gross_pnl_pct(entry, exit_, qty, side) -> float:
+    if entry <= 0 or qty == 0:
+        return 0.0
+    return ((entry - exit_) if side == "SHORT" else (exit_ - entry)) / entry * 100
+
+
+def build_trade_record(entry_price, exit_price, entry_time, exit_time, qty, side, exit_reason, extra=None, sl_price=None, tp_price=None, *, params=None) -> dict:
     """Build a trade record field-for-field compatible with the legacy builder.
 
     Matches the record the old strategy-instance builder produced, including
@@ -224,6 +567,10 @@ def build_trade_record(entry_price, exit_price, entry_time, exit_time, qty, side
     attributes when neither an argument nor ``extra`` supplies them; without
     ``self`` there is nothing to fall back to, so callers pass ``sl_price`` /
     ``tp_price`` explicitly (or via ``extra``), which are honoured here.
+
+    Passing ``params`` with ``include_trade_metrics=True`` opts into additive
+    capital/risk-reward/points/ticks fields (see ``_enrich_trade_record``)
+    without changing the default output shape any parity golden depends on.
     """
     if side == "SHORT":
         gross_pnl = (entry_price - exit_price) * abs(qty)
@@ -267,4 +614,10 @@ def build_trade_record(entry_price, exit_price, entry_time, exit_time, qty, side
     }
     if extra:
         rec.update({k: v for k, v in extra.items() if k not in ("sl_price", "tp_price")})
+    if params is not None and params.get(INCLUDE_TRADE_METRICS_FLAG):
+        _enrich_trade_record(
+            rec, entry_price=entry_price, exit_price=exit_price, qty=qty,
+            side=side, sl_price=sl_price, tp_price=tp_price,
+            params=params, extra=extra,
+        )
     return rec

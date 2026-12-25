@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
-from backtest.candle_engine import build_trade_record
+from backtest.candle_engine import build_trade_record, resolve_trade_context
 from trading.week52.defaults import TargetDefaults
 
 
@@ -189,6 +189,7 @@ class Week52TargetCandleAdapter:
                 },
                 sl_price=None,
                 tp_price=None,
+                params=resolve_trade_context(params, symbol),
             )
             # Bar-count hold under an explicit name; hold_duration_minutes is
             # the real elapsed time the shared builder computes.

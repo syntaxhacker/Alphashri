@@ -16,15 +16,21 @@ confirmation-lag and priority-order drift, so they stay sequential.
 
 from typing import List
 
-from backtest.candle_engine import CandleData, build_trade_record, is_daily_bar_frame
+from backtest.candle_engine import (
+    CandleData,
+    build_trade_record,
+    is_daily_bar_frame,
+    parse_risk_reward,
+    resolve_trade_context,
+)
 
 
 class SmcCandleAdapter:
     """Plug-and-play SMC logic for the candle engine (see backtest.adapters)."""
 
     def run_on_candles(self, candles: CandleData, params: dict, symbol: str) -> list[dict]:
-        params = params or {}
-        risk_reward = float(params.get("risk_reward", 1.5))
+        params = resolve_trade_context(params or {}, symbol)
+        risk_reward = parse_risk_reward(params.get("risk_reward", 1.5)) or 1.5
         swing_lookback = int(params.get("swing_lookback", 12))
         min_rr = float(params.get("min_rr", 2.0))
         trade_size = int(params.get("trade_size", 100))
@@ -109,6 +115,7 @@ class SmcCandleAdapter:
                 },
                 sl_price=sl_state,
                 tp_price=tp_state,
+                params=params,
             )
             # Legacy SMC _exit stored raw (unrounded) price/PnL floats from
             # _calc_pnl_and_costs, unlike the shared builder. Restore those

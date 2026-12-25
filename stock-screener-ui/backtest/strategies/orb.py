@@ -37,7 +37,7 @@ if _project_root_dir not in sys.path:
 
 from backtest.adapters import get_adapter, register_adapter, validate_trades
 from backtest.adapters.orb import OrbCandleAdapter, orb_entry_window
-from backtest.candle_engine import CandleData
+from backtest.candle_engine import CandleData, allows_equal_sl_tp
 
 register_adapter("orb", OrbCandleAdapter())
 
@@ -365,7 +365,7 @@ class ORBStrategy(BaseStrategy):
             _tp_pct = -1.0  # fails the range check below instead of raising
         if not 0.2 <= _tp_pct <= 4.0:
             errors.append("Take Profit % must be between 0.2 and 4.0")
-        if _sl_pct >= _tp_pct:
+        if _sl_pct > _tp_pct or (_sl_pct == _tp_pct and not allows_equal_sl_tp(params)):
             errors.append("Stop Loss must be less than Take Profit")
 
         try:

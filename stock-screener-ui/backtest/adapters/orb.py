@@ -18,7 +18,12 @@ from datetime import datetime, timedelta
 
 from trading.orb_utils import calculate_or_levels as utils_calculate_or_levels
 
-from backtest.candle_engine import build_trade_record, is_daily_bar_frame
+from backtest.candle_engine import (
+    build_trade_record,
+    is_daily_bar_frame,
+    resolve_adapter_sl_tp,
+    resolve_trade_context,
+)
 
 
 def _normalise_days(value):
@@ -71,6 +76,7 @@ class OrbCandleAdapter:
     def run_on_candles(
         self, candles, params: dict, symbol: str, days=None, today=None
     ) -> list[dict]:
+        params = resolve_trade_context(params, symbol)
         # ``days`` may come as a kwarg (the strategy passes it) or inside the
         # params dict (trendline_fvg-style callers); an explicit kwarg wins.
         days = _normalise_days(days if days is not None else params.get("days"))
@@ -93,6 +99,9 @@ class OrbCandleAdapter:
             if _take_profit_pct is not None
             else (params.get("tp_pct") if params.get("tp_pct") is not None else 1.2)
         )
+        _rr_sl_tp = resolve_adapter_sl_tp(params, 1.0, 1.2)
+        if _rr_sl_tp is not None:
+            sl_pct, tp_pct = _rr_sl_tp
         trade_size = int(params.get("trade_size", 100))
         enable_shorts = bool(params.get("enable_shorts", False))
         cooldown_bars = int(params.get("cooldown_bars", 3))
@@ -172,6 +181,7 @@ class OrbCandleAdapter:
                 },
                 sl_price=_sl,
                 tp_price=_tp,
+                params=params,
             )
             # Legacy ORB _exit stored raw (unrounded) price/PnL floats from
             # _calc_pnl_and_costs, unlike the shared mixin builder. Restore

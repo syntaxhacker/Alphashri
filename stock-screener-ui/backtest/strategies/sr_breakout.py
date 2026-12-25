@@ -32,7 +32,7 @@ if _project_root_dir not in sys.path:
 
 from backtest.adapters import get_adapter, register_adapter, validate_trades
 from backtest.adapters.sr_breakout import SrBreakoutCandleAdapter
-from backtest.candle_engine import CandleData
+from backtest.candle_engine import CandleData, allows_equal_sl_tp
 
 register_adapter("sr_breakout", SrBreakoutCandleAdapter())
 
@@ -295,7 +295,9 @@ class SRBreakoutStrategy(BaseStrategy):
 
         if str(params.get('pivot_type', 'classic')) not in {'classic', 'fibonacci', 'camarilla'}:
             errors.append("Pivot Type must be one of classic, fibonacci, camarilla")
-        if float(params.get('stop_loss_pct', 0.5)) >= float(params.get('take_profit_pct', 1.5)):
+        _sl_pct = float(params.get('stop_loss_pct', 0.5))
+        _tp_pct = float(params.get('take_profit_pct', 1.5))
+        if _sl_pct > _tp_pct or (_sl_pct == _tp_pct and not allows_equal_sl_tp(params)):
             errors.append("Stop Loss must be less than Take Profit")
         if str(params.get('timeframe', '5')) not in {'1', '5', '15'}:
             errors.append("Timeframe must be one of 1, 5, 15")

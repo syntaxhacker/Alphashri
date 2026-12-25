@@ -30,7 +30,12 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional
 
-from ..candle_engine import build_trade_record, is_daily_bar_frame
+from ..candle_engine import (
+    build_trade_record,
+    is_daily_bar_frame,
+    resolve_adapter_sl_tp,
+    resolve_trade_context,
+)
 from ..costs import calculate_trading_costs
 from trading.indicators import ema as _ema_values
 from trading.indicators import ema_sma_seed as _ema_sma_seed
@@ -73,11 +78,14 @@ class EmaCrossCandleAdapter:
     """Array-candle equivalent of the legacy EMA-cross strategy."""
 
     def run_on_candles(self, candles, params: dict, symbol: str) -> List[Dict]:
-        params = params or {}
+        params = resolve_trade_context(params or {}, symbol)
         ema_fast_period = int(params.get("ema_fast_period", 9))
         ema_slow_period = int(params.get("ema_slow_period", 21))
         sl_pct = float(params.get("stop_loss_pct", 0.5))
         tp_pct = float(params.get("take_profit_pct", 1.5))
+        _rr_sl_tp = resolve_adapter_sl_tp(params, 0.5, 1.5)
+        if _rr_sl_tp is not None:
+            sl_pct, tp_pct = _rr_sl_tp
         trade_size = int(params.get("trade_size", 100))
         enable_shorts = bool(params.get("enable_shorts", False))
         cooldown_bars = int(params.get("cooldown_bars", 3))
@@ -158,6 +166,7 @@ class EmaCrossCandleAdapter:
                 },
                 sl_price=sl_price,
                 tp_price=tp_price,
+                params=params,
             )
             _restore_legacy_pnl(rec, entry_price, exit_price, trade_size, position_side)
             trades.append(rec)

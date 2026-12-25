@@ -177,6 +177,16 @@ export interface BacktestTotals {
   max_drawdown_pct?: number | null;
   /** Exit-reason counts (stats.py exits). */
   exits?: Record<string, number>;
+  /** Run capital in ₹ (additive; absent on legacy payloads). */
+  capital?: number | null;
+  /** Instrument family of the run: "index" | "equity" (absent on legacy payloads). */
+  instrument_kind?: string | null;
+  /** Index-only run totals in points / ticks / lots (additive). */
+  total_points?: number | null;
+  total_ticks?: number | null;
+  total_lots?: number | null;
+  /** Index tick size in points; defaults to 0.05 for index runs. */
+  tick_size?: number | null;
   /** Week42-only signal-funnel extras. */
   n_signals?: number;
   n_unfilled_friday?: number;
@@ -334,6 +344,25 @@ export interface Trade {
   matched_pattern_names?: string[];
   match_mode?: string | null;
   signal_date?: string | null;
+  /** Capital allocated to this trade in ₹ (additive; absent on legacy payloads). */
+  capital?: number | null;
+  /** "index" | "equity" — drives points/ticks + lots vs shares + ₹ display. */
+  instrument_kind?: string | null;
+  /** Symbol on pooled trade records; the table's `symbol` prop is the fallback. */
+  symbol?: string;
+  /** Index tick size in points; defaults to 0.05 for index trades. */
+  tick_size?: number | null;
+  /** Signed move in index points (derived from entry→exit when absent). */
+  points?: number | null;
+  /** Move in index ticks (derived from points ÷ tick size when absent). */
+  ticks?: number | null;
+  /** Number of index lots, when known (`quantity` holds raw index units). */
+  lots?: number | null;
+  /** Contract / lot size in index units, when known. */
+  lot_size?: number | null;
+  /** Signed SL / TP distance in index points (derived from prices when absent). */
+  sl_points?: number | null;
+  tp_points?: number | null;
 }
 
 // Chart options

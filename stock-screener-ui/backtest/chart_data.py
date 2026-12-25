@@ -18,6 +18,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import config
+from backtest.candle_engine import TRADE_METRIC_KEYS
 
 logger = logging.getLogger(__name__)
 
@@ -403,6 +404,11 @@ def build_session_or_map(trades: List[Dict], candles: List[Dict],
     return sessions
 
 
+def _optional_trade_metrics(trade: Dict) -> Dict:
+    """Additive risk/capital/points/ticks fields, present only when recorded."""
+    return {key: trade[key] for key in TRADE_METRIC_KEYS if key in trade}
+
+
 def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = None,
                          or_by_date: Optional[Dict[str, Dict]] = None) -> List[Dict]:
     markers = []
@@ -578,6 +584,7 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
                 'matched_pattern_names': trade.get('matched_pattern_names'),
                 'match_mode': trade.get('match_mode'),
                 'signal_date': trade.get('signal_date'),
+                **_optional_trade_metrics(trade),
             }
         })
 
@@ -636,6 +643,7 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
                 'matched_pattern_names': trade.get('matched_pattern_names'),
                 'match_mode': trade.get('match_mode'),
                 'signal_date': trade.get('signal_date'),
+                **_optional_trade_metrics(trade),
             }
         })
 
@@ -799,6 +807,34 @@ def _pattern_timeframe_for_backtest(timeframe, candles_df=None) -> Optional[str]
         return None
 
 
+def _candles_frame_from_payload(candles: Dict) -> Optional[pd.DataFrame]:
+    """Reconstruct a UTC-indexed OHLCV frame from an array-dict candle payload.
+
+    Array-dict indexes hold IST wall-clock stamps (``candles_payload_from_frame``),
+    so localizing to IST before converting to UTC preserves the session dates
+    ``fmt_date`` reports on detector hits.
+    """
+    if not isinstance(candles, dict):
+        return None
+    required = ("index", "open", "high", "low", "close")
+    if any(key not in candles for key in required):
+        return None
+    try:
+        index = pd.DatetimeIndex(pd.to_datetime(candles["index"], errors="coerce"))
+        if index.empty or index.isna().any():
+            return None
+        if index.tz is None:
+            index = index.tz_localize(config.IST).tz_convert("UTC")
+        else:
+            index = index.tz_convert("UTC")
+        data = {col: candles[col] for col in ("open", "high", "low", "close")}
+        if "volume" in candles:
+            data["volume"] = candles["volume"]
+        return pd.DataFrame(data, index=index)
+    except Exception:
+        return None
+
+
 def _detected_pattern_key(pattern: Dict) -> tuple:
     lines = pattern.get("trendlines") or []
     first_point = lines[0][0] if lines and lines[0] else {}
@@ -825,6 +861,8 @@ def extract_detected_pattern_overlays(
     timeframes, short frames and detector errors return ``[]`` so pattern
     detection can never break a backtest chart.
     """
+    if isinstance(candles_df, dict):
+        candles_df = _candles_frame_from_payload(candles_df)
     if candles_df is None or not isinstance(candles_df, pd.DataFrame) or candles_df.empty:
         return []
     tf_str = _pattern_timeframe_for_backtest(timeframe, candles_df)
@@ -1071,6 +1109,10 @@ def calculate_52w_high_series(candles_df: pd.DataFrame, period: int = 252) -> Li
 # copy, so a caller mutating the payload it received cannot poison the memo.
 # Bounded because every entry holds a full per-symbol payload.
 _CHART_MEMO_MAX = 4
+# Bumped when the derived payload gains fields (e.g. detected pattern
+# overlays), so an older cached payload cannot be served after an in-process
+# code refresh.
+_CHART_MEMO_VERSION = 3
 _CHART_MEMO: "OrderedDict[tuple, Dict]" = OrderedDict()
 
 
@@ -1186,6 +1228,7 @@ def build_chart_data_for_symbol(
     trades_fp = _trades_fingerprint(trades)
     if candles_fp is not None and trades_fp is not None:
         memo_key = (
+            _CHART_MEMO_VERSION,
             symbol,
             candles_fp,
             trades_fp,

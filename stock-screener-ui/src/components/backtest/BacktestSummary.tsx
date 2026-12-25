@@ -4,7 +4,7 @@ import { FOCUS_RING_INSET } from "@/ui/selection";
 import { IconChevronDown, IconChevronRight } from "@/components/common/Icons";
 import * as palette from "@/ui/palette";
 import type { BacktestTotals, SkippedStock } from "../../types/backtest";
-import { formatPnl as formatPnlShared, getPnLTextColor } from "../../utils/ui-helpers";
+import { formatCurrencyCompact, formatPnl as formatPnlShared, getPnLTextColor } from "../../utils/ui-helpers";
 
 interface BacktestSummaryProps {
   totals: BacktestTotals | null;
@@ -183,6 +183,8 @@ const METRIC_DEFINITIONS: Array<{ term: string; definition: string }> = [
   { term: "Gross", definition: "P&L before trading costs" },
   { term: "Win / loss P&L", definition: "summed net P&L of winning / losing trades" },
   { term: "Avg win / Avg loss", definition: "mean net P&L of winning / losing trades" },
+  { term: "Capital", definition: "capital allocated to the run (₹)" },
+  { term: "Pts / Ticks", definition: "index points and ticks (0.05 pts/tick by default), not share counts" },
 ];
 
 function toneFor(value: number | null | undefined): string | undefined {
@@ -332,6 +334,18 @@ export function BacktestSummary(props: BacktestSummaryProps) {
           t.n_signals != null && t.n_unfilled_friday != null
             ? `${t.n_signals} signals · ${t.n_unfilled_friday} unfilled (Fri)`
             : null;
+        const capital = finiteNumber(t.capital);
+        const totalPoints = finiteNumber(t.total_points);
+        const totalTicks = finiteNumber(t.total_ticks);
+        const totalLots = finiteNumber(t.total_lots);
+        const indexCaption =
+          totalPoints != null || totalTicks != null || totalLots != null
+            ? [
+                totalPoints != null ? `${totalPoints > 0 ? "+" : ""}${totalPoints.toFixed(2)} pts` : null,
+                totalTicks != null ? `${totalTicks} ticks` : null,
+                totalLots != null ? `${totalLots} lots` : null,
+              ].filter(Boolean).join(" · ")
+            : null;
         const wlbeCounts = [t.wins, t.losses, t.breakeven];
         const wlbe =
           wlbeCounts.every((n) => n == null)
@@ -355,6 +369,24 @@ export function BacktestSummary(props: BacktestSummaryProps) {
                 style={{ color: palette.WARNING }}
               >
                 {skippedText}
+              </div>
+            </Show>
+            <Show when={capital != null || indexCaption}>
+              <div
+                data-testid="summary-capital-strip"
+                className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-2 py-0.5 text-ui-micro"
+                style={{ color: palette.TEXT_MUTED }}
+              >
+                <Show when={capital != null}>
+                  <span data-testid="summary-capital" title={`Run capital: ${formatCurrencyCompact(capital)}`}>
+                    Capital: <span class="font-mono tabular-nums" style={{ color: palette.TEXT }}>{formatCurrencyCompact(capital)}</span>
+                  </span>
+                </Show>
+                <Show when={indexCaption}>
+                  <span data-testid="summary-index-points" title="Index points / ticks / lots over the run">
+                    {indexCaption}
+                  </span>
+                </Show>
               </div>
             </Show>
             <div

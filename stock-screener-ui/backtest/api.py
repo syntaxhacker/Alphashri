@@ -509,6 +509,10 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
         return {'error': 'Invalid parameters', 'details': _param_errors}
 
     params['include_costs'] = include_costs
+    # Live /api/backtest/run trade records carry additive capital/quantity/
+    # points/ticks metrics; parity-focused direct adapter calls omit the flag.
+    from .candle_engine import INCLUDE_TRADE_METRICS_FLAG
+    params[INCLUDE_TRADE_METRICS_FLAG] = True
 
     # Validate days at handler level (route model enforces 1..MAX_BACKTEST_DAYS
     # for HTTP, but the legacy handler/direct callers bypass it; mirrors
@@ -612,10 +616,20 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
         # Server requests must not fork a process Pool (nested spawn hangs under
         # uvicorn --reload); run symbols sequentially in this worker thread.
         from .strategies.base import PROCESS_POOL_ENABLED
+        from .candle_engine import (
+            DEFAULT_CAPITAL,
+            INCLUDE_TRADE_METRICS_FLAG,
+            LIVE_TRADE_METRICS,
+        )
+        _live_metrics = {INCLUDE_TRADE_METRICS_FLAG: True, "capital": params.get("capital") or DEFAULT_CAPITAL}
+        if params.get("risk_reward") is not None:
+            _live_metrics["risk_reward"] = params["risk_reward"]
         token = PROCESS_POOL_ENABLED.set(False)
+        metrics_token = LIVE_TRADE_METRICS.set(_live_metrics)
         try:
             result = strategy.run(symbols, days, params, progress_callback)
         finally:
+            LIVE_TRADE_METRICS.reset(metrics_token)
             PROCESS_POOL_ENABLED.reset(token)
         _complete_week42_candles(strategy_id, result)
         # All-symbols-failed must surface as an aggregated error (routes turn

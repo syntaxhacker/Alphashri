@@ -18,6 +18,7 @@ from backtest.chart_data import (
     _normalize_pattern_geometry,
     _pattern_timeframe_for_backtest,
     build_chart_data_for_symbol,
+    candles_payload_from_frame,
     extract_detected_pattern_overlays,
 )
 
@@ -139,3 +140,45 @@ def test_trade_pattern_geometry_preserved_and_detected_hits_deduped():
     }
     assert len(detected["patterns"]) <= _DETECTED_OVERLAY_CAP
     assert all(p["trendlines"] for p in detected["patterns"])
+
+
+def test_memoized_chart_payload_keeps_detected_overlays_and_ignores_legacy_key():
+    candles = _double_bottom_frame(periods=120, freq="5min")
+    chart_data._CHART_MEMO.clear()
+    try:
+        first = build_chart_data_for_symbol("SYNTH", candles, [], timeframe=5)
+        overlays = first["pattern_overlays"]
+        assert len(overlays) == 1
+        assert overlays[0]["trade_id"] is None
+        assert any(p["trendlines"] and p["pivots"] for p in overlays[0]["patterns"])
+
+        # Memo hit must return the same detected geometry, not strip it.
+        assert build_chart_data_for_symbol("SYNTH", candles, [], timeframe=5)["pattern_overlays"] == overlays
+
+        # A pre-detection payload cached under the unversioned key is a miss.
+        legacy_key = (
+            "SYNTH",
+            chart_data._candles_fingerprint(candles),
+            chart_data._trades_fingerprint([]),
+            45,
+            False,
+            5,
+            str(chart_data.config.IST),
+        )
+        chart_data._CHART_MEMO[legacy_key] = {**first, "pattern_overlays": []}
+        assert build_chart_data_for_symbol("SYNTH", candles, [], timeframe=5)["pattern_overlays"] == overlays
+    finally:
+        chart_data._CHART_MEMO.clear()
+
+
+def test_detected_overlays_work_on_array_dict_candles():
+    candles = _double_bottom_frame(periods=120, freq="5min")
+    payload = candles_payload_from_frame(candles)
+
+    from_frame = build_chart_data_for_symbol("SYNTH_DF", candles, [], timeframe=5)
+    from_dict = build_chart_data_for_symbol("SYNTH_DICT", payload, [], timeframe=5)
+
+    assert from_dict["pattern_overlays"] == from_frame["pattern_overlays"]
+    patterns = from_dict["pattern_overlays"][0]["patterns"]
+    assert any(p["pattern_id"] == "double_bottom" for p in patterns)
+    assert all(p["trendlines"] and p["pivots"] for p in patterns)

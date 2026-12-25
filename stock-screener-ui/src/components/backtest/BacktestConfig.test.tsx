@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { JSX } from "solid-js";
-import { createSignal } from "solid-js";
+import { batch, createSignal } from "solid-js";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
@@ -475,7 +475,7 @@ describe("BacktestConfig", () => {
           {...defaultProps({
             selectedStrategy: "orb",
             selectedVariation: "var-1",
-            params: { sl_pct: 2, take_profit_pct: 1 },
+            params: { sl_pct: 2, take_profit_pct: 1, risk_reward: "custom" },
           })}
         />
       ),
@@ -491,7 +491,7 @@ describe("BacktestConfig", () => {
           {...defaultProps({
             selectedStrategy: "orb",
             selectedVariation: "var-1",
-            params: { sl_pct: 1, take_profit_pct: 2 },
+            params: { sl_pct: 1, take_profit_pct: 2, risk_reward: "custom" },
           })}
         />
       ),
@@ -869,6 +869,254 @@ describe("BacktestConfig", () => {
         expect(scroll).not.toHaveAttribute("tabindex");
       });
       expect(screen.getByText("No parameters for this strategy")).toBeInTheDocument();
+    });
+  });
+
+  describe("risk:reward and capital", () => {
+    const orb = () => mockStrategy({ id: "orb", name: "ORB" });
+    const orbVariation = () => mockVariation({ strategy_type: "orb" });
+
+    it("defaults to 1:2 with derived TP, capital 100000 and share quantity visible", async () => {
+      render(() => <BacktestConfig
+          {...defaultProps({
+            selectedStrategy: "orb",
+            selectedVariation: "var-1",
+            strategies: [orb()],
+            variations: [orbVariation()],
+            params: { sl_pct: 1.0, take_profit_pct: 1.2, trade_size: 100 },
+          })}
+        />,
+        { wrapper: Wrapper },
+      );
+      expect(screen.getByTestId("risk-reward-preset-1-2")).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByTestId("derived-tp-hint")).toHaveTextContent("TP 2%");
+      const tpRow = screen.getByTestId("param-take_profit_pct").closest("[data-param-row]");
+      expect(tpRow).toHaveAttribute("hidden");
+      expect(tpRow).toHaveAttribute("aria-hidden", "true");
+      expect(screen.getByTestId("param-take_profit_pct").closest("[inert]")).not.toBeNull();
+      expect(within(screen.getByTestId("capital-input")).getByRole("spinbutton")).toHaveValue(100000);
+      expect(screen.getByTestId("trade-size-display")).toHaveTextContent("Qty 100 shares");
+      // The editable share count remains one disclosure away in Advanced.
+      await fireEvent.click(screen.getByTestId("advanced-params-btn"));
+      expect(await screen.findByTestId("param-trade_size")).toBeInTheDocument();
+    });
+
+    it("keeps the 1:1 preset and shows the equal SL/TP hint without an error", () => {
+      const [params, setParams] = createSignal<Record<string, any>>({
+        sl_pct: 1.0,
+        take_profit_pct: 1.0,
+        risk_reward: "1:1",
+        capital: 100000,
+      });
+      render(() => <BacktestConfig
+          {...defaultProps({
+            selectedStrategy: "orb",
+            selectedVariation: "var-1",
+            strategies: [orb()],
+            variations: [orbVariation()],
+            params: params(),
+            onParamChange: (key, value) => setParams((prev) => ({ ...prev, [key]: value })),
+          })}
+        />,
+        { wrapper: Wrapper },
+      );
+      expect(params().risk_reward).toBe("1:1");
+      expect(screen.getByTestId("risk-reward-preset-1-1")).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByTestId("derived-tp-hint")).toHaveTextContent(
+        "1:1 — equal SL/TP (breakeven target)",
+      );
+      expect(screen.queryByTestId("sl-tp-error")).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId("risk-reward-preset-custom"));
+      expect(params().risk_reward).toBe("custom");
+      expect(params().take_profit_pct).toBe(2);
+      expect(screen.queryByTestId("derived-tp-hint")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("sl-tp-error")).not.toBeInTheDocument();
+    });
+
+    it("normalizes TP above SL when switching from 1:1 to Custom (ema_cross repro)", () => {
+      const [params, setParams] = createSignal<Record<string, any>>({
+        ema_fast_period: 8,
+        ema_slow_period: 20,
+        stop_loss_pct: 1,
+        take_profit_pct: 1,
+        risk_reward: "1:1",
+        trade_size: 100,
+        enable_shorts: true,
+        cooldown_bars: 3,
+        timeframe: 5,
+      });
+      render(() => <BacktestConfig
+          {...defaultProps({
+            selectedStrategy: "ema_cross",
+            selectedVariation: "7",
+            strategies: [mockStrategy({ id: "ema_cross" })],
+            variations: [mockVariation({
+              id: "var-7",
+              internal_id: 7,
+              name: "EMA 8/20 Cross Template",
+              strategy_type: "ema_cross",
+            })],
+            params: params(),
+            onParamChange: (key, value) => setParams((prev) => ({ ...prev, [key]: value })),
+          })}
+        />,
+        { wrapper: Wrapper },
+      );
+      expect(screen.getByTestId("risk-reward-preset-1-1")).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(screen.getByTestId("risk-reward-preset-custom"));
+
+      expect(params().risk_reward).toBe("custom");
+      expect(params().stop_loss_pct).toBe(1);
+      expect(params().take_profit_pct).toBe(2);
+      expect(params().take_profit_pct).toBeGreaterThan(params().stop_loss_pct);
+      expect(screen.queryByTestId("sl-tp-error")).not.toBeInTheDocument();
+    });
+
+    it("normalizes TP when an equal SL/TP template loads while in Custom", () => {
+      const [selectedVariation, setSelectedVariation] = createSignal<string | null>("other");
+      const [params, setParams] = createSignal<Record<string, any>>({
+        ema_fast_period: 9,
+        stop_loss_pct: 1.5,
+        take_profit_pct: 3,
+        risk_reward: "custom",
+      });
+      render(() => <BacktestConfig
+          {...defaultProps({
+            selectedStrategy: "ema_cross",
+            selectedVariation: selectedVariation(),
+            strategies: [mockStrategy({ id: "ema_cross" })],
+            variations: [mockVariation({
+              id: "var-7",
+              internal_id: 7,
+              name: "EMA 8/20 Cross Template",
+              strategy_type: "ema_cross",
+            })],
+            params: params(),
+            onParamChange: (key, value) => setParams((prev) => ({ ...prev, [key]: value })),
+          })}
+        />,
+        { wrapper: Wrapper },
+      );
+      expect(screen.queryByTestId("sl-tp-error")).not.toBeInTheDocument();
+
+      batch(() => {
+        setSelectedVariation("7");
+        setParams({
+          ema_fast_period: 8,
+          ema_slow_period: 20,
+          stop_loss_pct: 1,
+          take_profit_pct: 1,
+          risk_reward: "custom",
+        });
+      });
+
+      expect(params().stop_loss_pct).toBe(1);
+      expect(params().take_profit_pct).toBe(2);
+      expect(screen.queryByTestId("sl-tp-error")).not.toBeInTheDocument();
+    });
+
+    it("switches presets, derives TP from SL and reveals explicit SL/TP only for Custom", async () => {
+      const [params, setParams] = createSignal<Record<string, any>>({
+        sl_pct: 1.0,
+        take_profit_pct: 2,
+        capital: 100000,
+      });
+      render(() => <BacktestConfig
+          {...defaultProps({
+            selectedStrategy: "orb",
+            selectedVariation: "var-1",
+            strategies: [orb()],
+            variations: [orbVariation()],
+            params: params(),
+            onParamChange: (key, value) => setParams((prev) => ({ ...prev, [key]: value })),
+          })}
+        />,
+        { wrapper: Wrapper },
+      );
+      const tpRow = () => screen.getByTestId("param-take_profit_pct").closest("[data-param-row]")!;
+
+      fireEvent.click(screen.getByTestId("risk-reward-preset-1-1"));
+      expect(params().risk_reward).toBe("1:1");
+      expect(params().take_profit_pct).toBe(1);
+      expect(screen.getByTestId("derived-tp-hint")).toHaveTextContent(
+        "1:1 — equal SL/TP (breakeven target)",
+      );
+      expect(tpRow()).toHaveAttribute("hidden");
+
+      fireEvent.click(screen.getByTestId("risk-reward-preset-custom"));
+      expect(params().risk_reward).toBe("custom");
+      expect(params().take_profit_pct).toBe(2);
+      expect(tpRow()).not.toHaveAttribute("hidden");
+      expect(screen.queryByTestId("derived-tp-hint")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("sl-tp-error")).not.toBeInTheDocument();
+
+      await fireEvent.input(within(screen.getByTestId("param-sl_pct")).getByRole("spinbutton"), {
+        target: { value: "3" },
+      });
+      await fireEvent.input(within(screen.getByTestId("param-take_profit_pct")).getByRole("spinbutton"), {
+        target: { value: "2" },
+      });
+      expect(screen.getByTestId("sl-tp-error")).toHaveTextContent("SL must be < TP");
+
+      fireEvent.click(screen.getByTestId("risk-reward-preset-1-2"));
+      expect(params().risk_reward).toBe("1:2");
+      expect(params().take_profit_pct).toBe(6);
+      expect(screen.getByTestId("derived-tp-hint")).toHaveTextContent("TP 6%");
+      expect(tpRow()).toHaveAttribute("hidden");
+      expect(screen.queryByTestId("sl-tp-error")).not.toBeInTheDocument();
+    });
+
+    it("commits only positive capital and explains invalid input inline", async () => {
+      const onParamChange = vi.fn();
+      render(() => <BacktestConfig
+          {...defaultProps({
+            selectedStrategy: "orb",
+            selectedVariation: "var-1",
+            strategies: [orb()],
+            variations: [orbVariation()],
+            params: { sl_pct: 1 },
+            onParamChange,
+          })}
+        />,
+        { wrapper: Wrapper },
+      );
+      const input = within(screen.getByTestId("capital-input")).getByRole("spinbutton");
+      expect(input).toHaveValue(100000);
+      await fireEvent.input(input, { target: { value: "250000" } });
+      expect(onParamChange).toHaveBeenCalledWith("capital", 250000);
+      expect(screen.queryByText("Capital must be greater than 0.")).not.toBeInTheDocument();
+
+      for (const invalid of ["0", "-50", ""]) {
+        await fireEvent.input(input, { target: { value: invalid } });
+        expect(screen.getByText("Capital must be greater than 0.")).toBeInTheDocument();
+        expect(input).toHaveAttribute("aria-invalid", "true");
+      }
+      expect(onParamChange).not.toHaveBeenCalledWith("capital", 0);
+      expect(onParamChange).not.toHaveBeenCalledWith("capital", -50);
+
+      await fireEvent.input(input, { target: { value: "500" } });
+      expect(onParamChange).toHaveBeenCalledWith("capital", 500);
+      expect(screen.queryByText("Capital must be greater than 0.")).not.toBeInTheDocument();
+    });
+
+    it("reflects the capital param and locks risk controls while running", () => {
+      render(() => <BacktestConfig
+          {...defaultProps({
+            selectedStrategy: "orb",
+            selectedVariation: "var-1",
+            strategies: [orb()],
+            variations: [orbVariation()],
+            params: { capital: 250000 },
+            isRunning: true,
+          })}
+        />,
+        { wrapper: Wrapper },
+      );
+      expect(within(screen.getByTestId("capital-input")).getByRole("spinbutton")).toHaveValue(250000);
+      expect(within(screen.getByTestId("capital-input")).getByRole("spinbutton")).toBeDisabled();
+      expect(screen.getByTestId("risk-reward-control")).toHaveAttribute("aria-disabled", "true");
     });
   });
 });

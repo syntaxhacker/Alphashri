@@ -703,4 +703,32 @@ describe("BacktestSummary", () => {
     expect(screen.getByTestId("summary-net-pnl")).toHaveTextContent("+₹25.0K");
     expect(screen.getByTestId("summary-trades")).toHaveTextContent("100");
   });
+
+  it("shows capital and index points/ticks/lots when totals carry them", () => {
+    render(
+      () => (
+        <BacktestSummary
+          totals={{
+            ...mockTotals,
+            capital: 100000,
+            instrument_kind: "index",
+            total_points: 4.1,
+            total_ticks: 82,
+            total_lots: 2,
+          }}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("summary-capital")).toHaveTextContent("Capital: ₹1.0L");
+    expect(screen.getByTestId("summary-index-points")).toHaveTextContent("+4.10 pts · 82 ticks · 2 lots");
+    expect(screen.queryByTestId("summary-capital-strip")).not.toBeNull();
+  });
+
+  it("omits the capital/index strip on legacy totals", () => {
+    render(() => <BacktestSummary totals={mockTotals} />, { wrapper: Wrapper });
+    expect(screen.queryByTestId("summary-capital-strip")).toBeNull();
+    expect(screen.queryByTestId("summary-capital")).toBeNull();
+    expect(screen.queryByTestId("summary-index-points")).toBeNull();
+  });
 });
