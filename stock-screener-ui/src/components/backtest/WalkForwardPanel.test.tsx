@@ -4,7 +4,7 @@ import { createSignal } from "solid-js";
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
-import { WalkForwardPanel, WFO_EXCLUDED_IDS } from "./WalkForwardPanel";
+import { MAX_WFO_DAYS, WalkForwardPanel, WFO_EXCLUDED_IDS } from "./WalkForwardPanel";
 import { runWalkForward } from "../../api/walkforward";
 import { DEFAULT_DAYS } from "../../state/backtest";
 import type { Strategy } from "../../types/backtest";
@@ -70,7 +70,7 @@ function successResponse(overrides: Partial<WalkForwardResponse> = {}): WalkForw
       strategy: "orb",
       requested_strategy: "orb",
       symbols: ["NETWEB"],
-      days: DEFAULT_DAYS,
+      days: MAX_WFO_DAYS,
       start: null,
       end: null,
       params: {},
@@ -289,7 +289,7 @@ describe("WalkForwardPanel submit", () => {
       expect.objectContaining({
         strategy_id: "orb",
         symbols: ["TATASTEEL", "INFY", "SBILIFE"],
-        days: DEFAULT_DAYS,
+        days: MAX_WFO_DAYS,
         include_costs: true,
         train_days: 20,
         test_days: 7,
@@ -298,7 +298,8 @@ describe("WalkForwardPanel submit", () => {
       }),
     );
     expect(request).not.toHaveProperty("train_bars");
-    expect(DEFAULT_DAYS).toBe(90);
+    expect(DEFAULT_DAYS).toBe(2190);
+    expect(MAX_WFO_DAYS).toBe(365);
   });
 
   it("switches to bar windows (100/50/50 defaults) and submits only the bar triplet", async () => {
@@ -689,7 +690,7 @@ describe("WalkForwardPanel Config seeding", () => {
   });
 
   it("follows live Config changes while open and flags the displayed run stale", async () => {
-    const [days, setDays] = createSignal(90);
+    const [days, setDays] = createSignal(DEFAULT_DAYS);
     mockedRun.mockResolvedValue(successResponse());
     render(() => (
       <UIProvider>
@@ -728,7 +729,7 @@ describe("WalkForwardPanel Config seeding", () => {
           initialSymbols={symbols()}
           selectedStrategy="orb"
           params={{ or_minutes: 45 }}
-          days={90}
+          days={DEFAULT_DAYS}
           includeCosts
         />
       </UIProvider>
@@ -743,6 +744,52 @@ describe("WalkForwardPanel Config seeding", () => {
     // The echoed run still traded NETWEB: it cannot look current for INFY.
     expect(screen.getByTestId("wfo-results")).toBeInTheDocument();
     expect(screen.getByTestId("wfo-stale-badge")).toBeInTheDocument();
+  });
+});
+
+describe("WalkForwardPanel days cap", () => {
+  it("never sends the 6-year Config default (2190d) to the 365d-capped WFO endpoint", async () => {
+    mockedRun.mockResolvedValue(successResponse());
+    mountPanel({ days: DEFAULT_DAYS });
+
+    expect(screen.getByTestId("wfo-days-cap-label")).toHaveTextContent(
+      "Walk-forward window capped at 365d",
+    );
+
+    await fireEvent.click(screen.getByTestId("wfo-run-btn"));
+    await waitFor(() => expect(mockedRun).toHaveBeenCalledTimes(1));
+    const request = mockedRun.mock.calls[0][0];
+    expect(request.days).toBeGreaterThanOrEqual(1);
+    expect(request.days).toBeLessThanOrEqual(365);
+    expect(request.days).toBe(MAX_WFO_DAYS);
+  });
+
+  it("clamps standalone default and live Config days above 365", async () => {
+    const [days, setDays] = createSignal(DEFAULT_DAYS);
+    mockedRun.mockResolvedValue(successResponse());
+    render(() => (
+      <UIProvider>
+        <WalkForwardPanel
+          strategies={[ORB, EMA, SR]}
+          initialSymbols={["NETWEB"]}
+          days={days()}
+        />
+      </UIProvider>
+    ));
+
+    expect(screen.getByTestId("wfo-days-cap-label")).toBeInTheDocument();
+    setDays(180);
+    await waitFor(() =>
+      expect(screen.queryByTestId("wfo-days-cap-label")).not.toBeInTheDocument(),
+    );
+    setDays(DEFAULT_DAYS);
+    await waitFor(() =>
+      expect(screen.getByTestId("wfo-days-cap-label")).toBeInTheDocument(),
+    );
+
+    await fireEvent.click(screen.getByTestId("wfo-run-btn"));
+    await waitFor(() => expect(mockedRun).toHaveBeenCalledTimes(1));
+    expect(mockedRun.mock.calls[0][0].days).toBe(MAX_WFO_DAYS);
   });
 });
 
@@ -781,7 +828,7 @@ describe("WalkForwardPanel run attribution", () => {
     await fireEvent.click(screen.getByTestId("wfo-run-btn"));
 
     const config = await screen.findByTestId("wfo-run-config-line");
-    expect(config).toHaveTextContent("90-day lookback");
+    expect(config).toHaveTextContent("365-day lookback");
     expect(config).toHaveTextContent("costs on");
     expect(screen.queryByTestId("wfo-stale-badge")).not.toBeInTheDocument();
   });

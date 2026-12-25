@@ -97,8 +97,8 @@ components:
     BacktestRunRequest:
       properties:
         days:
-          default: 90
-          maximum: 3650.0
+          default: 2190
+          maximum: 2190.0
           minimum: 1.0
           title: Days
           type: integer

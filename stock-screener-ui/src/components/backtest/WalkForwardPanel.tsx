@@ -52,6 +52,13 @@ const DEFAULT_DAY_WINDOW = { train_days: 10, test_days: 5, step_days: 5 };
 const DEFAULT_BAR_WINDOW = { train_bars: 100, test_bars: 50, step_bars: 50 };
 /** The compact table shows one page before the "N more" footer. */
 const MAX_WINDOW_ROWS = 8;
+/**
+ * Backend walk-forward cap (`WalkForwardRequest.days` le=365,
+ * `backtest/walkforward_api.py:_parse_body` 1..365). Intraday fetch expands
+ * the window by 30d, staying inside the 400d `MAX_SPAN_DAYS` Upstox chunk cap.
+ */
+export const MAX_WFO_DAYS = 365;
+const clampWfoDays = (value: number) => Math.min(value, MAX_WFO_DAYS);
 
 interface WalkForwardPanelProps {
   strategies: Strategy[];
@@ -197,7 +204,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
   const [params, setParams] = createSignal<Record<string, unknown>>(
     props.params ? { ...props.params } : getStrategyDefaults(seedStrategy),
   );
-  const [days, setDays] = createSignal(props.days ?? DEFAULT_DAYS);
+  const [days, setDays] = createSignal(clampWfoDays(props.days ?? DEFAULT_DAYS));
   const [includeCosts, setIncludeCosts] = createSignal(props.includeCosts ?? true);
   const [symbolsText, setSymbolsText] = createSignal(
     props.initialSymbols?.length ? props.initialSymbols.join(", ") : "NETWEB, SBILIFE",
@@ -235,7 +242,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
     if (nextStrategy !== undefined) setStrategyId(nextStrategy);
     setVariationId(nextVariation ?? null);
     if (nextParams) setParams({ ...nextParams });
-    if (nextDays !== undefined) setDays(nextDays);
+    if (nextDays !== undefined) setDays(clampWfoDays(nextDays));
     if (nextCosts !== undefined) setIncludeCosts(nextCosts);
   });
 
@@ -273,6 +280,8 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
       ? { train_days: trainDays(), test_days: testDays(), step_days: stepDays() }
       : { train_bars: trainBars(), test_bars: testBars(), step_bars: stepBars() };
 
+  const daysCapped = createMemo(() => (props.days ?? DEFAULT_DAYS) > MAX_WFO_DAYS);
+
   const configSeedSummary = createMemo(() => {
     const label =
       strategyOptions().find(
@@ -282,6 +291,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
     if (requestVariationId()) parts.push(`variation ${requestVariationId()}`);
     const paramCount = Object.keys(requestParams()).length;
     parts.push(`${paramCount} param${paramCount === 1 ? "" : "s"}`);
+    if (daysCapped()) parts.push(`Walk-forward window capped at ${MAX_WFO_DAYS}d`);
     return parts.join(" · ");
   });
 
@@ -350,7 +360,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
     setStrategyId(nextStrategy);
     setVariationId(props.selectedVariation ?? null);
     setParams(props.params ? { ...props.params } : getStrategyDefaults(nextStrategy));
-    setDays(props.days ?? DEFAULT_DAYS);
+    setDays(clampWfoDays(props.days ?? DEFAULT_DAYS));
     setIncludeCosts(props.includeCosts ?? true);
     setSymbolsText(
       props.initialSymbols?.length ? props.initialSymbols.join(", ") : "NETWEB, SBILIFE",
@@ -586,6 +596,18 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
           <IconRotate size={12} />
         </ActionIcon>
       </Box>
+
+      <Show when={daysCapped()}>
+        <Text
+          size="xs"
+          c="dimmed"
+          className="text-ui-micro leading-none"
+          data-testid="wfo-days-cap-label"
+          title={`Config lookback is ${props.days ?? DEFAULT_DAYS}d; walk-forward is capped at ${MAX_WFO_DAYS}d by the backend.`}
+        >
+          Walk-forward window capped at {MAX_WFO_DAYS}d
+        </Text>
+      </Show>
 
       <details
         className="min-w-0 text-ui-micro leading-none text-fin-text-muted"
