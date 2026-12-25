@@ -6,6 +6,7 @@ BOS short, sweep long, demand DB, OB, inside-bar, HL.
 RR filtered to >= min_rr (default 2.0), SL swing ±8, TP 1.5* risk.
 """
 
+import math
 import sys
 import os
 from datetime import datetime
@@ -54,6 +55,19 @@ def _max_smc_bars_per_session(df: pd.DataFrame) -> int:
     return int(per_session.max())
 
 
+def _parse_risk_reward(value) -> float:
+    """Accept numeric or numeric-string RR; reject preset tokens cleanly."""
+    if value is None or isinstance(value, bool):
+        return 1.5
+    try:
+        ratio = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid risk_reward {value!r}: expected a numeric ratio") from exc
+    if not math.isfinite(ratio) or ratio <= 0:
+        raise ValueError(f"Invalid risk_reward {value!r}: must be a positive finite number")
+    return ratio
+
+
 def run_single_stock_backtest(args):
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
     try:
@@ -61,7 +75,7 @@ def run_single_stock_backtest(args):
         timeframe = int(params.get('timeframe', '5'))
         sl_pct = float(params.get('sl_pct', 1.2))
         tp_pct = float(params.get('tp_pct', 2.5))
-        risk_reward = float(params.get('risk_reward', 1.5))
+        risk_reward = _parse_risk_reward(params.get('risk_reward', 1.5))
         swing_lookback = int(params.get('swing_lookback', 12))
         min_rr = float(params.get('min_rr', 2.0))
         trade_size = int(params.get('trade_size', 100))
@@ -149,6 +163,10 @@ class SMCStrategy(BaseStrategy):
         ]
     def validate_params(self, params: Dict) -> List[str]:
         errs=[]
+        try:
+            _parse_risk_reward(params.get('risk_reward', 1.5))
+        except ValueError as exc:
+            errs.append(str(exc))
         if float(params.get('sl_pct',1.2)) >= float(params.get('tp_pct',2.5)):
             errs.append("SL must be < TP")
         _tf = params.get('timeframe', '5')

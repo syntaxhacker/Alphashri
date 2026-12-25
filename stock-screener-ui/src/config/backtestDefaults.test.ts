@@ -1,9 +1,41 @@
 import { describe, expect, it } from "vitest";
 import {
+  BACKEND_STRATEGY_DEFAULTS,
+  BACKEND_STRATEGY_PARAM_KEYS,
+} from "./backtestDefaults.generated";
+import {
   BACKEND_STRATEGY_PARAM_SCHEMA,
   strategyParamKeys,
   getStrategyDefaults,
 } from "./backtestDefaults";
+import { usesPresetRiskReward } from "../components/backtest/RiskRewardControl";
+
+// Exact id list from backtest.strategies.list_strategies() (21 ids).
+// tests/test_backtest_defaults_source.py byte-compares the generated artifact
+// with a fresh render of that backend source.
+const BACKEND_STRATEGY_IDS = [
+  "orb",
+  "sr_breakout",
+  "52w_chaser",
+  "52w_target",
+  "ema_cross",
+  "ema_cross_daily",
+  "smc",
+  "pattern_trade",
+  "trendline_fvg",
+  "accum_breakout",
+  "accum_adx_gated",
+  "gap_and_go",
+  "high52w_vol",
+  "failed_breakdown",
+  "ema_stack",
+  "ema_stack_nogate",
+  "adx_breakout",
+  "adx_breakout_nogate",
+  "rsi_thrust",
+  "base_20d",
+  "base_52w",
+] as const;
 
 // Expected values are backend `get_params()` defaults (backtest/strategies/*),
 // the single source now mirrored by scripts/gen_backtest_defaults.py into
@@ -283,5 +315,48 @@ describe("getStrategyDefaults", () => {
     expect(getStrategyDefaults("orb").take_profit_pct).toBeGreaterThan(0);
     expect(getStrategyDefaults("sr_breakout").stop_loss_pct).toBeGreaterThan(0);
     expect(getStrategyDefaults("sr_breakout").take_profit_pct).toBeGreaterThan(0);
+  });
+
+  it("covers all 21 list_strategies() ids with matching generated defaults", () => {
+    expect(BACKEND_STRATEGY_IDS).toHaveLength(21);
+    expect(new Set(BACKEND_STRATEGY_IDS).size).toBe(21);
+    expect(Object.keys(BACKEND_STRATEGY_DEFAULTS).sort()).toEqual([...BACKEND_STRATEGY_IDS].sort());
+    expect(Object.keys(BACKEND_STRATEGY_PARAM_KEYS).sort()).toEqual([...BACKEND_STRATEGY_IDS].sort());
+    expect(Object.keys(BACKEND_STRATEGY_PARAM_SCHEMA).sort()).toEqual([...BACKEND_STRATEGY_IDS].sort());
+    for (const id of BACKEND_STRATEGY_IDS) {
+      const defaults = getStrategyDefaults(id);
+      expect(Object.keys(defaults).sort(), id).toEqual([...strategyParamKeys[id]].sort());
+      const schema = BACKEND_STRATEGY_PARAM_SCHEMA[id];
+      expect(schema.map((p) => p.key), id).toEqual(strategyParamKeys[id]);
+      for (const param of schema) {
+        expect(defaults[param.key], `${id}.${param.key}`).toBe(param.default);
+      }
+    }
+  });
+
+  it("keeps smc numeric risk_reward distinct from string-mode RR presets", () => {
+    const smcRR = BACKEND_STRATEGY_PARAM_SCHEMA.smc.find((p) => p.key === "risk_reward");
+    const dailyRR = BACKEND_STRATEGY_PARAM_SCHEMA.ema_cross_daily.find((p) => p.key === "risk_reward");
+    expect(smcRR?.type).toBe("number");
+    expect(smcRR?.default).toBe(1.5);
+    expect(getStrategyDefaults("smc").risk_reward).toBe(1.5);
+    expect(dailyRR?.type).toBe("select");
+    expect(dailyRR?.options).toEqual(["1:1", "1:2", "custom"]);
+    expect(dailyRR?.default).toBe("1:2");
+  });
+
+  it("routes only string-mode RR schemas to RiskRewardControl across all 21 strategies", () => {
+    expect(usesPresetRiskReward(BACKEND_STRATEGY_PARAM_SCHEMA.smc)).toBe(false);
+    expect(usesPresetRiskReward(BACKEND_STRATEGY_PARAM_SCHEMA.ema_cross_daily)).toBe(true);
+    expect(usesPresetRiskReward(BACKEND_STRATEGY_PARAM_SCHEMA.ema_cross)).toBe(true);
+    for (const id of BACKEND_STRATEGY_IDS) {
+      const schema = BACKEND_STRATEGY_PARAM_SCHEMA[id];
+      const rr = schema.find((p) => p.key === "risk_reward");
+      const isNumericRR = rr != null && typeof rr.default === "number";
+      expect(usesPresetRiskReward(schema), id).toBe(!isNumericRR);
+      if (isNumericRR) {
+        expect(typeof getStrategyDefaults(id).risk_reward, id).toBe("number");
+      }
+    }
   });
 });

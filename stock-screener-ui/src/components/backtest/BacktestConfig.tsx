@@ -28,6 +28,7 @@ import {
   RiskRewardControl,
   normalizeRiskReward,
   riskRewardRatio,
+  usesPresetRiskReward,
   type RiskRewardMode,
 } from "./RiskRewardControl";
 import { SymbolChips } from "./SymbolChips";
@@ -354,12 +355,19 @@ export function BacktestConfig(props: BacktestConfigProps) {
   // the top-level include_costs request field, so a per-param control
   // (ema_cross declares include_costs in get_params) would be a second,
   // misleading control. The top-level checkbox below is the sole control.
-  // risk_reward and capital are owned by the dedicated controls in the Risk
-  // section (smc's numeric risk_reward would otherwise show a second widget);
+  // `risk_reward` is stripped only when the Risk section owns it via
+  // RiskRewardControl (string-mode presets or undeclared legacy RR). A numeric
+  // backend declaration (smc 1.5) stays here as a ParamInput so the preset
+  // string "1:2" is never sent to float() in smc.py.
   // include_costs is owned by the top-level costs chip.
+  const usesPresetRR = createMemo(() =>
+    usesPresetRiskReward(BACKEND_STRATEGY_PARAM_SCHEMA[props.selectedStrategy] ?? []),
+  );
   const visibleParams = createMemo(() =>
     (BACKEND_STRATEGY_PARAM_SCHEMA[props.selectedStrategy] ?? []).filter(
-      (param) => !["include_costs", "risk_reward", "capital"].includes(param.key),
+      (param) =>
+        !["include_costs", "capital"].includes(param.key) &&
+        (param.key !== "risk_reward" || !usesPresetRR()),
     ),
   );
 
@@ -378,7 +386,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
   const riskRewardMode = createMemo<RiskRewardMode>(() =>
     normalizeRiskReward(props.params.risk_reward),
   );
-  const isCustomRiskReward = () => riskRewardMode() === "custom";
+  const isCustomRiskReward = () => usesPresetRR() && riskRewardMode() === "custom";
   const isOneToOneRiskReward = () => riskRewardMode() === "1:1";
   const derivedTp = createMemo(() => {
     const sl = slParam();
@@ -806,7 +814,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
           >
             <Show when={!isLocked()}>
             {/* Risk:reward presets replace manual TP entry unless Custom is chosen. */}
-            <Show when={!isPatternTrade() && hasSlTp()}>
+            <Show when={!isPatternTrade() && hasSlTp() && usesPresetRR()}>
               <Box className="flex h-7 min-w-0 items-center gap-2" data-param-row="risk_reward">
                 <Text size="xs" c="dimmed" fw={600} className="w-[96px] shrink-0 truncate">
                   Risk : Reward
@@ -820,7 +828,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
             </Show>
 
             {/* A paired SL/TP row reads as one decision and saves a row. */}
-            <Show when={!isPatternTrade() && hasSlTp()}>
+            <Show when={!isPatternTrade() && hasSlTp() && usesPresetRR()}>
               <Box className="flex h-7 min-w-0 items-center gap-2">
                 <Text size="xs" c="dimmed" fw={600} className="w-[96px] shrink-0 truncate">
                   SL / TP

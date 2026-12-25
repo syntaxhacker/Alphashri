@@ -7,6 +7,7 @@ import { UIProvider } from "@/ui";
 import { BacktestConfig, paramsRestScrollTop } from "./BacktestConfig";
 import type { Strategy, StrategyVariation } from "../../types/backtest";
 import { DEFAULT_DAYS, MAX_BACKTEST_DAYS } from "../../state/backtest";
+import { getStrategyDefaults } from "../../config/backtestDefaults";
 import { __resetPatternStrategiesStoreForTests } from "../../state/patternStrategies";
 import "@testing-library/jest-dom/vitest";
 
@@ -1117,6 +1118,56 @@ describe("BacktestConfig", () => {
       expect(within(screen.getByTestId("capital-input")).getByRole("spinbutton")).toHaveValue(250000);
       expect(within(screen.getByTestId("capital-input")).getByRole("spinbutton")).toBeDisabled();
       expect(screen.getByTestId("risk-reward-control")).toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("renders smc risk_reward as a numeric ParamInput and never emits a 1:2 string", async () => {
+      const smc = mockStrategy({ id: "smc", name: "SMC — Smart Money (Biggest RR)" });
+      const smcVariation = mockVariation({ strategy_type: "smc" });
+      const [params, setParams] = createSignal<Record<string, any>>(getStrategyDefaults("smc"));
+      render(() => <BacktestConfig
+          {...defaultProps({
+            selectedStrategy: "smc",
+            selectedVariation: "var-1",
+            strategies: [smc],
+            variations: [smcVariation],
+            params: params(),
+            onParamChange: (key, value) => setParams((prev) => ({ ...prev, [key]: value })),
+          })}
+        />,
+        { wrapper: Wrapper },
+      );
+
+      expect(screen.queryByTestId("risk-reward-control")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("derived-tp-hint")).not.toBeInTheDocument();
+      const input = within(screen.getByTestId("param-risk_reward")).getByRole("spinbutton");
+      expect(input).toHaveValue(1.5);
+      expect(input).toHaveAttribute("aria-label", "Risk Reward");
+      await fireEvent.input(input, { target: { value: "2.2" } });
+      expect(params().risk_reward).toBe(2.2);
+      expect(JSON.stringify(params())).not.toContain("1:2");
+    });
+
+    it("keeps RiskRewardControl for string-mode RR (ema_cross_daily)", () => {
+      const daily = mockStrategy({ id: "ema_cross_daily", name: "EMA Cross Daily" });
+      const dailyVariation = mockVariation({ strategy_type: "ema_cross_daily" });
+      const [params, setParams] = createSignal<Record<string, any>>(getStrategyDefaults("ema_cross_daily"));
+      render(() => <BacktestConfig
+          {...defaultProps({
+            selectedStrategy: "ema_cross_daily",
+            selectedVariation: "var-1",
+            strategies: [daily],
+            variations: [dailyVariation],
+            params: params(),
+            onParamChange: (key, value) => setParams((prev) => ({ ...prev, [key]: value })),
+          })}
+        />,
+        { wrapper: Wrapper },
+      );
+
+      expect(screen.getByTestId("risk-reward-control")).toBeInTheDocument();
+      expect(screen.queryByTestId("param-risk_reward")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("risk-reward-preset-1-1"));
+      expect(params().risk_reward).toBe("1:1");
     });
   });
 

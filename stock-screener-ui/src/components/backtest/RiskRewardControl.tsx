@@ -35,6 +35,21 @@ export function normalizeRiskReward(value: unknown): RiskRewardMode {
   return DEFAULT_RISK_REWARD;
 }
 
+/**
+ * Decide from the generated backend schema whether a strategy takes the
+ * string-mode RiskRewardControl or a numeric `risk_reward` ParamInput.
+ * Undeclared `risk_reward` (legacy strategies like orb/ema_cross) still uses
+ * the preset control; an explicitly numeric declaration (smc 1.5) must never
+ * be rewritten to a `"1:2"` string.
+ */
+export function usesPresetRiskReward(
+  schema: ReadonlyArray<{ key: string; default: unknown; options?: readonly string[] | null }>,
+): boolean {
+  const param = schema.find((p) => p.key === "risk_reward");
+  if (!param) return true;
+  return typeof param.default === "string" || Boolean(param.options?.includes("1:2"));
+}
+
 export function RiskRewardControl(props: {
   value: RiskRewardMode;
   onChange: (mode: RiskRewardMode) => void;
