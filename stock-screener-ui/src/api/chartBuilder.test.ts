@@ -427,4 +427,38 @@ describe("chartTradesToTrades", () => {
   test("returns empty array for empty input", () => {
     expect(chartTradesToTrades([])).toHaveLength(0);
   });
+
+  test("merges entry+exit marker prices and canonical trade_list fields", () => {
+    const markers = [
+      { trade_id: 1, type: "entry", time: "2026-10-28T11:00", date: "2026-10-28", price: 678.8, trade: {} },
+      { trade_id: 1, type: "exit", time: "2026-10-28T11:40", date: "2026-10-28", price: 681.05, trade: {} },
+    ] as any[];
+    const tradeList = [{
+      entry_price: 678.8, exit_price: 681.05, entry_time: "2026-10-28T11:00",
+      exit_time: "2026-10-28T11:40", quantity: 100, gross_pnl: 225, gross_pnl_pct: 0.33,
+      trading_costs: 71.19, net_pnl: 153.81, net_pnl_pct: 0.23, exit_reason: "TRAIL",
+      hold_duration_minutes: 40, date: "2026-10-28", side: "SHORT",
+      capital: 100000, points: 2.25, sl_points: 6.79, tp_points: 13.58,
+    }] as any[];
+
+    const [row] = chartTradesToTrades(markers, tradeList);
+    expect(row.entry_price).toBe(678.8);
+    expect(row.exit_price).toBe(681.05);
+    expect(row.quantity).toBe(100);
+    expect(row.net_pnl).toBe(153.81);
+    expect(row.side).toBe("SHORT");
+    expect(row.exit_reason).toBe("TRAIL");
+    expect(row.capital).toBe(100000);
+    expect(row.points).toBe(2.25);
+    expect(row.sl_points).toBe(6.79);
+    expect(row.tp_points).toBe(13.58);
+  });
+
+  test("accepts flat raw trade rows without marker envelopes", () => {
+    const [row] = chartTradesToTrades([makeRawTrade({ net_pnl: 35, capital: 50000 })] as any[]);
+    expect(row.entry_price).toBe(103);
+    expect(row.exit_price).toBe(107);
+    expect(row.net_pnl).toBe(35);
+    expect(row.capital).toBe(50000);
+  });
 });

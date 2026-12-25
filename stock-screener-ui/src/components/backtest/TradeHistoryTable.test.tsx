@@ -3,13 +3,14 @@ import type { JSX } from "solid-js";
 import { describe, expect, test, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, within } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
-import { formatDateTimeHuman, formatDuration } from "../../utils/ui-helpers";
+import { formatCurrencyIN, formatDateTimeHuman, formatDuration } from "../../utils/ui-helpers";
 import {
   sortTrades, sortTradeRows, TradeHistoryTable, tradePnlPct, cumulativeByTrade,
   TRADE_HISTORY_COLUMN_IDS,
   INDEX_TICK_SIZE, isIndexSymbol, isIndexTrade, movePoints, moveTicks,
 } from "./TradeHistoryTable";
 import type { Trade } from "../../types/backtest";
+import { chartTradesToTrades } from "../../api/chartBuilder";
 import { TINT_LOSS_ROW } from "../../config/colors";
 import "@testing-library/jest-dom/vitest";
 
@@ -1571,5 +1572,97 @@ describe("capital, shares and index points / ticks", () => {
     } finally {
       csv.restore();
     }
+  });
+});
+
+/**
+ * `/api/backtest/run?include_chart_data=true` for HDFCBANK EMA Cross: the full
+ * `results[0].trade_list` plus `chart_data.trades` entry/exit marker stubs whose
+ * nested `trade` is empty (the shape produced when built markers were fed back
+ * through buildChartData). The blotter must still show real prices and P&L.
+ */
+describe("TradeHistoryTable from backend backtest DTO", () => {
+  const tradeList = [
+    {
+      trade_id: 1, entry_price: 678.8, exit_price: 681.05,
+      entry_time: "2026-10-28T11:00", exit_time: "2026-10-28T11:40",
+      quantity: 100, gross_pnl: 225, gross_pnl_pct: 0.331467, trading_costs: 71.19,
+      net_pnl: 153.81, net_pnl_pct: 0.22659, exit_reason: "TRAIL",
+      hold_duration_minutes: 40, date: "2026-10-28", side: "LONG",
+    },
+    {
+      trade_id: 2, entry_price: 690.4, exit_price: 684.2,
+      entry_time: "2026-10-29T10:15", exit_time: "2026-10-29T11:05",
+      quantity: 100, gross_pnl: -620, gross_pnl_pct: -0.89775, trading_costs: 71.19,
+      net_pnl: -691.19, net_pnl_pct: -1.00095, exit_reason: "SL",
+      hold_duration_minutes: 50, date: "2026-10-29", side: "SHORT",
+    },
+    {
+      trade_id: 3, entry_price: 700.5, exit_price: 712.25,
+      entry_time: "2026-11-04T09:30", exit_time: "2026-11-04T14:15",
+      quantity: 100, gross_pnl: 1175, gross_pnl_pct: 1.67737, trading_costs: 72,
+      net_pnl: 1103, net_pnl_pct: 1.57459, exit_reason: "TP",
+      hold_duration_minutes: 285, date: "2026-11-04", side: "LONG",
+    },
+    {
+      trade_id: 4, entry_price: 712, exit_price: 709.61,
+      entry_time: "2026-11-06T13:00", exit_time: "2026-11-06T14:30",
+      quantity: 100, gross_pnl: -239, gross_pnl_pct: -0.33567, trading_costs: 72,
+      net_pnl: -311, net_pnl_pct: -0.4368, exit_reason: "EOD",
+      hold_duration_minutes: 90, date: "2026-11-06", side: "LONG",
+    },
+  ] as const;
+
+  const chartData = {
+    HDFCBANK: {
+      trades: tradeList.flatMap((t) => [
+        {
+          trade_id: t.trade_id, type: "entry", time: t.entry_time, date: t.date,
+          price: t.entry_price, candle_idx: 0, marker: { symbol: "triangle" }, trade: {},
+        },
+        {
+          trade_id: t.trade_id, type: "exit", time: t.exit_time, date: t.date,
+          price: t.exit_price, candle_idx: 1, marker: { symbol: "circle" }, trade: {},
+        },
+      ]),
+    },
+  };
+
+  test("renders entry/exit prices, side, qty, exit reason and net P&L from the DTO", () => {
+    const rows = chartTradesToTrades(
+      chartData.HDFCBANK.trades as any,
+      tradeList as unknown as Trade[],
+    );
+    expect(rows).toHaveLength(4);
+    render(
+      () => (
+        <TradeHistoryTable
+          symbol="HDFCBANK"
+          trades={rows}
+          sortColumn="entry_time"
+          sortDirection="asc"
+          onSort={() => undefined}
+          onRowClick={() => undefined}
+          onClose={() => undefined}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+
+    const rendered = Array.from(screen.getByTestId("trade-history-table").querySelectorAll<HTMLElement>("tr[data-trade-number]"));
+    expect(rendered).toHaveLength(4);
+    tradeList.forEach((t, i) => {
+      const row = rendered[i];
+      expect(within(row).getByText(`₹${t.entry_price.toFixed(2)}`)).toBeInTheDocument();
+      expect(within(row).getByText(`₹${t.exit_price.toFixed(2)}`)).toBeInTheDocument();
+      expect(within(row).getByText(t.side)).toBeInTheDocument();
+      expect(within(row).getByText(String(t.quantity))).toBeInTheDocument();
+      expect(within(row).getByText(t.exit_reason)).toBeInTheDocument();
+      expect(row.querySelector(`[data-pnl-sign="${t.net_pnl > 0 ? "pos" : "neg"}"]`)).toHaveTextContent(`₹${formatCurrencyIN(t.net_pnl)}`);
+      for (const col of ["entry_price", "exit_price", "net_pnl"]) {
+        expect(row.querySelector(`[id="paper-tanstack-cell-${col}-${i + 1}"]`)).not.toHaveTextContent("—");
+      }
+    });
+    expect(screen.getByTestId("trade-summary-pnl")).toHaveTextContent("₹254.62");
   });
 });
