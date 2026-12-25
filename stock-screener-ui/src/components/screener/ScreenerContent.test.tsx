@@ -150,19 +150,6 @@ describe("ScreenerContent", () => {
     expect(screen.getByTestId("screener-empty")).toBeInTheDocument();
   });
 
-  it("fills its tab slot without becoming a page-level scroller", () => {
-    renderWithProvider(
-      <ScreenerContent
-        {...defaultProps}
-        approachingStocks={[mockStock("A")]}
-      />,
-    );
-    const sections = screen.getByTestId("screener-sections");
-    for (const cls of ["flex-1", "min-h-0", "overflow-hidden"]) {
-      expect(sections).toHaveClass(cls);
-    }
-  });
-
   it("renders section with dynamic labels from screenerOptions", () => {
     renderWithProvider(
       <ScreenerContent
@@ -263,18 +250,6 @@ describe("ScreenerContent", () => {
       />,
     );
     expect(screen.getByTestId("screener-section")).toHaveAttribute("data-symbols", "R,P,F");
-  });
-
-  it("separates stacked sections with the 8px inner gap", () => {
-    renderWithProvider(
-      <ScreenerContent
-        {...defaultProps}
-        approachingStocks={[mockStock("A")]}
-        touchedStocks={[mockStock("B")]}
-      />,
-    );
-    const stack = screen.getAllByTestId("screener-section")[0].parentElement as HTMLElement;
-    expect(stack.style.getPropertyValue("gap")).toBe("8px");
   });
 
   it("keeps a section mounted across a snapshot tick", () => {

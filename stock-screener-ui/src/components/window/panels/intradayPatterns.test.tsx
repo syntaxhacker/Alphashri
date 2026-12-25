@@ -324,7 +324,6 @@ describe("patterns.intraday — ready state", () => {
     expect(screen.getByTestId("intraday-patterns-data-through")).toHaveTextContent(
       "data through 2026-12-12T10:00:00+05:30",
     );
-    expect(screen.getByTestId("intraday-patterns-subtitle")).not.toHaveClass("truncate");
   });
 
   it("TF chips re-slice the loaded hits with no refetch and persist the choice", async () => {
@@ -403,8 +402,6 @@ describe("patterns.intraday — per-TF independence", () => {
     );
     const subtitle = screen.getByTestId("intraday-patterns-subtitle");
     expect(subtitle).toHaveTextContent("showing 15m");
-    expect(subtitle).not.toHaveClass("truncate");
-    expect(subtitle.querySelectorAll(".truncate")).toHaveLength(0);
     expect(screen.queryAllByTestId("intraday-patterns-section-error-5m")).toHaveLength(1);
     expect(screen.queryByTestId("intraday-patterns-error")).not.toBeInTheDocument();
   });

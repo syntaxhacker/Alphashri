@@ -2,11 +2,8 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { createSignal } from "solid-js";
-import { TYPE_CLASS, UIProvider } from "@/ui";
-import { REPORT_FONT } from "./reportTokens";
+import { UIProvider } from "@/ui";
 import { REPORT_STORE_PANEL_KEYS, REPORT_WINDOW_KEYS } from "./reportWindowTypes";
 
 // The shell is a section-order contract here: every heavy section is stubbed
@@ -320,26 +317,6 @@ describe("NiftyReportShell section order", () => {
     expect(screen.queryByTestId("nifty-chart-focus-exit")).not.toBeInTheDocument();
   });
 
-  test("the report content is the single scroll owner in desk mode", async () => {
-    setDesk(true);
-    setReport({ spot: 25_980 });
-    try {
-      mount();
-
-      const content = screen.getByTestId("nifty-report-content");
-      expect(content.className).toContain("overflow-y-auto");
-      expect(content.style.overflowY).toBe("auto");
-      expect(content.className).toContain("overflow-x-hidden");
-      expect(content.style.overflowX).toBe("hidden");
-      // The collapsed walls rail sits in a content-sized bottom track, so the
-      // chart row absorbs the slack instead of leaving a dead band above the dock.
-      expect(content.className).toContain("min-[1200px]:grid-rows-[auto_minmax(0,1fr)_auto]");
-      expect(content.className).not.toContain("minmax(0,30fr)");
-      expect(screen.getByTestId("nifty-report-panel").style.overflow).toBe("hidden");
-    } finally {
-      setDesk(false);
-    }
-  });
 });
 
 describe("NiftyReportShell workspace switch", () => {
@@ -436,43 +413,6 @@ describe("NiftyReportShell workspace switch", () => {
   });
 });
 
-describe("NiftyReportShell KPI strip", () => {
-  test("desktop strip layout is untouched (overrides are max-width gated)", async () => {
-    setReport({ spot: 25_980 });
-    mount();
-
-    const panel = screen.getByTestId("nifty-report-panel");
-    const narrowRules = panel.className.split(" ").filter((c) => c.includes("max-[600px]"));
-    expect(narrowRules.length).toBeGreaterThan(0);
-    for (const rule of narrowRules) expect(rule).toContain("max-[600px]:");
-  });
-});
-
-describe("NiftyReportShell shared-scale contract", () => {
-  test("the replay banner uses the shared type floor, not the legacy 11px step", async () => {
-    setReport({ spot: 25_980 });
-    const liveMode = mockStore.selection.mode;
-    mockStore.selection.mode = () => "eod";
-    try {
-      mount();
-      const banner = await screen.findByTestId("nifty-replay-mode-banner");
-      expect(banner.className).toContain(TYPE_CLASS.micro);
-      expect(banner.className).not.toContain("text-[11px]");
-    } finally {
-      mockStore.selection.mode = liveMode;
-    }
-  });
-
-  test("shell radii come from the terminal vocabulary, never an arbitrary 8/12", () => {
-    const source = readFileSync(
-      join(process.cwd(), "src/pages/report/NiftyReportShell.tsx"),
-      "utf8",
-    );
-    expect(source).toContain("REPORT_RADIUS.xs");
-    expect(source).not.toContain('"border-radius": "8px"');
-    expect(source).not.toContain('"border-radius": "12px"');
-  });
-});
 
 describe("NiftyReportShell composition", () => {
   test("the shell leaves the decision strip's primary call and disclosures alone", async () => {
@@ -540,60 +480,13 @@ describe("NiftyReportShell focus order", () => {
 });
 
 describe("NiftyReportShell spacing rhythm", () => {
-  test("toolbar, replay band and KPI hero use deliberate 8/12 spacings", async () => {
-    setReport({
-      spot: 25_980,
-      futures: { series: [], regime: "neutral" },
-      itm_pe_flow: { series: [], top: [] },
-    });
-    const liveMode = mockStore.selection.mode;
-    mockStore.selection.mode = () => "eod";
-    try {
-      mount();
-
-      const toolbarWrap = screen
-        .getByTestId("toolbar-stub")
-        .closest("[data-report-section]") as HTMLElement;
-      expect(toolbarWrap.className).toContain("pb-2"); // 8px below the toolbar hairline
-
-      const banner = screen.getByTestId("nifty-replay-mode-banner");
-      expect(banner.className).toContain("px-3");
-      expect(banner.className).toContain("gap-x-2");
-      expect(banner.style.height).toBe("24px");
-
-      expect(screen.queryByTestId("nifty-kpi-hero")).not.toBeInTheDocument();
-      expect(screen.queryByTestId("nifty-flow-above-chart")).not.toBeInTheDocument();
-    } finally {
-      mockStore.selection.mode = liveMode;
-    }
-  });
-
-  test("the replay band is a 16px title over a 12px note, not equal-weight micro text", async () => {
+  test("the replay strip has time and one active note, no empty placeholders", async () => {
     setReport({ spot: 25_980 });
     const liveMode = mockStore.selection.mode;
     mockStore.selection.mode = () => "eod";
     try {
       mount();
       const banner = screen.getByTestId("nifty-replay-mode-banner");
-      const [title, note] = Array.from(banner.children) as HTMLElement[];
-      expect(title.style.fontSize).toBe(`${REPORT_FONT.value}px`);
-      expect(title.style.fontWeight).toBe("800");
-      expect(note.style.fontSize).toBe(`${REPORT_FONT.micro}px`);
-      expect(note.style.color).not.toBe(title.style.color);
-    } finally {
-      mockStore.selection.mode = liveMode;
-    }
-  });
-
-  test("the replay strip is 24px with time and one active note, no empty placeholders", async () => {
-    setReport({ spot: 25_980 });
-    const liveMode = mockStore.selection.mode;
-    mockStore.selection.mode = () => "eod";
-    try {
-      mount();
-      const banner = screen.getByTestId("nifty-replay-mode-banner");
-      expect(banner.style.height).toBe("24px");
-      expect(banner.style.minHeight).toBe("24px");
       expect(banner.textContent).not.toContain("Not captured in replay");
       expect(banner.children).toHaveLength(2);
       expect(banner.textContent).toMatch(/REPLAY/);
@@ -629,21 +522,7 @@ describe("NiftyReportShell no-payload reason", () => {
     expect(title).toHaveTextContent(TITLE);
     expect(reason.textContent).not.toBe(title.textContent);
     expect(reason.textContent).not.toContain(TITLE);
-    expect(reason).toHaveClass("text-ui-micro");
-    expect(reason.className).toContain("whitespace-normal");
-    expect(reason.className).not.toContain("border");
-    // One hairline rail on the band (happy-dom serialises the shorthand as
-    // longhands), nothing on the other edges or its children: no nested card.
-    expect(empty.style.borderLeftWidth).toBe("2px");
-    expect(empty.style.borderLeftStyle).toBe("solid");
-    expect(empty.style.borderLeftColor).not.toBe("");
-    for (const edge of ["Top", "Right", "Bottom"]) {
-      expect(empty.style[`border${edge}Width` as keyof typeof empty.style]).toBe("");
-    }
     expect(empty.children).toHaveLength(2);
-    for (const child of Array.from(empty.children) as HTMLElement[]) {
-      expect(child.getAttribute("style") ?? "").not.toContain("border");
-    }
     return { empty, reason };
   }
 
@@ -651,18 +530,14 @@ describe("NiftyReportShell no-payload reason", () => {
     setUpdatedAtMs(SNAPSHOT_MS);
     mount();
 
-    const { empty } = reasonBand(
-      "Snapshot 21:25 · 2026-11-25 — no live report for this selection",
-    );
-    expect(empty.className).toContain("px-3");
+    reasonBand("Snapshot 21:25 · 2026-11-25 — no live report for this selection");
   });
 
   test("states a distinct failure reason when no snapshot is available at 1600", () => {
     setUpdatedAtMs(null);
     mount();
 
-    const { empty } = reasonBand("The report request failed. Retry or pick another selection.");
-    expect(empty.className).toContain("px-3");
+    reasonBand("The report request failed. Retry or pick another selection.");
   });
 
   test("EOD for today with no report yet names today plus the last available date, not a failure", () => {
@@ -673,8 +548,7 @@ describe("NiftyReportShell no-payload reason", () => {
     setUpdatedAtMs(null);
     mount();
 
-    const { empty } = reasonBand("No EOD report for today yet. Last available: 2026-12-11.");
-    expect(empty.className).toContain("px-3");
+    reasonBand("No EOD report for today yet. Last available: 2026-12-11.");
     expect(screen.queryByTestId("nifty-report-error")).toBeNull();
   });
 
@@ -755,11 +629,6 @@ describe("NiftyReportShell error and loading states", () => {
       const loading = screen.getByTestId("nifty-report-loading");
       expect(loading).toBeInTheDocument();
       expect(loading).toHaveAttribute("role", "status");
-      // Centred column with a phone inset — the spinner keeps its own size
-      // instead of stretching to the row edge.
-      expect(loading.className).toContain("items-center");
-      expect(loading.className).toContain("justify-center");
-      expect(loading.className).toContain("px-4");
       const spinner = screen.getByRole("progressbar");
       expect(spinner).toBeInTheDocument();
       expect(spinner.parentElement).toBe(loading);

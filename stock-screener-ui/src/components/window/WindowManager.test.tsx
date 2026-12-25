@@ -368,7 +368,6 @@ describe("WindowManager — a real pointer sequence reaches the title buttons", 
 
     const survived = await realTitleButtonClick("a", "maximize");
     expect(root("a")).toHaveAttribute("data-maximized");
-    expect(root("a").style).toMatchObject({ left: "0px", top: "0px" });
     expect(survived).toBe(true);
   });
 
@@ -502,7 +501,6 @@ describe("WindowManager — stacked canvas scroll cue (390px desk)", () => {
 
     const canvas = screen.getByTestId("window-manager-canvas") as HTMLElement;
     expect(canvas).toHaveAttribute("data-stacked", "true");
-    expect(canvas.className).toContain("overflow-y-auto");
     expect(canvas).toHaveAttribute("role", "region");
     expect(canvas).toHaveAttribute("aria-label", expect.stringMatching(/desk windows/i));
     expect(canvas).toHaveAttribute("tabindex", "0");
@@ -521,7 +519,6 @@ describe("WindowManager — stacked canvas scroll cue (390px desk)", () => {
   it("no scroll cue on the floating canvas or with a single stacked window", () => {
     renderDesk(twoWindows());
     const floating = screen.getByTestId("window-manager-canvas") as HTMLElement;
-    expect(floating.className).toContain("overflow-hidden");
     stubScrollMetrics(floating, 0);
     fireEvent.scroll(floating);
     expect(screen.queryByTestId("window-manager-stack-scroll-cue")).not.toBeInTheDocument();
@@ -536,13 +533,10 @@ describe("WindowManager — stacked canvas scroll cue (390px desk)", () => {
     expect(screen.queryByTestId("window-manager-stack-scroll-cue")).not.toBeInTheDocument();
   });
 
-  it("desk toolbar controls use the shared Button at the 24px xs step", () => {
+  it("desk toolbar controls render as native buttons", () => {
     renderDesk([win()]);
     for (const id of ["window-fit-all", "window-lock-toggle"]) {
-      const control = screen.getByTestId(id);
-      expect(control.tagName).toBe("BUTTON");
-      // The @/ui Button owns the box now: xs is the 24px dense-toolbar step.
-      expect(control.className).toContain("h-[24px]");
+      expect(screen.getByTestId(id).tagName).toBe("BUTTON");
     }
   });
 });

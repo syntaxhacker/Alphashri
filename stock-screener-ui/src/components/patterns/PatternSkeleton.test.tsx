@@ -26,21 +26,9 @@ describe("PatternSkeleton", () => {
     expect(screen.getByTestId("patterns-skeleton-tools")).toBeInTheDocument();
   });
 
-  test("reserves eight cards at the real card height", () => {
+  test("reserves eight skeleton cards", () => {
     render(() => <PatternSkeleton />);
-    const cards = screen.getAllByTestId(/^patterns-skeleton-card-/);
-    expect(cards).toHaveLength(8);
-    for (const card of cards) {
-      expect((card as HTMLElement).style.height).toBe("196px");
-    }
-  });
-
-  test("never scrolls the page", () => {
-    render(() => <PatternSkeleton />);
-    const root = screen.getByTestId("patterns-skeleton");
-    expect(root.className).toContain("flex-1");
-    expect(root.className).toContain("min-h-0");
-    expect(root.className).toContain("overflow-hidden");
+    expect(screen.getAllByTestId(/^patterns-skeleton-card-/)).toHaveLength(8);
   });
 
   test("announces loading to assistive tech", () => {

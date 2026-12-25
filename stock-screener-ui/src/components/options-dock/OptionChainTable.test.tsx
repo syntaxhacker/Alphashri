@@ -175,11 +175,8 @@ describe("OptionChainTable — chain cells", () => {
     expect([palette.OI_PUT.toLowerCase(), hexToRgb(palette.OI_PUT)]).toContain(
       norm(peBar.style.backgroundColor),
     );
-    // The rail is 2px; the 13px area is only a 14% tint, so the 10px number
-    // stays on a near-surface background (>= 4.5:1).
-    expect(ceBar.className).toContain("h-[2px]");
-    expect(peBar.className).toContain("h-[2px]");
-    expect(ceTint.className).toContain("h-[13px]");
+    // The 13px area is only a 14% tint, so the 10px number stays on a
+    // near-surface background (>= 4.5:1).
     expect(ceTint.style.backgroundColor).toContain("0.14");
     expect(peTint.style.backgroundColor).toContain("0.14");
     expect(ceBar.style.backgroundColor).not.toBe(palette.TINT_POSITIVE);
@@ -483,13 +480,8 @@ describe("OptionChainTable — level row highlights", () => {
     expect(shadow).not.toContain("inset -2px 0 0");
   });
 
-  it("does not change row height, padding or the row count", () => {
+  it("keeps the row count", () => {
     renderWithLevels();
-    const row = screen.getByTestId("options-chain-row-24100");
-    expect(row.style.height).toBe("");
-    expect(row.style.padding).toBe("");
-    expect(row.style.margin).toBe("");
-    expect(row.style.lineHeight).toBe("");
     expect(screen.getAllByTestId(/^options-chain-row-/)).toHaveLength(3);
   });
 

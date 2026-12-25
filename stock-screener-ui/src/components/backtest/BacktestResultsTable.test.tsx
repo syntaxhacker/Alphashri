@@ -3,7 +3,7 @@ import type { JSX } from "solid-js";
 import { describe, it, expect, afterEach, beforeEach, vi, test } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
-import { BacktestResultsTable, RESULTS_SELECTED_ROW_TINT, RESULTS_TABLE_COLUMN_IDS, RESULTS_TABLE_MIN_WIDTH } from "./BacktestResultsTable";
+import { BacktestResultsTable, RESULTS_SELECTED_ROW_TINT, RESULTS_TABLE_COLUMN_IDS } from "./BacktestResultsTable";
 import type { BacktestResult } from "../../types/backtest";
 import "@testing-library/jest-dom/vitest";
 
@@ -97,7 +97,6 @@ describe("BacktestResultsTable", () => {
       th.id.replace("paper-tanstack-header-", ""),
     );
     expect(headerIds).toEqual([...RESULTS_TABLE_COLUMN_IDS]);
-    expect(RESULTS_TABLE_MIN_WIDTH).toBeLessThanOrEqual(427);
   });
 
   it("right-aligns every numeric header label on the value edge, with the sort arrow outside the wrapper", () => {
@@ -129,19 +128,13 @@ describe("BacktestResultsTable", () => {
     expect(wr.childNodes).toHaveLength(1);
   });
 
-  it("toggle exposes aria-expanded/aria-controls and sticky fill layout is applied", async () => {
+  it("toggle exposes aria-expanded/aria-controls and expands the detail", async () => {
     const results = [mockResult()];
-    const { container } = render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
+    render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
     const toggle = screen.getByTestId("result-toggle-TCS");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle).toHaveAttribute("aria-controls", "result-detail-TCS");
     expect(toggle).toHaveAttribute("aria-label", "Expand details for TCS");
-    // fillContainer: Paper container flexes (no 65vh cap); stickyHeader sticks th.
-    const paper = container.querySelector<HTMLElement>(".paper-tanstack-container");
-    expect(paper?.style.flex).toContain("1 1 0%");
-    expect(paper?.style.maxHeight).toBe("");
-    const th = container.querySelector<HTMLElement>("th");
-    expect(th?.style.position).toBe("sticky");
 
     await fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");

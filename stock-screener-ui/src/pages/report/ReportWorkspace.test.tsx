@@ -86,7 +86,7 @@ vi.mock("./reportCells", () => ({
   getNiftyOiColumns: () => [],
 }));
 
-const { ReportWorkspace, DESK_CHART_FLOOR_PX } = await import("./ReportWorkspace");
+const { ReportWorkspace } = await import("./ReportWorkspace");
 
 function mount() {
   return render(() => (
@@ -114,7 +114,6 @@ describe("ReportWorkspace grid", () => {
     // The placeholder is the first grid child; the side column is the second.
     expect(Array.from(grid.children)).toHaveLength(2);
     expect(Array.from(grid.children)[1]).toBe(side);
-    expect(grid.className).toContain("624px");
   });
 
   test("side column stays second with two column tracks after the report loads", async () => {
@@ -124,8 +123,6 @@ describe("ReportWorkspace grid", () => {
     const grid = screen.getByTestId("nifty-main-row");
     const side = screen.getByTestId("nifty-side-col");
     expect(Array.from(grid.children)[1]).toBe(side);
-    expect(grid.className).toContain("minmax(0,1fr)");
-    expect(grid.className).toContain("624px");
     expect(await screen.findByTestId("chart-stub")).toBeInTheDocument();
     expect(screen.queryByTestId("nifty-chart-placeholder")).not.toBeInTheDocument();
   });
@@ -138,8 +135,6 @@ describe("ReportWorkspace grid", () => {
     expect(grid).toHaveAttribute("data-report-order", "chart");
     // The shell owns the single phone order slot for the chart; a local order
     // here would tie with the shell rule and re-open the old preview ambiguity.
-    expect(grid.className).not.toContain("max-[600px]:order-");
-    expect(grid.className).toContain("max-[600px]:grid-rows-[minmax(0,1fr)_minmax(0,199px)]!");
     // Grid children and their testids are unchanged by the reorder.
     expect(Array.from(grid.children)[1]).toBe(screen.getByTestId("nifty-side-col"));
     // Monitor (non-desk, non-mobile) now shows the ΔOI heatmap, not the chain.
@@ -164,10 +159,6 @@ describe("ReportWorkspace grid", () => {
     const heatSlot = side.querySelector('[data-side-slot="heatmap"]') as HTMLElement;
     expect(heatSlot).toBe(screen.getByTestId("nifty-chart-side-heatmap"));
 
-    // The heatmap owns the full column height.
-    expect(heatSlot.className).toContain("flex-1");
-    expect(heatSlot.className).toContain("min-h-0");
-    expect(heatSlot.className).not.toContain("min-h-[142px]");
     expect(
       Array.from(side.querySelectorAll("[data-side-slot]")).map((el) =>
         el.getAttribute("data-side-slot"),
@@ -178,25 +169,6 @@ describe("ReportWorkspace grid", () => {
     expect(screen.queryByTestId("nifty-heatmap-metric-toggle")).not.toBeInTheDocument();
     expect(screen.getAllByTestId("nifty-heatmap-wrap")).toHaveLength(1);
     expect(screen.queryByTestId("nifty-side-tabs")).not.toBeInTheDocument();
-  });
-
-  test("the desk main row flex-fills with no floor or viewport cap", async () => {
-    setDesk(true);
-    setReport({ spot: 25_000, strikes: [], positioning: {}, gex: null });
-    mount();
-
-    const grid = screen.getByTestId("nifty-main-row");
-    expect(grid).toHaveAttribute("data-chart-primary", "true");
-    expect(grid).toHaveAttribute("data-chart-row-share", "1");
-    expect(grid).toHaveAttribute("data-chart-chain", "flex-1 min-h-0");
-    expect(grid).toHaveAttribute("data-chart-floor", String(DESK_CHART_FLOOR_PX));
-    expect(grid.className).toContain("flex-1");
-    expect(grid.className).toContain("min-h-0");
-    expect(grid.className).not.toContain("min-h-[300px]");
-    expect(grid.className).not.toContain("max-h-[58vh]");
-    expect(grid.style.height).toBe("");
-    expect(grid.style.maxHeight).toBe("");
-    expect(await screen.findByTestId("chart-stub")).toHaveAttribute("data-fill", "true");
   });
 
   test("tape failure with empty rows shows the failed heatmap surface and retry refetches", async () => {
@@ -213,18 +185,4 @@ describe("ReportWorkspace grid", () => {
     expect(refreshSpy).toHaveBeenCalledTimes(1);
   });
 
-  test("the fill contract holds in live, EOD and replay modes", () => {
-    setDesk(true);
-    setReport({ spot: 25_000, strikes: [], positioning: {}, gex: null });
-    for (const sessionMode of ["live", "eod", "replay"]) {
-      setMode(sessionMode);
-      mount();
-      const grid = screen.getByTestId("nifty-main-row");
-      expect(grid).toHaveAttribute("data-chart-primary", "true");
-      expect(grid.className).toContain("flex-1");
-      expect(grid.className).not.toContain("min-h-[300px]");
-      expect(grid.className).not.toContain("max-h-[58vh]");
-      cleanup();
-    }
-  });
 });

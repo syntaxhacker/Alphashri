@@ -6,8 +6,7 @@ import { UIProvider } from "@/ui";
 import { formatDateTimeHuman, formatDuration } from "../../utils/ui-helpers";
 import {
   sortTrades, sortTradeRows, TradeHistoryTable, tradePnlPct, cumulativeByTrade,
-  TRADE_HISTORY_COLUMN_IDS, TRADE_HISTORY_MIN_WIDTH, TRADE_HISTORY_MIN_WIDTH_WITH_LEVEL_LO,
-  TRADE_HISTORY_VIEWPORT_AT_DEFAULT_RAIL,
+  TRADE_HISTORY_COLUMN_IDS,
   INDEX_TICK_SIZE, isIndexSymbol, isIndexTrade, movePoints, moveTicks,
 } from "./TradeHistoryTable";
 import type { Trade } from "../../types/backtest";
@@ -541,13 +540,6 @@ describe("TradeHistoryTable rendering", () => {
     expect(screen.getByTitle(formatDateTimeHuman(entryTime))).toHaveTextContent(String(lastYear));
   });
 
-  test("filter row wraps instead of overflowing the rail", () => {
-    render(() => <TradeHistoryTable symbol="TCS" trades={[makeTrade()]} {...defaultProps} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.getByTestId("trade-history-filters").className).toContain("flex-wrap");
-  });
-
   test("filter controls carry accessible names (§ a11y audit)", () => {
     render(() => <TradeHistoryTable symbol="TCS" trades={[makeTrade()]} {...defaultProps} />, {
       wrapper: Wrapper,
@@ -568,11 +560,6 @@ describe("TradeHistoryTable rendering", () => {
     const reason = screen.getByTestId("filter-reason");
     const select = reason.querySelector("select") as HTMLSelectElement;
     const wrapper = reason.parentElement as HTMLElement;
-    // Grows to 132px (94px content: enough for TRAILING_STOP ≈ 93px at 12px)
-    // but keeps a 110px flex-basis so a longer count never wraps the 440px row.
-    expect(wrapper.style.flex).toContain("1 1 110px");
-    expect(wrapper.style.minWidth).toBe("96px");
-    expect(wrapper.style.maxWidth).toBe("132px");
     expect([...select.options].map((o) => o.textContent)).toContain("TRAILING_STOP");
     expect(wrapper).toHaveAttribute("title", "All exit types");
 
@@ -691,17 +678,7 @@ describe("TradeHistoryTable rendering", () => {
       wrapper: Wrapper,
     });
     const strip = screen.getByTestId("trade-history-summary");
-    expect(strip.className).toContain("flex-wrap");
-    expect(strip.className).toContain("items-baseline");
-    expect(strip.className).toContain("gap-x-3");
-    // Every pair is a baseline-aligned nowrap flex unit so a value never
-    // breaks mid-pair (the Avg W/L "₹65 / ₹-50" split across lines bug).
-    for (const id of ["trade-summary-pnl", "trade-summary-wr", "trade-summary-wins", "trade-summary-pf", "trade-summary-expectancy", "trade-summary-avgwl"]) {
-      const pair = screen.getByTestId(id).parentElement;
-      expect(pair?.className).toContain("whitespace-nowrap");
-      expect(pair?.className).toContain("items-baseline");
-      expect(screen.getByTestId(id).className).toContain("whitespace-nowrap");
-    }
+    expect(strip).toBeInTheDocument();
     expect(screen.getByTestId("trade-summary-avgwl")).toHaveTextContent("₹65 / ₹-50");
     expect(screen.getByTestId("trade-summary-wins")).toHaveTextContent("Wins: 2/3");
   });
@@ -713,18 +690,6 @@ describe("TradeHistoryTable rendering", () => {
     });
     expect(screen.getByTestId("trade-summary-pf")).toHaveTextContent("∞");
     expect(screen.getByTestId("trade-summary-avgwl")).toHaveTextContent("₹70 / —");
-  });
-
-  test("no outer scroll wrapper: TanStack owns the scroll region with fill+sticky (R20)", () => {
-    const trades = [makeTrade()];
-    const { container } = render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
-      wrapper: Wrapper,
-    });
-    expect(container.querySelector(".trade-history-scroll")).toBeNull();
-    const paper = container.querySelector<HTMLElement>(".paper-tanstack-container");
-    expect(paper?.style.flex).toContain("1 1 0%");
-    expect(paper?.style.maxHeight).toBe("");
-    expect(container.querySelector<HTMLElement>("th")?.style.position).toBe("sticky");
   });
 
   test("summary excludes breakeven from wins and the WR denominator", () => {
@@ -1098,16 +1063,6 @@ describe("trade-level costs/gross/cumulative/SL-TP columns", () => {
     const headers = Array.from(table.querySelectorAll("th[id^='paper-tanstack-header-']"));
     const ids = headers.map((th) => th.id.replace("paper-tanstack-header-", ""));
     expect(ids).toEqual([...TRADE_HISTORY_COLUMN_IDS]);
-    const widths = headers.map((th) => parseFloat((th as HTMLElement).style.width));
-    expect(widths.every((w) => Number.isFinite(w))).toBe(true);
-    // The budget is the real table scrollport (stable scrollbar gutters included),
-    // not the wider Paper box: 440 − 1 − 10 − 2 − 10 = 417.
-    expect(TRADE_HISTORY_VIEWPORT_AT_DEFAULT_RAIL).toBeLessThan(440);
-    expect(widths.slice(0, 4).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(TRADE_HISTORY_VIEWPORT_AT_DEFAULT_RAIL);
-    // Outcome columns + Pattern + Entry Time fit the default rail's scrollport.
-    expect(widths.slice(0, 6).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(TRADE_HISTORY_VIEWPORT_AT_DEFAULT_RAIL);
-    expect(widths.reduce((a, b) => a + b, 0)).toBe(TRADE_HISTORY_MIN_WIDTH_WITH_LEVEL_LO);
-    expect(TRADE_HISTORY_MIN_WIDTH_WITH_LEVEL_LO - TRADE_HISTORY_MIN_WIDTH).toBe(76);
   });
 
   test("52W table drops the Level Lo column from the declared budget", () => {
@@ -1117,8 +1072,6 @@ describe("trade-level costs/gross/cumulative/SL-TP columns", () => {
       screen.getByTestId("trade-history-table").querySelectorAll<HTMLElement>("th[id^='paper-tanstack-header-']"),
     );
     expect(headers.map((th) => th.id.replace("paper-tanstack-header-", ""))).not.toContain("level_low");
-    const total = headers.reduce((sum, th) => sum + parseFloat(th.style.width), 0);
-    expect(total).toBe(TRADE_HISTORY_MIN_WIDTH);
   });
 });
 

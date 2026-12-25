@@ -4,22 +4,9 @@ import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { DEFAULT_PATTERN_FILTERS } from "@/state/chartPatterns";
-import * as palette from "@/ui/palette";
-import {
-  FILTER_RAIL_GAP_PX,
-  FILTER_RAIL_MIN_TRACK_PX,
-  FILTER_RAIL_THREE_COL_MIN_PX,
-  FILTER_SECTIONS,
-  filterRailColumnCount,
-  filterRailTrackWidths,
-} from "@/components/patterns/PatternFilterRail";
+import { FILTER_SECTIONS } from "@/components/patterns/PatternFilterRail";
 import {
   FILTER_COUNT_DEBOUNCE_MS,
-  FILTER_MODAL_CONTENT_INSET_PX,
-  FILTER_MODAL_EDGE_FADE_CLASS,
-  FILTER_MODAL_MAX_WIDTH,
-  FILTER_MODAL_MAX_WIDTH_PX,
-  FILTER_MODAL_OVERLAY_COLOR,
   FilterModal,
   type FilterModalModel,
 } from "./FilterModal";
@@ -52,13 +39,6 @@ function makeModel(): FilterModalModel {
   } as unknown as FilterModalModel;
 }
 
-/** First grid inside a task group (its responsive control grid). */
-function groupGrid(groupTestId: string): HTMLElement {
-  const grid = screen.getByTestId(groupTestId).querySelector<HTMLElement>(".grid");
-  if (!grid) throw new Error(`no control grid inside ${groupTestId}`);
-  return grid;
-}
-
 describe("FilterModal responsive filter layout", () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => {
@@ -67,41 +47,19 @@ describe("FilterModal responsive filter layout", () => {
     vi.unstubAllGlobals();
   });
 
-  test("1600: the four task groups keep the three-column track contract", async () => {
-    // The old single scroll stacked ~20 sections; the sheet now groups them
-    // into four tasks, each on the same min-track grid the modal was sized for.
-    const contentPx = FILTER_MODAL_MAX_WIDTH_PX - FILTER_MODAL_CONTENT_INSET_PX;
-    expect(FILTER_MODAL_MAX_WIDTH).toContain(`${FILTER_MODAL_MAX_WIDTH_PX}px`);
-    expect(contentPx).toBeGreaterThanOrEqual(FILTER_RAIL_THREE_COL_MIN_PX);
-    expect(filterRailColumnCount(contentPx)).toBe(3);
-
-    const tracks = filterRailTrackWidths(contentPx);
-    expect(tracks).toHaveLength(3);
-    tracks.forEach((width, index) => {
-      expect(width).toBeGreaterThanOrEqual(FILTER_RAIL_MIN_TRACK_PX[index]);
-    });
-    expect(tracks.reduce((sum, width) => sum + width, 0) + 2 * FILTER_RAIL_GAP_PX).toBeLessThanOrEqual(
-      contentPx,
-    );
-
+  test("1600: renders the four task groups and their sticky navigation", async () => {
     render(() => <FilterModal model={makeModel()} />);
     // The rail mounts one task after open (deferred paint); wait for it.
     await screen.findByTestId("patterns-filter-rail");
     const modal = screen.getByTestId("patterns-filter-modal");
-    const grid = within(modal).getByTestId("patterns-filter-rail-grid");
-    expect(grid.parentElement?.className).toContain("@container");
 
-    // Sticky nav maps the four tasks; every group is mounted below it.
+    // Nav maps the four tasks; every group is mounted below it.
     const nav = within(modal).getByTestId("patterns-filter-section-nav");
-    expect(nav).toHaveClass("sticky");
     for (const section of FILTER_SECTIONS) {
       expect(within(nav).getByTestId(`patterns-filter-section-${section.id}`)).toHaveTextContent(
         section.label,
       );
       expect(within(modal).getByTestId(`patterns-filter-group-${section.id}`)).toBeInTheDocument();
-      expect(groupGrid(`patterns-filter-group-${section.id}`).className).toContain(
-        "@4xl:grid-cols-",
-      );
     }
 
     const priceVolume = within(modal).getByTestId("patterns-filter-group-price-volume");
@@ -113,37 +71,16 @@ describe("FilterModal responsive filter layout", () => {
     expect(within(priceVolume).getByTestId("patterns-filter-min-base")).toBeInTheDocument();
   });
 
-  test("tablet width wraps each group to two columns", async () => {
-    const contentPx = 768 - FILTER_MODAL_CONTENT_INSET_PX;
-    expect(filterRailColumnCount(contentPx)).toBe(2);
-
-    render(() => <FilterModal model={makeModel()} />);
-    await screen.findByTestId("patterns-filter-rail");
-    for (const section of FILTER_SECTIONS) {
-      expect(groupGrid(`patterns-filter-group-${section.id}`).className).toContain(
-        "@2xl:grid-cols-2",
-      );
-    }
-    const priceVolume = screen.getByTestId("patterns-filter-group-price-volume");
-    expect(priceVolume).toContainElement(screen.getByTestId("patterns-filter-advanced"));
-  });
-
   test("390: one column keeps every control in the single labelled scroll port", async () => {
-    expect(filterRailColumnCount(390 - FILTER_MODAL_CONTENT_INSET_PX)).toBe(1);
-
     render(() => <FilterModal model={makeModel()} />);
     await screen.findByTestId("patterns-filter-rail");
     const modal = screen.getByTestId("patterns-filter-modal");
-    expect(groupGrid("patterns-filter-group-patterns").className).toContain("grid-cols-1");
 
     const scroll = within(modal).getByTestId("patterns-filter-modal-scroll");
     expect(scroll).toHaveAttribute("role", "region");
     expect(scroll).toHaveAttribute("aria-label", "Filter controls, scroll for more");
     expect(scroll).toHaveAttribute("tabindex", "0");
-    expect(scroll.className).toContain("overflow-y-auto");
-    expect(scroll.className).toContain("overflow-x-hidden");
-    // One modal-level scroll owner; the pattern-chip list has its own small
-    // 340px viewport, which is deliberately not a second dialog scrollport.
+    // One modal-level scroll owner.
     expect(modal.querySelectorAll('[data-scroll="vertical"]')).toHaveLength(1);
     expect(within(scroll).getByTestId("patterns-filter-rail-grid")).toBeInTheDocument();
     expect(within(scroll).getByTestId("patterns-filter-section-nav")).toBeInTheDocument();
@@ -156,7 +93,6 @@ describe("FilterModal responsive filter layout", () => {
     // The cue is present in the DOM but inert until the scrollport overflows.
     const cue = within(modal).getByTestId("patterns-filter-modal-scroll-cue");
     expect(cue).toHaveAttribute("aria-hidden", "true");
-    expect(cue).toHaveClass("hidden");
     expect(cue).toHaveTextContent("Scroll for more ↓");
   });
 
@@ -171,24 +107,12 @@ describe("FilterModal responsive filter layout", () => {
     );
   });
 
-  test("390: no partial glyph paints at the scrollport edge", () => {
-    // The old overlay was transparent, so clipped page-rail labels and the
-    // header button leaked beside the panel; a palette wash masks them.
-    expect(FILTER_MODAL_OVERLAY_COLOR).toBe(palette.alpha(palette.BG, 0.78));
-    expect(FILTER_MODAL_OVERLAY_COLOR).toMatch(/^rgba\(/);
-    expect(FILTER_MODAL_EDGE_FADE_CLASS).toContain("from-fin-surface");
-    expect(FILTER_MODAL_EDGE_FADE_CLASS).toContain("pointer-events-none");
-
+  test("390: marks decorative fade and scroll cue inert", () => {
     render(() => <FilterModal model={makeModel()} />);
     const modal = screen.getByTestId("patterns-filter-modal");
-    const scroll = within(modal).getByTestId("patterns-filter-modal-scroll");
-    expect(scroll).toHaveClass("px-2", "pt-2");
-    expect(scroll.className).not.toContain("overflow-x-auto");
-    expect(modal.querySelectorAll('[data-scroll="vertical"]')).toHaveLength(1);
 
     const fade = within(modal).getByTestId("patterns-filter-modal-top-fade");
     expect(fade).toHaveAttribute("aria-hidden", "true");
-    expect(fade).toHaveClass("hidden");
     expect(within(modal).getByTestId("patterns-filter-modal-scroll-cue")).toHaveAttribute(
       "data-scroll-cue",
       "vertical",

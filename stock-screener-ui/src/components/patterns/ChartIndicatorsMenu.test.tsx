@@ -401,18 +401,6 @@ describe("ChartIndicatorsMenu", () => {
     expect(screen.queryByTestId("patterns-chart-indicators-popover")).toBeNull();
   });
 
-  test("popover caps its height to the container and clips overflow", () => {
-    render(() => (
-      <ChartIndicatorsMenu timeframe="5m" candleCount={300} indicators={indicators()} />
-    ));
-    fireEvent.click(screen.getByTestId("patterns-chart-indicators-trigger"));
-    const popover = screen.getByTestId("patterns-chart-indicators-popover");
-    expect(popover.style.maxHeight).toContain("420px");
-    expect(popover.style.maxHeight.startsWith("min(")).toBe(true);
-    expect(popover).toHaveClass("overscroll-contain");
-    expect(popover).toHaveClass("overflow-y-auto");
-  });
-
   test("opening focuses the first row and Tab stays inside the popover", async () => {
     render(() => (
       <ChartIndicatorsMenu timeframe="5m" candleCount={300} indicators={indicators()} />

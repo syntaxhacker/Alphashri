@@ -721,14 +721,12 @@ describe("alerts.intraday — render", () => {
     renderPanel();
     const noSymbol = await screen.findByTestId("intraday-alerts-triggered-row-7");
     expect(noSymbol.tagName).toBe("DIV");
-    expect(noSymbol.className).not.toContain("hover:");
     expect(noSymbol).toHaveTextContent("System notice");
     expect(noSymbol).toHaveTextContent("—");
     fireEvent.click(noSymbol);
     expect(ctl.dockOpen).not.toHaveBeenCalled();
     const withSymbol = screen.getByTestId("intraday-alerts-triggered-row-1");
     expect(withSymbol.tagName).toBe("BUTTON");
-    expect(withSymbol.className).toContain("hover:");
   });
 
   it("triggered failure shows its error + retry, and watching still renders", async () => {

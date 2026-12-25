@@ -1119,4 +1119,101 @@ describe("BacktestConfig", () => {
       expect(screen.getByTestId("risk-reward-control")).toHaveAttribute("aria-disabled", "true");
     });
   });
+
+  describe("locked seeded variation", () => {
+    const c04Params = {
+      risk_reward: "1:2",
+      min_day_return_pct: 1.0,
+      exit_on_reverse_cross: false,
+      trail_arm_pct: 0.2,
+      trail_giveback_pct: 0.1,
+      timeframe: 5,
+      trade_size: 100,
+      cooldown_bars: 3,
+      capital: 100000,
+    };
+    const c04Variation = () => mockVariation({
+      id: "var-c04",
+      internal_id: 42,
+      name: "EMA 9/21 C04 (1:2)",
+      strategy_type: "ema_cross",
+      is_template: true,
+      params_json: { ...c04Params, locked: true },
+    });
+    const unlockedVariation = () => mockVariation({
+      id: "var-unlocked",
+      internal_id: 43,
+      name: "EMA 8/20 Cross",
+      strategy_type: "ema_cross",
+      is_template: false,
+    });
+
+    it("hides all param inputs and shows the read-only fixed config with a lock note", () => {
+      const onRun = vi.fn();
+      render(() => <BacktestConfig
+          {...defaultProps({
+            selectedStrategy: "ema_cross",
+            selectedVariation: "42",
+            strategies: [mockStrategy({ id: "ema_cross", name: "EMA Cross" })],
+            variations: [c04Variation()],
+            params: { ...c04Params },
+            selectedSymbols: ["TCS"],
+            onRun,
+          })}
+        />,
+        { wrapper: Wrapper },
+      );
+      expect(screen.getByTestId("locked-strategy-summary")).toHaveTextContent(
+        "EMA 9/21 · RR 1:2 · long-only · day-return ≥1% · trailing 0.2/0.1",
+      );
+      expect(screen.getByTestId("locked-strategy-note")).toHaveTextContent(
+        "Locked strategy — select and run",
+      );
+      expect(screen.queryByTestId("param-ema_fast_period")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("param-stop_loss_pct")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("risk-reward-control")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("capital-input")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("advanced-params-btn")).not.toBeInTheDocument();
+      // Selector, symbols, days, costs and Run stay live.
+      expect(screen.getByTestId("variation-select")).toBeInTheDocument();
+      expect(screen.getByTestId("symbol-multiselect")).toBeInTheDocument();
+      expect(within(screen.getByTestId("days-input")).getByRole("spinbutton")).toBeEnabled();
+      expect(screen.getByTestId("include-costs-checkbox")).toBeEnabled();
+      expect(screen.getByTestId("run-backtest-btn")).toBeEnabled();
+      fireEvent.click(screen.getByTestId("run-backtest-btn"));
+      expect(onRun).toHaveBeenCalledTimes(1);
+    });
+
+    it("restores all editable param controls when switching to an unlocked variation", () => {
+      const [selectedVariation, setSelectedVariation] = createSignal<string | null>("42");
+      const [params, setParams] = createSignal<Record<string, any>>({ ...c04Params });
+      render(() => <BacktestConfig
+          {...defaultProps({
+            selectedStrategy: "ema_cross",
+            selectedVariation: selectedVariation(),
+            strategies: [mockStrategy({ id: "ema_cross", name: "EMA Cross" })],
+            variations: [c04Variation(), unlockedVariation()],
+            params: params(),
+            onParamChange: (key, value) => setParams((prev) => ({ ...prev, [key]: value })),
+          })}
+        />,
+        { wrapper: Wrapper },
+      );
+      expect(screen.getByTestId("locked-strategy-summary")).toBeInTheDocument();
+
+      batch(() => {
+        setParams({ ema_fast_period: 8, ema_slow_period: 20, stop_loss_pct: 1, take_profit_pct: 2 });
+        setSelectedVariation("43");
+      });
+
+      expect(screen.queryByTestId("locked-strategy-summary")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("locked-strategy-note")).not.toBeInTheDocument();
+      expect(screen.getByTestId("param-ema_fast_period")).toBeInTheDocument();
+      expect(screen.getByTestId("risk-reward-control")).toBeInTheDocument();
+      expect(screen.getByTestId("capital-input")).toBeInTheDocument();
+      expect(screen.getByTestId("advanced-params-btn")).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("risk-reward-preset-1-1"));
+      expect(params().risk_reward).toBe("1:1");
+    });
+  });
 });

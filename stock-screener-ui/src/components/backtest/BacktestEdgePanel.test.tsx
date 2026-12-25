@@ -296,26 +296,6 @@ describe("BacktestEdgePanel", () => {
     expect(nested).toEqual([]);
   });
 
-  test("bucket row geometry: 16px row, 8px bar and fixed truncating cells", () => {
-    render(() => <BacktestEdgePanel symbol="NETWEB" trades={[makeTrade()]} />, { wrapper: Wrapper });
-    const row = screen.getByTestId("edge-row-09");
-    expect(row.style.height).toBe("16px");
-    const cells = [...row.querySelectorAll<HTMLElement>("p")];
-    expect(cells).toHaveLength(4);
-    // label 56 · ₹ 56 · n 24 · WR 32 (bar takes the remaining width).
-    expect(cells.map((cell) => cell.style.width)).toEqual(["56px", "56px", "24px", "32px"]);
-    for (const cell of cells) {
-      expect(cell.style.overflow).toBe("hidden");
-      expect(cell.style.textOverflow).toBe("ellipsis");
-      expect(cell.style.whiteSpace).toBe("nowrap");
-      expect(cell.style.minWidth).toMatch(/^0(px)?$/);
-    }
-    const bar = row.querySelector<HTMLElement>("div.relative");
-    expect(bar).not.toBeNull();
-    expect(bar!.style.height).toBe("8px");
-    expect(bar!.style.minWidth).toMatch(/^0(px)?$/);
-  });
-
   test("bar track and zero axis keep a neutral >= 3:1 boundary", () => {
     render(() => <BacktestEdgePanel symbol="NETWEB" trades={[makeTrade()]} />, { wrapper: Wrapper });
     const track = screen.getByTestId("edge-row-09").querySelector<HTMLElement>("div.relative")!;

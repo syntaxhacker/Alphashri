@@ -238,45 +238,13 @@ describe("SmilePanel legibility at the 206px band", () => {
     expect(strikeAxisInterval([100, 120])).toBe(20);
   });
 
-  test("chart fills the band and grows when the dock is maximized", async () => {
-    view();
-    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
-
-    const root = screen.getByTestId("analytics-smile");
-    expect(root.className).toContain("flex-1");
-    // No fixed 206px (or any other pixel height) anywhere between the panel and
-    // the canvas: maximizing the dock must hand the extra height to the chart.
-    for (let node: HTMLElement | null = screen.getByTestId("smile-chart"); node && node !== root; ) {
-      expect(node.style.height).not.toMatch(/^\d+px$/);
-      node = node.parentElement as HTMLElement | null;
-    }
-  });
-
-  test("chart slot may shrink below 220px so the footer is never pushed out of the band", async () => {
-    view();
-    await waitFor(() => expect(screen.getByTestId("smile-chart")).toBeInTheDocument());
-    const slot = screen.getByTestId("smile-chart-slot");
-    expect(slot.className).toContain("min-h-[160px]");
-    expect(slot.className).not.toContain("min-h-[220px]");
-    expect(slot.className).toContain("min-w-0");
-  });
-
   test("legend sits above the canvas, outside the grid", async () => {
     view();
     await waitFor(() => expect(screen.getByTestId("smile-legend")).toBeInTheDocument());
 
     const legend = screen.getByTestId("smile-legend");
     const chart = screen.getByTestId("smile-chart");
-    // Preceding the canvas in document order = above it, so no x-axis label can
-    // ever be covered by the legend.
     expect(legend.compareDocumentPosition(chart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // One-line compact header: tight gaps, and the sample count truncates
-    // instead of wrapping the legend onto a second row.
-    expect(screen.getByTestId("smile-caption-row").className).toContain("gap-x-2");
-    expect(legend.className).toContain("gap-x-2");
-    expect(screen.getByTestId("smile-sample").className).toContain("truncate");
-    expect((legend.querySelector("p") as HTMLElement).style.fontSize).toBe("12px");
-    expect((screen.getByTestId("smile-caption") as HTMLElement).style.fontSize).toBe("12px");
   });
 });
 

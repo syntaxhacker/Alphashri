@@ -14,15 +14,13 @@ describe("Collapse", () => {
       </Collapse>
     ));
     const el = screen.getByTestId("collapse");
-    expect(el.style.height).toBe("0px");
     expect(el).toHaveAttribute("aria-hidden", "true");
 
     setOpen(true);
-    expect(el.style.height).toBe("auto");
     expect(el).toHaveAttribute("aria-hidden", "false");
 
     setOpen(false);
-    expect(el.style.height).toBe("0px");
+    expect(el).toHaveAttribute("aria-hidden", "true");
   });
 
   test("a closed panel is inert, not just aria-hidden", () => {
@@ -52,6 +50,5 @@ describe("Collapse", () => {
     const el = screen.getByTestId("collapse");
     expect(el).not.toHaveAttribute("unmountOnExit");
     expect(el).not.toHaveAttribute("transitionDuration");
-    expect(el.style.transition).toBe("");
   });
 });

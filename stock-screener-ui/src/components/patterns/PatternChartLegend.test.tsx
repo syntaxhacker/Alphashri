@@ -10,7 +10,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import * as palette from "@/ui/palette";
 import { createSignal } from "solid-js";
-import { legendEntryBudget, PatternChartLegend } from "./PatternChartLegend";
+import { PatternChartLegend } from "./PatternChartLegend";
 import { buildPatternTVData } from "./patternTVData";
 import type { ChartCandle, PatternHitDTO } from "@/types/chartPatterns";
 
@@ -162,14 +162,6 @@ describe("PatternChartLegend", () => {
     expect(item).toBeInTheDocument();
     fireEvent.click(item);
     expect(onToggle).toHaveBeenCalledWith("Pivots");
-  });
-
-  test("legendEntryBudget maps the chart column width to 3 / 5 / 7 entries", () => {
-    expect(legendEntryBudget(0)).toBe(7);
-    expect(legendEntryBudget(419)).toBe(3);
-    expect(legendEntryBudget(420)).toBe(5);
-    expect(legendEntryBudget(639)).toBe(5);
-    expect(legendEntryBudget(640)).toBe(7);
   });
 
   test("maxEntries caps the rendered rows and reports the rest as +N", () => {

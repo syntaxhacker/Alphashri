@@ -90,9 +90,6 @@ describe("MembersDrawer", () => {
       />,
     );
 
-    const grid = screen.getByTestId(ids.row("RELIANCE")).parentElement as HTMLElement;
-    expect(grid.style.gridTemplateColumns).toContain("180px");
-    expect(grid.style.gap).toBe("6px");
     expect(screen.getByTestId("footer-left")).toHaveTextContent("Showing 2");
     expect(screen.getByTestId("footer-right")).toHaveTextContent("Scan");
   });

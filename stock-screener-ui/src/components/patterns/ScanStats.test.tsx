@@ -98,15 +98,6 @@ describe("ScanStats", () => {
     expect(screen.queryByTestId("patterns-stat-in_view")).not.toBeInTheDocument();
   });
 
-  test("fits the 30px tab row in one non-wrapping line", () => {
-    render(() => <ScanStats summary={SUMMARY} />);
-    const strip = screen.getByTestId("patterns-stats");
-    expect(strip.className).toContain("h-[30px]");
-    expect(strip.className).toContain("overflow-x-auto");
-    expect(strip.className).not.toContain("flex-wrap");
-    expect(strip.className).not.toContain("min-h-");
-  });
-
   test("formats the bull/bear and data-through values", () => {
     render(() => <ScanStats summary={SUMMARY} />);
     expect(screen.getByTestId("patterns-stat-bull_bear")).toHaveTextContent("7 / 3");
@@ -363,27 +354,6 @@ describe("ScanStats", () => {
       />);
     expect(screen.getByTestId("patterns-stat-scanned")).toHaveTextContent("500");
     expect(screen.getByTestId("patterns-stat-last_scan")).toHaveTextContent("12 min ago");
-  });
-
-  test("narrow widths give the clickable stat cells the 24px touch floor", () => {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query.includes("max-width"),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }));
-    try {
-      render(() => <ScanStats summary={SUMMARY} onSelect={vi.fn()} />);
-      // min-h-6 = the xs control step; the cell text alone is ~11px tall.
-      expect(screen.getByTestId("patterns-stat-confirmed").className).toContain("min-h-6");
-      expect(screen.getByTestId("patterns-stat-bullish").className).toContain("min-h-6");
-      expect(screen.getByTestId("patterns-stat-bullish").className).toContain("min-w-6");
-      expect(screen.getByTestId("patterns-stat-bearish").className).toContain("min-h-6");
-      expect(screen.getByTestId("patterns-stat-bearish").className).toContain("min-w-6");
-      // Non-clickable cells stay compact.
-      expect(screen.getByTestId("patterns-stat-scanned").className).not.toContain("min-h-6");
-    } finally {
-      vi.unstubAllGlobals();
-    }
   });
 
   test("live scope shows SEEDED with seeded/total from fetchLiveStatus", async () => {

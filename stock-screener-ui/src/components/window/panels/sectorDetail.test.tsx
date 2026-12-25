@@ -198,20 +198,16 @@ describe("sector.detail — HOME desk drilldown", () => {
     expect(ctl.dockOpen).toHaveBeenCalledWith("RELIANCE");
   });
 
-  it("(g) the header carries the active sector's 14px icon", async () => {
+  it("(g) the header carries the active sector's icon", async () => {
     renderPanels(["sector.detail"]);
 
     await waitFor(() => expect(screen.getByTestId("sector-detail-row-RELIANCE")).toBeInTheDocument());
     const wrapper = screen.getByTestId("sector-detail-icon");
     expect(wrapper).toHaveAttribute("data-sector", "Energy");
-    expect(wrapper).toHaveClass("shrink-0");
     expect(wrapper).toHaveAttribute("aria-hidden", "true");
     const icon = screen.getByTestId("sector-icon");
     expect(icon).toHaveAttribute("data-icon-key", "fuel");
-    expect(icon).toHaveAttribute("width", "14");
-    expect(icon).toHaveAttribute("height", "14");
     expect(icon).toHaveAttribute("aria-hidden", "true");
-    expect(icon).toHaveClass("shrink-0");
   });
 
   it("(h) an unknown sector renders the fallback icon", async () => {

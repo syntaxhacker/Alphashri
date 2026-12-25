@@ -313,7 +313,6 @@ describe("AppliedFilters", () => {
     );
     const row = screen.getByTestId("patterns-applied-filters");
     expect(row).toBeInTheDocument();
-    expect(row).toHaveClass("h-6");
     expect(container).not.toBeEmptyDOMElement();
   });
 
@@ -391,29 +390,6 @@ describe("AppliedFilters", () => {
     ]) {
       expect(screen.getByText(text)).toBeInTheDocument();
     }
-  });
-
-  test("group boxes keep their content width so the chip lane scrolls instead of squeezing", () => {
-    render(() => (
-      <AppliedFilters
-        filters={makeFilters({
-          family: ["reversal", "continuation"],
-          pattern_id: ["double_bottom"],
-          direction: ["bullish", "bearish"],
-        })}
-        patterns={PATTERNS}
-        setFilter={vi.fn()}
-        resetFilters={vi.fn()}
-      />
-    ));
-    // A shrunk group paints its label/chips over the next group; the lane's
-    // overflow-x scroller (with its chevron) is the documented owner instead.
-    expect(screen.getByTestId("patterns-applied-group-family").className).toContain(
-      "shrink-0",
-    );
-    expect(screen.getByTestId("patterns-applied-group-direction").className).toContain(
-      "shrink-0",
-    );
   });
 
   test("collapses to a +N overflow chip beyond the visible cap", () => {

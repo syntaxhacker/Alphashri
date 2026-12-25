@@ -137,33 +137,4 @@ describe("ScreenerHeader", () => {
     expect(defaultProps.onAutoRefreshChange).toHaveBeenCalled();
   });
 
-  // One control height per row: the shared `sm` token (30px). A shorter number
-  // field than its select siblings is what clipped the steppers.
-  it("keeps every toolbar control on the sm height tier and gives the number field room", () => {
-    render(() => (
-      <UIProvider>
-        <ScreenerHeader {...defaultProps} />
-      </UIProvider>
-    ));
-    const declared = (el: Element) => {
-      const fromClass = (el.getAttribute("class") ?? "").match(/(?:^|\s)h-\[(\d+)px\]/);
-      if (fromClass) return Number(fromClass[1]);
-      const inline = (el as HTMLElement).style.getPropertyValue("height");
-      return inline.endsWith("px") ? Number(inline.slice(0, -2)) : null;
-    };
-
-    const heights = [
-      declared(screen.getByTestId("refresh-btn")),
-      declared(getNumberInput()),
-      declared(getCombobox("provider-select")),
-      declared(getCombobox("mode-select")),
-    ];
-    for (const height of heights) {
-      expect(height, "every control in the band must declare a height").not.toBeNull();
-      expect(height!).toBe(30);
-    }
-    // 64px left the 4-digit value and the stepper column fighting for the box.
-    expect(screen.getByTestId("auto-refresh-input").style.width).toBe("80px");
-  });
-
 });

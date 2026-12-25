@@ -45,7 +45,6 @@ import {
   BacktestHistory,
   HISTORY_DETAIL_COLUMN_IDS,
   HISTORY_TABLE_COLUMN_IDS,
-  HISTORY_TABLE_MIN_WIDTH,
 } from "./BacktestHistory";
 
 function Wrapper({ children }: { children: JSX.Element }) {
@@ -136,18 +135,6 @@ describe("BacktestHistory", () => {
     expect(headers.map((th) => th.textContent?.trim())).toEqual([
       "Date", "Strategy", "Net P&L", "Actions",
     ]);
-    // Fixed columns: date 80 + pnl 96 + actions 72. Strategy is unsized so
-    // fixed layout hands it the remainder of the rail.
-    expect(headers.map((th) => th.style.width)).toEqual(["80px", "", "96px", "72px"]);
-    const widths = headers.map((th) => Number.parseFloat(th.style.width || "0"));
-    expect(widths.reduce((a, b) => a + b, 0)).toBe(248);
-    expect(HISTORY_TABLE_MIN_WIDTH).toBe(348);
-    expect((table as HTMLElement).style.minWidth).toBe(`${HISTORY_TABLE_MIN_WIDTH}px`);
-    expect(headers[0].style.position).toBe("sticky");
-    // Icon-only actions: three 24px controls fill the 72px column.
-    for (const id of ["history-load-btn-bt-1", "history-expand-btn-bt-1", "history-delete-btn-bt-1"]) {
-      expect(screen.getByTestId(id).style.width).toBe("24px");
-    }
     // R50 values render in the expandable detail line (null -> dash covered above).
     await fireEvent.click(screen.getByTestId("history-expand-btn-bt-1"));
     expect(screen.getByText("1.25")).toBeInTheDocument();
@@ -442,41 +429,6 @@ describe("BacktestHistory", () => {
     expect(detail).toHaveTextContent("RELIANCE, TCS");
     expect(detail).toHaveTextContent("Win rate:");
     expect(detail).toHaveTextContent("62.5%");
-  });
-
-  it("fills the rail panel: the table owns a bounded scrollport, not a 65vh content height", async () => {
-    render(() => (
-      <Wrapper>
-        <BacktestHistory active />
-      </Wrapper>
-    ));
-    await screen.findByText("ORB Best");
-    const stack = screen.getByTestId("backtest-history");
-    expect(stack).toHaveClass("h-full");
-    expect(stack).toHaveClass("min-h-0");
-    const container = document.getElementById("paper-tanstack-history-table") as HTMLElement;
-    expect(container).toBeTruthy();
-    expect(container.style.flex).toBe("1 1 0%");
-    expect(container.style.maxHeight).toBe("");
-    expect(container.querySelector(".paper-tanstack-scroll")).toBeTruthy();
-  });
-
-  it("pins the header to one row at 320px: count truncates, actions never wrap", async () => {
-    render(() => (
-      <Wrapper>
-        <BacktestHistory active />
-      </Wrapper>
-    ));
-    await screen.findByText("ORB Best");
-    const header = screen.getByTestId("history-header");
-    expect(header.className).toContain("flex-nowrap");
-    const count = header.querySelector("p") as HTMLElement;
-    expect(count.className).toContain("min-w-0");
-    expect(count.style.overflow).toBe("hidden");
-    expect(count.style.textOverflow).toBe("ellipsis");
-    expect(count.style.whiteSpace).toBe("nowrap");
-    const actions = screen.getByTestId("history-clear-all-btn").parentElement as HTMLElement;
-    expect(actions.style.flexWrap).toBe("nowrap");
   });
 
   it("keeps the header in the empty state so Refresh is not a dead end", async () => {

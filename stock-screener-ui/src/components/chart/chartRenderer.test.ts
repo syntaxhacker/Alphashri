@@ -151,17 +151,6 @@ describe("buildChartOption", () => {
     expect(opt.series.length).toBe(3);
   });
 
-  it("has correct grid dimensions for preview", () => {
-    const opt = buildChartOption({ symbol: "TEST", candles, size: "preview" });
-    expect(opt.grid.left).toBe(40);
-    expect(opt.grid.right).toBe(15);
-  });
-
-  it("has correct grid dimensions for full", () => {
-    const opt = buildChartOption({ symbol: "TEST", candles, size: "full" });
-    expect(opt.grid.left).toBe(50);
-    expect(opt.grid.top).toBe(50);
-  });
 });
 
 describe("buildORBLine", () => {

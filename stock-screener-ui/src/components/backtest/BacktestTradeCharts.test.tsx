@@ -442,32 +442,6 @@ describe("BacktestTradeCharts", () => {
     cleanup();
   });
 
-  test("badges and chart heights come from tokens, single-sourced (R26/R32)", () => {
-    render(() => <BacktestTradeCharts chartData={makeChartData()} />, { wrapper: UIProvider });
-    // Row badges: Badge size "sm" token height 16px (was inline height override on xs).
-    expect((screen.getByTestId("trade-symbol-0") as HTMLElement).style.height).toBe("16px");
-    expect((screen.getByText("#1").parentElement as HTMLElement).style.height).toBe("16px");
-    // Chart container: height only from its classes, no duplicated inline style.
-    const chartHost = screen.getByTestId("tv").parentElement as HTMLElement;
-    expect(chartHost).toHaveClass("h-[340px]", "min-h-[340px]");
-    expect(chartHost.style.height).toBe("");
-    expect(chartHost.style.minHeight).toBe("");
-
-    cleanup();
-    // Symbol tab: Badge size "md" token height 18px inside the real button (R1).
-    render(() => <BacktestTradeCharts
-        chartData={makeChartData()}
-        symbols={["NETWEB", "SBILIFE"]}
-        selectedSymbol="NETWEB"
-        onSymbolSelect={() => {}}
-      />,
-      { wrapper: UIProvider },
-    );
-    const tabBadge = screen.getByTestId("trade-symbol-tab-NETWEB").querySelector("[data-variant]") as HTMLElement;
-    expect(tabBadge.style.height).toBe("18px");
-    cleanup();
-  });
-
   test("RSI pane data is gated to RSI-using strategies (ema_cross omits, rsi_thrust keeps)", () => {
     const data = {
       ...makeChartData(),

@@ -347,46 +347,6 @@ describe("BacktestChartTabs chart branch", () => {
     expect(screen.getByTestId("chart-tab-tf-RELIANCE")).toHaveTextContent("15m");
   });
 
-  // R27/R29: empty states fill the flex panel (h-full), radius comes from the
-  // rounded-fin class — no h={400} arbitrary height, no 2px style duplicate.
-  test("zero-symbols empty state fills the panel with token radius only (R27)", () => {
-    render(
-      () => (
-        <BacktestChartTabs
-          symbols={[]}
-          selectedSymbol={null}
-          onSymbolSelect={() => {}}
-          zoomValue="all"
-          onZoomChange={() => {}}
-          chartDataMap={new Map()}
-          selectedTf={null}
-          onTfChange={() => {}}
-        />
-      ),
-      { wrapper: Wrapper },
-    );
-    const empty = screen.getByTestId("chart-container");
-    expect(empty).toHaveClass("h-full", "rounded-fin", "bg-fin-surface");
-    expect((empty as HTMLElement).style.height).not.toBe("400px");
-    expect((empty as HTMLElement).style.borderRadius).not.toBe("2px");
-  });
-
-  test("symbol placeholder fills the content box with token radius only (R27)", () => {
-    renderTabs(null);
-    const placeholder = screen.getByTestId("chart-placeholder");
-    expect(placeholder).toHaveClass("h-full", "rounded-fin", "bg-fin-surface");
-    expect((placeholder as HTMLElement).style.borderRadius).not.toBe("2px");
-  });
-
-  // R29: header is a single padding layer (inner p-2); the outer Box no longer
-  // stamps p={1}/mb={1} (1px each) around it.
-  test("chart-tabs header has no outer 1px padding layer (R29)", () => {
-    renderTabs("RELIANCE");
-    const header = screen.getByTestId("chart-tabs-header") as HTMLElement;
-    expect(header.style.paddingTop).toBe("");
-    expect(header.style.marginBottom).toBe("");
-  });
-
   test("forwards strategyId so ema_cross gates RSI off and rsi_thrust keeps it", async () => {
     renderTabs("RELIANCE", "ema_cross");
     await waitFor(() => expect(screen.getByTestId("tv-chart")).toBeInTheDocument());

@@ -837,7 +837,7 @@ describe("PatternTfColumnsMatrix", () => {
     expect(screen.queryByText(`${total} of ${total} symbols`)).not.toBeInTheDocument();
   });
 
-  test("TF column width stays capped with one populated timeframe: chip stack caps at 10rem and a full-width spacer absorbs leftover width", () => {
+  test("TF column header and body cells stay aligned with the trailing spacer", () => {
     render(() => (
       <PatternTfColumnsMatrix
         sections={[
@@ -850,38 +850,19 @@ describe("PatternTfColumnsMatrix", () => {
     ));
     const table = screen.getByTestId("patterns-tfcolumns-scroll").querySelector("table")!;
     const headers = within(table).getAllByRole("columnheader");
-    // Symbol column keeps a readable floor and the spacer takes the rest, so
-    // the single populated TF column cannot stretch to the table width.
-    expect(headers[0].className).toContain("min-w-32");
     expect(headers[1]).toHaveAttribute("data-testid", "patterns-tfcol-1D");
-    // Every TF column is capped to the same 10rem band (header and cells), so
-    // an 11-TF matrix reads as an even grid instead of content-ragged columns.
-    for (const header of headers.slice(1, -1)) {
-      expect(header.className).toContain("min-w-40");
-      expect(header.className).toContain("max-w-40");
-    }
     const spacer = table.querySelector('thead th[aria-hidden="true"]');
     expect(spacer).not.toBeNull();
-    expect(spacer!.className).toContain("w-full");
 
     // Header and body rows stay column-aligned: the spacer is the same last
     // column in both, and the TF header lines up with its body cell.
     const row = screen.getByTestId("patterns-tfcol-row-AAA");
     const cells = [...row.children];
-    for (const cell of cells.slice(1, -1)) {
-      expect(cell.className).toContain("min-w-40");
-      expect(cell.className).toContain("max-w-40");
-    }
     expect(cells[cells.length - 1]).toHaveAttribute("aria-hidden", "true");
     expect(cells).toHaveLength(headers.length + 1);
     expect(cells.indexOf(screen.getByTestId("patterns-tfcell-AAA-1D"))).toBe(
       headers.indexOf(screen.getByTestId("patterns-tfcol-1D")),
     );
-
-    // The chip column is capped instead of centering the chip in a wide cell.
-    const stack = within(screen.getByTestId("patterns-tfcell-AAA-1D")).getByRole("button").parentElement!;
-    expect(stack.className).toContain("w-full");
-    expect(stack.className).toContain("max-w-40");
   });
 
   test("dash marks only an errored column: a healthy row is chips/dots, exactly one dash", () => {

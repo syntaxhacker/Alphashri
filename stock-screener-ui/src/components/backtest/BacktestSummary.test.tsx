@@ -732,3 +732,59 @@ describe("BacktestSummary", () => {
     expect(screen.queryByTestId("summary-index-points")).toBeNull();
   });
 });
+
+describe("BacktestSummary vs Buy & Hold strip", () => {
+  const mockTotals = {
+    net_pnl: 15000,
+    net_pnl_pct: 2.5,
+    total_costs: 2500,
+    win_rate: 65.5,
+    trades: 42,
+  };
+  const holdBenchmark = {
+    net_pnl: 10000,
+    pct_return: 1.5,
+    positive_symbols: 2,
+    total_symbols: 3,
+    per_symbol: [],
+    capital_basis: "fixed_qty: 100 shares/symbol; costs via calculate_trading_costs",
+  };
+
+  it("renders strategy, hold, delta and beat_hold when benchmark beats hold", () => {
+    render(
+      () => <BacktestSummary totals={{ ...mockTotals, buy_hold: holdBenchmark }} />,
+      { wrapper: Wrapper },
+    );
+    const strip = screen.getByTestId("summary-buy-hold-strip");
+    expect(strip).toBeInTheDocument();
+    expect(strip).toHaveAttribute("data-beat-hold", "true");
+    expect(strip).toHaveTextContent("Strategy vs Buy & Hold");
+    expect(strip).toHaveTextContent("Beat Buy & Hold");
+    expect(screen.getByTestId("summary-buy-hold-strategy")).toHaveTextContent("+₹15.0K");
+    expect(screen.getByTestId("summary-buy-hold-net-pnl")).toHaveTextContent("+₹10.0K");
+    expect(screen.getByTestId("summary-buy-hold-pct")).toHaveTextContent("+1.5%");
+    expect(screen.getByTestId("summary-buy-hold-delta")).toHaveTextContent("+₹5.0K");
+    expect(screen.getByTestId("summary-buy-hold-basis")).toHaveTextContent("100 shares/symbol");
+  });
+
+  it("marks beat_hold false and shows the negative delta when strategy trails hold", () => {
+    render(
+      () => (
+        <BacktestSummary
+          totals={{ ...mockTotals, net_pnl: 5000, buy_hold: holdBenchmark }}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    const strip = screen.getByTestId("summary-buy-hold-strip");
+    expect(strip).toHaveAttribute("data-beat-hold", "false");
+    expect(strip).toHaveTextContent("Trail Buy & Hold");
+    expect(screen.getByTestId("summary-buy-hold-delta")).toHaveTextContent("₹-5.0K");
+  });
+
+  it("omits the strip on legacy payloads without buy_hold", () => {
+    render(() => <BacktestSummary totals={mockTotals} />, { wrapper: Wrapper });
+    expect(screen.queryByTestId("summary-buy-hold-strip")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("summary-buy-hold-delta")).not.toBeInTheDocument();
+  });
+});

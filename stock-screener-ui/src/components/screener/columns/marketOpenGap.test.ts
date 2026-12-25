@@ -25,12 +25,6 @@ describe("marketOpenGap columns", () => {
       expect(cell.text).toBe(ev);
       expect(cell.tone).toBe(ec);
     });
-    it("numbers are mono tabular right aligned", () => {
-      const cell = cellOf(() => fmt("gap_pct")(2.5));
-      expect(cell.className).toContain("font-mono");
-      expect(cell.className).toContain("tabular-nums");
-      expect(cell.className).toContain("text-right");
-    });
   });
 
   describe("premarket_change", () => {

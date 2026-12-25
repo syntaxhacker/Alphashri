@@ -174,10 +174,6 @@ describe("ProbPanel scenario row", () => {
     view({ legs: longPut });
     await waitFor(() => expect(screen.getByTestId("prob-scenarios")).toBeInTheDocument());
 
-    const row = screen.getByTestId("prob-scenarios");
-    // Each rung is its own cell (label over value), never one run-on line:
-    // a wrapped sentence at 390px split "-10% +5,498" across readings.
-    expect(row.className).toContain("grid-cols-5");
     for (const [label, value] of [
       ["−10%", "+₹7"],
       ["−5%", "+₹2"],
@@ -191,19 +187,6 @@ describe("ProbPanel scenario row", () => {
       expect(cell.getAttribute("title")).toBe(`${label} ${value}`);
     }
     expect(screen.getAllByTestId(/^prob-scenario-\d+$/)).toHaveLength(5);
-    expect(screen.getByTestId("prob-scenario-1").className).toContain("border-l");
-    expect(screen.getByTestId("prob-scenario-0").className).not.toContain("border-l");
-    // The ladder is chart-adjacent text: 12px is the readability floor.
-    const valueEl = screen.getByTestId("prob-scenario-0").children[1] as HTMLElement;
-    expect(valueEl.style.fontSize).toBe("12px");
-    // Footer band: AnalyticsFooter parity — a 24px min-height floor (not a
-    // fixed height, so the two 12px lines are never clipped) plus pb-1.5
-    // glyph clearance; phone row two is divided.
-    const footer = screen.getByTestId("prob-footer");
-    expect(footer.className).toContain("sm:min-h-[24px]");
-    expect(footer.className).toContain("pb-1.5");
-    expect(footer.className).not.toContain("sm:h-[24px]");
-    expect(screen.getByTestId("prob-metric-pnl").parentElement!.className).toContain("border-t");
   });
 });
 

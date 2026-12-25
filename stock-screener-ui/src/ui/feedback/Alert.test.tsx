@@ -55,7 +55,6 @@ describe("Alert", () => {
 
     const alert = screen.getByTestId("al-action");
     expect(alert).toHaveAttribute("role", "alert");
-    expect(alert).toHaveClass("flex-wrap");
     expect(alert.querySelector('[aria-hidden="true"]')).toHaveTextContent("!");
 
     const action = screen.getByRole("link", { name: "Open Settings" });

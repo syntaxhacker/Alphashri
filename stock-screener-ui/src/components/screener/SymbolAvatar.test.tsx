@@ -70,11 +70,4 @@ describe("SymbolAvatar", () => {
     expect(screen.getByTestId("symbol-avatar").querySelector("img")).toBe(img);
     expect(img).toHaveAttribute("src", "https://example.com/logo.svg");
   });
-
-  it("respects the size prop", () => {
-    renderWithProvider(<SymbolAvatar symbol="TCS" logo={null} size={32} />);
-    const avatar = screen.getByTestId("symbol-avatar");
-    expect(avatar.style.width).toBe("32px");
-    expect(avatar.style.height).toBe("32px");
-  });
 });

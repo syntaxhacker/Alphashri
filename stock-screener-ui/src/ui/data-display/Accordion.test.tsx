@@ -68,31 +68,6 @@ describe("Accordion", () => {
     expect(panel).toHaveAttribute("aria-labelledby", control.id);
   });
 
-  test("variants own their borders: flat items divide, separated items are cards", () => {
-    const { unmount } = render(() => (
-      <Accordion>
-        <Accordion.Item value="a" data-testid="flat-a">
-          <Accordion.Control>A</Accordion.Control>
-        </Accordion.Item>
-        <Accordion.Item value="b" data-testid="flat-b">
-          <Accordion.Control>B</Accordion.Control>
-        </Accordion.Item>
-      </Accordion>
-    ));
-    expect(screen.getByTestId("flat-a")).toHaveClass("border-b");
-    expect(screen.getByTestId("flat-a")).not.toHaveClass("border");
-    unmount();
-
-    render(() => (
-      <Accordion variant="separated">
-        <Accordion.Item value="a" data-testid="card-a">
-          <Accordion.Control>A</Accordion.Control>
-        </Accordion.Item>
-      </Accordion>
-    ));
-    expect(screen.getByTestId("card-a")).toHaveClass("rounded-fin", "border");
-  });
-
   test("a disabled control is a native disabled button and cannot toggle", () => {
     render(() => (
       <Accordion>

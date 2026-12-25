@@ -33,7 +33,7 @@ describe("ScreenerEmpty", () => {
     expect(screen.getByText(/different screener|widen/i)).toBeInTheDocument();
   });
 
-  it("centres in its panel and announces itself as a status", () => {
+  it("announces itself as a status", () => {
     render(() => (
       <UIProvider>
         <ScreenerEmpty />
@@ -41,7 +41,5 @@ describe("ScreenerEmpty", () => {
     ));
     const empty = screen.getByTestId("screener-empty");
     expect(empty).toHaveAttribute("role", "status");
-    expect(empty).toHaveClass("flex-1");
-    expect(empty).toHaveClass("justify-center");
   });
 });

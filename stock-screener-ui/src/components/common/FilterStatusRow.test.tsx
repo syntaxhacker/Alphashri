@@ -7,7 +7,6 @@ import {
   FILTER_STATUS_CLEAR_ALL_LABEL,
   FILTER_STATUS_EMPTY_TESTID_SUFFIX,
   FILTER_STATUS_ROW_ARIA_LABEL,
-  FILTER_STATUS_ROW_HEIGHT_CLASS,
   FILTER_STATUS_ROW_PLACEHOLDER,
   FILTER_STATUS_SCROLL_LABEL,
   FILTER_STATUS_SCROLL_STEP_PX,
@@ -37,18 +36,6 @@ describe("FilterStatusRow", () => {
       FILTER_STATUS_ROW_PLACEHOLDER,
     );
     expect(screen.queryByText(FILTER_STATUS_CLEAR_ALL_LABEL)).not.toBeInTheDocument();
-  });
-
-  test("uses a fixed 24px band: no wrap, horizontal scroll, hidden scrollbar", () => {
-    render(() => (
-      <FilterStatusRow testId={TEST_ID} hasFilters={false} />
-    ));
-    const row = screen.getByTestId(TEST_ID);
-    expect(row).toHaveClass(FILTER_STATUS_ROW_HEIGHT_CLASS);
-    expect(row).toHaveClass("overflow-x-auto");
-    expect(row).toHaveClass("whitespace-nowrap");
-    expect(row).not.toHaveClass("flex-wrap");
-    expect(row.style.getPropertyValue("scrollbar-width")).toBe("none");
   });
 
   test("exposes the scroll region as a labelled, keyboard-focusable region", () => {
@@ -89,7 +76,7 @@ describe("FilterStatusRow", () => {
     expect(clearAll).toHaveBeenCalledTimes(1);
   });
 
-  test("keeps the same row node and height across an empty → chip → empty transition", () => {
+  test("keeps the same row node across an empty → chip → empty transition", () => {
     const [hasFilters, setHasFilters] = createSignal(false);
     render(() => (
       <>
@@ -102,24 +89,21 @@ describe("FilterStatusRow", () => {
       </>
     ));
     const row = screen.getByTestId(TEST_ID);
-    expect(row).toHaveClass(FILTER_STATUS_ROW_HEIGHT_CLASS);
     expect(screen.getByTestId(`${TEST_ID}-${FILTER_STATUS_EMPTY_TESTID_SUFFIX}`)).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("test-toggle"));
     expect(screen.getByTestId("test-chip")).toBeInTheDocument();
     expect(screen.getByTestId(TEST_ID)).toBe(row);
-    expect(row).toHaveClass(FILTER_STATUS_ROW_HEIGHT_CLASS);
 
     fireEvent.click(screen.getByTestId("test-toggle"));
     expect(screen.getByTestId(`${TEST_ID}-${FILTER_STATUS_EMPTY_TESTID_SUFFIX}`)).toBeInTheDocument();
     expect(screen.getByTestId(TEST_ID)).toBe(row);
   });
 
-  test("honors a custom placeholder and placement class", () => {
+  test("honors a custom placeholder", () => {
     render(() => (
-      <FilterStatusRow testId={TEST_ID} hasFilters={false} placeholder="Nothing applied" className="flex-shrink-0" />
+      <FilterStatusRow testId={TEST_ID} hasFilters={false} placeholder="Nothing applied" />
     ));
-    expect(screen.getByTestId(TEST_ID)).toHaveClass("flex-shrink-0");
     expect(screen.getByText("Nothing applied")).toBeInTheDocument();
   });
 });

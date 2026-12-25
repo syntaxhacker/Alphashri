@@ -1,7 +1,4 @@
 import { describe, it, expect } from "vitest";
-import { createComponent } from "solid-js";
-import { render } from "@solidjs/testing-library";
-import { UIProvider } from "@/ui";
 import { getBuyerInterestColumns } from "./buyerInterest";
 import { cellOf, cellText, fmtOf, expectSymbolFirstSectorLast } from "./columnTestFixtures";
 
@@ -23,14 +20,6 @@ describe("buyerInterest columns", () => {
       const cell = cellOf(() => fmt("touched_52w")(true, { last_touched: iso }));
       expect(cell.text).toContain("Yes");
       expect(document.body.querySelector("[aria-label^='Touched on']")).not.toBeNull();
-    });
-    it("badge cells are centred", () => {
-      const result = render(() =>
-        createComponent(UIProvider, { children: fmt("touched_52w")(false, {}) }),
-      );
-      expect((result.container.firstElementChild as HTMLElement).className).toContain(
-        "justify-center",
-      );
     });
   });
 

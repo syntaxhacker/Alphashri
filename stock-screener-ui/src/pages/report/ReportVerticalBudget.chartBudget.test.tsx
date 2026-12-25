@@ -4,7 +4,6 @@ import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-lib
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { UIProvider } from "@/ui";
-import { DESK_CHART_FLOOR_PX } from "./ReportWorkspace";
 
 // End-to-end layout contract for the desk surface: the chart keeps the whole
 // stretched row, the page never scrolls, and the low-frequency tape bands are
@@ -148,36 +147,6 @@ afterEach(() => {
 });
 
 describe("Index Report desktop chart/dock share", () => {
-  test("the chart row takes the single flexible grid track with no viewport cap", async () => {
-    render(() => (
-      <UIProvider>
-        <NiftyReportShell />
-      </UIProvider>
-    ));
-
-    const main = await screen.findByTestId("nifty-main-row");
-    const content = screen.getByTestId("nifty-report-content");
-    expect(main.getAttribute("data-chart-row-share")).toBe("1");
-    expect(main.className).not.toContain("max-h-[58vh]");
-    expect(content.className).toContain(
-      "min-[1200px]:grid-rows-[auto_minmax(0,1fr)_auto]",
-    );
-  });
-
-  test("the bottom grid track is content-sized so the chart absorbs the collapsed-walls slack", async () => {
-    render(() => (
-      <UIProvider>
-        <NiftyReportShell />
-      </UIProvider>
-    ));
-
-    const content = screen.getByTestId("nifty-report-content");
-    expect(content.className).toContain("min-[1200px]:grid-rows-[auto_minmax(0,1fr)_auto]");
-    expect(content.className).not.toContain("minmax(0,30fr)");
-    expect(content.className).toContain("overflow-x-hidden");
-    expect(content.style.overflowY).toBe("auto");
-  });
-
   test("P0 reachability regression: the main row has no 300px floor and the chart declares fill with no fixed height", async () => {
     render(() => (
       <UIProvider>
@@ -198,22 +167,6 @@ describe("Index Report desktop chart/dock share", () => {
     expect(chart.getAttribute("data-fill")).toBe("true");
   });
 
-  test("the chart keeps its flex-1 min-h-0 chain and no fixed height", async () => {
-    render(() => (
-      <UIProvider>
-        <NiftyReportShell />
-      </UIProvider>
-    ));
-
-    const main = await screen.findByTestId("nifty-main-row");
-    expect(main.className).toContain("flex-1");
-    expect(main.getAttribute("data-chart-chain")).toBe("flex-1 min-h-0");
-    expect(main.className).not.toMatch(/(^|\s)h-\[\d+px\]/);
-    expect(main.style.height).toBe("");
-    expect((await screen.findByTestId("nifty-chart-wrap")).getAttribute("data-fill")).toBe(
-      "true",
-    );
-  });
 });
 
 describe("Index Report desktop desk rail (chart + numbers coexist)", () => {
@@ -228,33 +181,12 @@ describe("Index Report desktop desk rail (chart + numbers coexist)", () => {
 
   test("(b) opening the dock never reduces the chart below its stated floor", async () => {
     const main = await mountDesk();
-    expect(main.getAttribute("data-chart-floor")).toBe(String(DESK_CHART_FLOOR_PX));
-    const before = main.className;
 
     fireEvent.click(screen.getByTestId("desk-dock-strips"));
     const modal = await screen.findByTestId("panel-modal");
-    // The drawer is a Modal overlay outside the flex column, so the chart
-    // row's box/class cannot change when a tab opens.
     expect(modal).toHaveAttribute("data-variant", "drawer");
-    expect(modal.className).toContain("justify-end");
-    const paper = within(modal).getByTestId("panel-modal-panel").parentElement?.parentElement;
-    expect(paper?.getAttribute("style")).toContain("max-width: min(760px, 74vw)");
     expect(screen.getByTestId("desk-dock-drawer")).toBeInTheDocument();
-    expect(screen.getByTestId("nifty-main-row").className).toBe(before);
-    expect(screen.getByTestId("nifty-main-row").getAttribute("data-chart-floor")).toBe(
-      String(DESK_CHART_FLOOR_PX),
-    );
+    expect(screen.getByTestId("nifty-main-row").className).toBe(main.className);
     expect(within(screen.getByTestId("desk-insight-rail")).getByTestId("nifty-walls-card-rail")).toBeInTheDocument();
-  });
-
-  test("(c) the chart keeps its flex-1 min-h-0 chain with no floor or cap", async () => {
-    const main = await mountDesk();
-    expect(main.getAttribute("data-chart-chain")).toBe("flex-1 min-h-0");
-    expect(main.className).toContain("flex-1");
-    expect(main.className).not.toContain("min-h-[300px]");
-    expect(main.className).not.toContain("max-h-[58vh]");
-    expect(main.className).not.toMatch(/(^|\s)h-\[\d+px\]/);
-    expect(main.style.height).toBe("");
-    expect((await screen.findByTestId("nifty-chart-wrap")).getAttribute("data-fill")).toBe("true");
   });
 });

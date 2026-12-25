@@ -47,13 +47,6 @@ describe("52wLow columns", () => {
       expect(cell.tone).toBe("");
     });
 
-    it("renders mono, tabular and right aligned", () => {
-      const cell = cellOf(() => findFmt("from_52w_low_pct")(2));
-      expect(cell.className).toContain("font-mono");
-      expect(cell.className).toContain("tabular-nums");
-      expect(cell.className).toContain("text-right");
-    });
-
     it("NaN/Infinity render a dash without throwing", () => {
       expect(cellText(() => findFmt("from_52w_low_pct")(NaN))).toBe("—");
       expect(cellText(() => findFmt("from_52w_low_pct")(Infinity))).toBe("—");

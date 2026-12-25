@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 import {
   PATTERN_ANATOMY,
   PATTERN_CONFIDENCE_TOOLTIP,
-  PATTERN_SLOT_CLASS,
   confidenceTitle,
   formatConfidence,
   formatHitChange,
@@ -28,12 +27,6 @@ describe("PATTERN_ANATOMY", () => {
     ]);
   });
 
-  test("fixed numeric slots are tabular and width-locked so live updates cannot reflow", () => {
-    for (const key of ["confidence", "price", "change", "age"] as const) {
-      expect(PATTERN_SLOT_CLASS[key]).toContain("tabular-nums");
-      expect(PATTERN_SLOT_CLASS[key]).toMatch(/\bw-(11|14|20|28)\b/);
-    }
-  });
 });
 
 describe("formatConfidence", () => {

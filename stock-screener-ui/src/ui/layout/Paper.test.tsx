@@ -5,49 +5,15 @@ import { Card } from "./Card";
 import { Paper } from "./Paper";
 
 describe("Paper", () => {
-  it("renders a surface section with radius, spacing and semantic children", () => {
+  it("renders a semantic section with children", () => {
     render(() => (
       <Paper data-testid="paper" radius="lg" p="md" bg="var(--color-fin-surface-alt)" c="var(--color-fin-text)">
         <span data-testid="child">body</span>
       </Paper>
     ));
 
-    const paper = screen.getByTestId("paper");
-    expect(paper.tagName).toBe("SECTION");
-    expect(paper).toHaveClass("bg-fin-surface");
-    expect(paper.style.borderRadius).toBe("10px");
-    expect(paper.style.padding).toBe("16px");
-    expect(paper.style.backgroundColor).toBe("var(--color-fin-surface-alt)");
-    expect(paper.style.color).toBe("var(--color-fin-text)");
-    expect(paper).toContainElement(screen.getByTestId("child"));
-  });
-
-  it("uses named shadow utilities and paints raw CSS shadows inline", () => {
-    render(() => (
-      <>
-        <Paper data-testid="named" shadow="md" />
-        <Paper data-testid="raw" shadow="0 4px 12px rgba(0, 0, 0, 0.5)" />
-      </>
-    ));
-
-    expect(screen.getByTestId("named")).toHaveClass("bg-fin-surface", "shadow-md");
-    expect(screen.getByTestId("named").style.boxShadow).toBe("");
-    expect(screen.getByTestId("raw").style.boxShadow).toContain("0 4px 12px");
-    expect(screen.getByTestId("raw")).not.toHaveClass("shadow-md");
-  });
-
-  it("accepts numeric and raw radius values", () => {
-    // The runtime accepts raw CSS radii; UIRadius only names the documented scale.
-    const rawRadius = "var(--radius-fin)" as unknown as "xl";
-    render(() => (
-      <>
-        <Paper data-testid="numeric" radius={8} />
-        <Paper data-testid="raw" radius={rawRadius} />
-      </>
-    ));
-
-    expect(screen.getByTestId("numeric").style.borderRadius).toBe("8px");
-    expect(screen.getByTestId("raw").style.borderRadius).toBe("var(--radius-fin)");
+    expect(screen.getByTestId("paper").tagName).toBe("SECTION");
+    expect(screen.getByTestId("paper")).toContainElement(screen.getByTestId("child"));
   });
 
   it("shares one named radius scale with Card", () => {

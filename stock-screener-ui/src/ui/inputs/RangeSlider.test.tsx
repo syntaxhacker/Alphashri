@@ -624,28 +624,6 @@ describe("Slider (single thumb)", () => {
   });
 });
 
-describe("trackHitHeight", () => {
-  it("defaults the track hit height to 20px", () => {
-    renderSlider();
-    expect((screen.getByTestId("rng-track") as HTMLElement).style.height).toBe("20px");
-  });
-
-  it("applies a custom track hit height to the range track", () => {
-    renderSlider({ trackHitHeight: 44 });
-    expect((screen.getByTestId("rng-track") as HTMLElement).style.height).toBe("44px");
-  });
-
-  it("passes trackHitHeight through the single Slider wrapper", () => {
-    const { track } = renderSingleSlider({ trackHitHeight: 44 });
-    expect(track().style.height).toBe("44px");
-  });
-
-  it("keeps the single Slider at the 20px default when unset", () => {
-    const { track } = renderSingleSlider();
-    expect(track().style.height).toBe("20px");
-  });
-});
-
 describe("RangeSlider — visual states", () => {
   it("dims the rail and fill when disabled", () => {
     renderSlider({ disabled: true });

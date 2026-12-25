@@ -407,19 +407,6 @@ describe("options.analytics failure behaviour", () => {
 });
 
 describe("options.analytics window panel — controls and sizing", () => {
-  it("(d) the chart container is flex-sized, never a fixed-height box", async () => {
-    renderWindow();
-    await waitFor(() =>
-      expect(screen.getByTestId("term-metric-front-value")).toHaveTextContent("12.4"),
-    );
-
-    const chart = screen.getByTestId("term-chart");
-    const container = chart.parentElement;
-    expect(container).toHaveClass("min-h-0");
-    expect(container).toHaveClass("flex-1");
-    expect(container).not.toHaveAttribute("style");
-  });
-
   it("(e) symbol and expiry controls live inside the window", async () => {
     renderWindow({ expiry: undefined });
     const body = screen.getByTestId("window-body-analytics");

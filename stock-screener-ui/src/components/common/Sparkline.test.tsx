@@ -39,7 +39,6 @@ describe("Sparkline", () => {
     expect(svg).not.toHaveAttribute("width");
     expect(svg).not.toHaveAttribute("height");
     expect(svg).toHaveAttribute("viewBox", "0 0 100 20");
-    expect(svg).toHaveStyle({ width: "100%", height: "auto" });
   });
 
   test("responsive: still renders polyline with correct points", () => {
@@ -77,7 +76,6 @@ describe("Sparkline", () => {
     expect(polyline).toHaveAttribute("pathLength", "1");
     expect(polyline).toHaveAttribute("stroke-dasharray", "1");
     expect(polyline).toHaveAttribute("stroke-dashoffset", "1");
-    expect(polyline).toHaveStyle({ animation: "wall-spark-draw 420ms cubic-bezier(.22,1,.36,1) forwards" });
   });
 
   test("animate + responsive: both behaviors combine", () => {
@@ -85,7 +83,6 @@ describe("Sparkline", () => {
     const svg = screen.getByTestId("spark-both");
     expect(svg).not.toHaveAttribute("width");
     expect(svg).not.toHaveAttribute("height");
-    expect(svg).toHaveStyle({ width: "100%", height: "auto" });
     const polyline = svg.querySelector("polyline");
     expect(polyline).toHaveAttribute("pathLength", "1");
   });

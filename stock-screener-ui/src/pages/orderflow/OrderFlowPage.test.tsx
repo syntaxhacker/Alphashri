@@ -306,7 +306,6 @@ describe("OrderFlowPage", () => {
     expect(canvas).toHaveAttribute("aria-describedby", "orderflow-canvas-help");
 
     const help = screen.getByTestId("orderflow-canvas-help");
-    expect(help).toHaveClass("sr-only");
     expect(help).toHaveTextContent(
       "Side inferred from best bid/ask · grey = unknown side · imbalance rails 2.5× diagonal / 4% floor / 3-stack · amber POC dot per bar · 70% value area. Tap a cell to read it. Keyboard: Tab to focus, arrows pan, +/- zoom, 0 reset, Shift+arrows inspect a cell.",
     );

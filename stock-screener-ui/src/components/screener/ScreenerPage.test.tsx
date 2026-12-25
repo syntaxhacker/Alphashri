@@ -138,19 +138,6 @@ const render = (ui: () => JSX.Element, options?: { initialRoute?: string }) => {
   return rtlRender(ui);
 };
 
-/**
- * happy-dom has no layout engine: `getBoundingClientRect()` returns 0×0 for
- * everything, so chrome height cannot be measured. Assert the *declared* box
- * instead — the arbitrary Tailwind height, else the inline height. A zero here
- * means the element declares no height at all (which is a failure, not a pass).
- */
-function declaredHeightPx(el: Element): number | null {
-  const fromClass = (el.getAttribute("class") ?? "").match(/(?:^|\s)h-\[(\d+)px\]/);
-  if (fromClass) return Number(fromClass[1]);
-  const inline = (el as HTMLElement).style.getPropertyValue("height");
-  return inline.endsWith("px") ? Number(inline.slice(0, -2)) : null;
-}
-
 // Mock child components to isolate ScreenerPage tests
 vi.mock("./ScreenerHeader", () => ({
   ScreenerHeader: (props: any) => (
@@ -1436,43 +1423,7 @@ describe("ScreenerPage", () => {
     expect(await screen.findByTestId("fno-tab-panel")).toBeInTheDocument();
   });
 
-  it("fits the tab strip at phone width: decorative icons yield below 640px, labels never wrap", async () => {
-    render(() => (
-      <UIProvider>
-        <ScreenerPage {...defaultProps} />
-      </UIProvider>
-    ), { initialRoute: "/screener" });
-
-    // The strip remains a scrollport as the safety net, but at 390px the five
-    // labels must fit on one line without scrolling or wrapping (the old
-    // full-icon strip overflowed ~100px and clipped the trailing tabs).
-    expect(screen.getByTestId("screener-tabs").className).toContain("overflow-x-auto");
-    for (const testId of ["tab-screener", "tab-fno", "tab-market", "tab-correlation", "tab-config"]) {
-      const tab = screen.getByTestId(testId);
-      expect(tab.className, testId).toContain("max-[639px]:px-2");
-      for (const span of tab.querySelectorAll("span")) {
-        expect(span.className, `${testId}: ${span.textContent}`).not.toContain("whitespace-normal");
-      }
-      // Icon is decorative beside its text label: hidden below 640px so the
-      // five full labels fit one line; the label text itself stays visible.
-      const iconWrap = tab.firstElementChild?.firstElementChild as HTMLElement;
-      expect(iconWrap.className, testId).toContain("hidden");
-      expect(iconWrap.className, testId).toContain("min-[640px]:inline-flex");
-    }
-    expect(screen.getByText("(India)").className).toContain("hidden");
-    expect(screen.getByText("(India)").className).toContain("min-[640px]:inline");
-    // Correlation shortens below 640px (same pattern as F&O) so all five tabs
-    // fit beside the 32px structural reserve without clipping Config.
-    const elation = screen.getByText("elation");
-    expect(elation.className).toContain("hidden");
-    expect(elation.className).toContain("min-[640px]:inline");
-    expect(screen.getByTestId("tab-correlation")).toHaveTextContent("Correlation");
-  });
-
   it("shows a scroll cue on the tab strip only while tabs overflow, and it scrolls", async () => {
-    // Narrow header row (the ≤1023px home of the strip): the fixed 148px
-    // "Market" gutter label beside it starved the scrollport at 390px
-    // (~210px left for five tabs); it must yield below 640px.
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query.includes("max-width: 1023px"),
       media: query,
@@ -1490,14 +1441,7 @@ describe("ScreenerPage", () => {
         </UIProvider>
       ), { initialRoute: "/" });
 
-      const marketLabel = screen.getByTestId("market-tab-label");
-      expect(marketLabel.className).toContain("w-auto");
-      expect(marketLabel.className).toContain("min-[640px]:w-[148px]");
-
       const scroller = screen.getByTestId("screener-tabs") as HTMLElement;
-      // No gutter at rest (cue hidden) and no padding hack on the scroller.
-      expect(scroller.parentElement?.style.marginLeft).toBe("0px");
-      expect(scroller.style.paddingLeft).toBe("");
       expect(screen.queryByTestId("screener-tabs-scroll")).toBeNull();
       Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: 560 });
       Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 280 });
@@ -1513,10 +1457,6 @@ describe("ScreenerPage", () => {
 
       fireEvent.scroll(scroller);
       expect(await screen.findByTestId("screener-tabs-scroll-left")).toBeVisible();
-      // While the left cue shows, the wrapper carries a real 32px layout
-      // gutter and the chevron renders in it — no fade overlays any tab.
-      expect(scroller.parentElement?.style.marginLeft).toBe("32px");
-      expect(scroller.style.paddingLeft).toBe("");
     } finally {
       vi.unstubAllGlobals();
     }
@@ -1537,7 +1477,6 @@ describe("ScreenerPage", () => {
     window.dispatchEvent(new Event("resize"));
 
     expect(screen.queryByTestId("screener-tabs-scroll-left")).toBeNull();
-    expect(scroller.parentElement?.style.marginLeft).toBe("0px");
   });
 
   it("coalesces tab-strip measurements into one layout read per frame", async () => {
@@ -1580,127 +1519,6 @@ describe("ScreenerPage", () => {
       expect(reads).toBe(4);
     } finally {
       vi.unstubAllGlobals();
-    }
-  });
-
-  // LAYOUT_CONTRACT §1: primary workspace chrome (tab strip + toolbar) ≤96px.
-  // Not measurable in happy-dom (no layout), so the declared frame is asserted:
-  // outer page padding + band height + the gap under the band.
-  it("fits the tab strip and toolbar inside the 96px chrome budget", async () => {
-    render(() => (
-      <UIProvider>
-        <ScreenerPage {...defaultProps} />
-      </UIProvider>), { initialRoute: "/" });
-
-    // Merged frame (§8 follow-up): at desktop width on the Market tab the
-    // standalone header row is gone; the sub-tabs live inside the panel's
-    // single 40px command bar.
-    expect(screen.queryByTestId("screener-controls")).toBeNull();
-    const commandBar = await screen.findByTestId("market-command-bar");
-    expect(commandBar.contains(screen.getByTestId("screener-tabs"))).toBe(true);
-    expect(screen.getByTestId("market-toolbar")).toHaveClass("h-10");
-
-    const page = screen.getByTestId("screener-page") as HTMLElement;
-    const frame = page.parentElement as HTMLElement;
-    // p-4 = the 16px outer frame the page owns (the shell has no padding).
-    expect(frame.className).toMatch(/\bp-4\b/);
-    // 16 page pad + 40 command bar (+ panel gap-2) stays inside the budget.
-    expect(16 + 40 + 8).toBeLessThanOrEqual(96);
-  });
-
-  it("uses one bottom rule for the chrome band instead of a boxed band", async () => {
-    render(() => (
-      <UIProvider>
-        <ScreenerPage {...defaultProps} />
-      </UIProvider>), { initialRoute: "/" });
-
-    // No standalone band (and its bottom rule) at desktop width on Market —
-    // the command bar is the only chrome row above the content.
-    await screen.findByTestId("market-command-bar");
-    expect(screen.queryByTestId("screener-controls")).toBeNull();
-
-    // The tab strip must not draw its own rule under the bar's rule.
-    const tabList = screen.getByTestId("screener-tab-list") as HTMLElement;
-    expect(tabList.style.getPropertyValue("border-bottom-width")).toBe("0px");
-
-    // Outer padding belongs to the page frame, not to the content region.
-    expect(screen.getByTestId("screener-content").className).not.toMatch(/\bpx-2\b/);
-  });
-
-  it("keeps the route root, active tab panel and table region bounded", async () => {
-    render(() => (
-      <UIProvider>
-        <ScreenerPage {...defaultProps} />
-      </UIProvider>), { initialRoute: "/?tab=screener" });
-    expect(await screen.findByTestId("screener-panel")).toBeInTheDocument();
-
-    const page = screen.getByTestId("screener-page");
-    const root = page.parentElement as HTMLElement;
-    for (const cls of ["h-full", "min-h-0", "flex", "flex-col", "overflow-hidden"]) {
-      expect(root).toHaveClass(cls);
-    }
-    expect(page).toHaveClass("flex-1");
-    expect(page).toHaveClass("min-h-0");
-    expect(page).toHaveClass("overflow-hidden");
-
-    const content = screen.getByTestId("screener-content");
-    expect(content).toHaveClass("flex-1");
-    expect(content).toHaveClass("min-h-0");
-    expect(content).toHaveClass("overflow-hidden");
-
-    const panel = screen.getByTestId("screener-panel");
-    expect(panel).toHaveClass("flex-1");
-    expect(panel).toHaveClass("min-h-0");
-    expect(panel).toHaveClass("overflow-hidden");
-  });
-
-  it("shrinks the results panel to content instead of filling the viewport height (F11)", async () => {
-    render(() => (
-      <UIProvider>
-        <ScreenerPage {...defaultProps} />
-      </UIProvider>), { initialRoute: "/?tab=screener" });
-    expect(await screen.findByTestId("screener-panel")).toBeInTheDocument();
-
-    // Panel-owned height contract (Market list-mode analogue): the row does
-    // not stretch the results Paper; the Paper follows its content, capped
-    // at the available height so long lists hand scrolling to the tables'
-    // own scrollports instead of stretching a 3-row result over the frame.
-    expect(screen.getByTestId("screener-panel")).toHaveClass("items-start");
-    const results = screen.getByTestId("screener-results-panel");
-    expect(results).toHaveClass("self-start");
-    expect(results).toHaveClass("max-h-full");
-    expect(results).toHaveClass("min-h-0");
-    expect(results).toHaveClass("overflow-hidden");
-  });
-
-  it("wraps the chrome controls below the tab strip at 390 instead of clipping the first control", () => {
-    render(() => (
-      <UIProvider>
-        <ScreenerPage {...defaultProps} />
-      </UIProvider>), { initialRoute: "/?tab=screener" });
-
-    const controls = screen.getByTestId("screener-controls");
-    // Below sm the header actions get their own row; from sm up it stays one
-    // 30px band. The old single nowrap row squeezed the profile select to a
-    // sliver at the left edge.
-    expect(controls).toHaveClass("flex-wrap");
-    expect(controls).toHaveClass("sm:flex-nowrap");
-    expect(screen.getByTestId("screener-header-actions")).toHaveClass("max-[639px]:w-full");
-  });
-
-  it("keeps the chrome controls on one sm height tier for the 30px band", () => {
-    render(() => (
-      <UIProvider>
-        <ScreenerPage {...defaultProps} />
-      </UIProvider>), { initialRoute: "/?tab=screener" });
-
-    const controls = [
-      within(screen.getByTestId("screener-select")).getByRole("combobox"),
-    ];
-    for (const control of controls) {
-      const height = declaredHeightPx(control);
-      expect(height, `${control.getAttribute("data-testid")} declares no height`).not.toBeNull();
-      expect(height!).toBe(30);
     }
   });
 

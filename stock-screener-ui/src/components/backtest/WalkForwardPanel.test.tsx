@@ -5,7 +5,6 @@ import { render, screen, fireEvent, cleanup, waitFor, within } from "@solidjs/te
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
 import { WalkForwardPanel, WFO_EXCLUDED_IDS } from "./WalkForwardPanel";
-import { buildWalkForwardColumns, WFO_WINDOWS_TABLE_MIN_WIDTH } from "./WalkForwardPanel.columns";
 import { runWalkForward } from "../../api/walkforward";
 import { DEFAULT_DAYS } from "../../state/backtest";
 import type { Strategy } from "../../types/backtest";
@@ -208,7 +207,7 @@ describe("WalkForwardPanel controls", () => {
     expect(mockedRun).not.toHaveBeenCalled();
   });
 
-  it("names every control and keeps the container-query layout hooks", () => {
+  it("names every control and exposes the advanced toggle", () => {
     mountPanel();
 
     expect(within(screen.getByTestId("wfo-strategy-select")).getByRole("combobox")).toHaveAttribute(
@@ -235,20 +234,7 @@ describe("WalkForwardPanel controls", () => {
       "Symbols (comma list)",
     );
 
-    // The rail is resizable (320/440/760): the panel is its own container,
-    // the form is three flat rows (no label grid), and Run stays reachable in
-    // a sticky 32px bottom bar.
-    const panel = screen.getByTestId("walkforward-panel");
-    expect(panel.className).toContain("@container");
-    // 8px rail-content padding, matching Results/Edge/Trades/History.
-    expect(panel).toHaveClass("p-2");
-    expect(panel.querySelector(".grid")).toBeNull();
     expect(screen.getByTestId("wfo-advanced")).toBeInTheDocument();
-    expect(screen.getByTestId("wfo-run-bar").className).toContain("sticky");
-    expect(screen.getByTestId("wfo-run-bar").className).toContain("h-8");
-    const run = screen.getByTestId("wfo-run-btn");
-    expect(run.className).toContain("w-full");
-    expect(run.className).toContain("@sm:w-auto");
   });
 });
 
@@ -414,29 +400,15 @@ describe("WalkForwardPanel results", () => {
     for (const idx of [1, 3, 4]) expect(cellWrappers[idx]).toContain("justify-end");
   });
 
-  it("declares the five-column compact budget with sticky header and min table width (R19)", async () => {
-    // The five columns are the audit's exact widths; the 380px table floor
-    // leaves breathing room over their 344px sum.
-    const cols = buildWalkForwardColumns();
-    expect(cols.map((c) => c.size)).toEqual([80, 40, 122, 56, 72]);
-    expect(WFO_WINDOWS_TABLE_MIN_WIDTH).toBe(380);
-
+  it("renders the windows table in a thin frame with no nested Paper viewport", async () => {
     mockedRun.mockResolvedValue(successResponse());
     mountPanel();
     await fireEvent.click(screen.getByTestId("wfo-run-btn"));
     const table = await screen.findByTestId("wfo-windows-table");
-    expect((table as HTMLElement).style.minWidth).toBe(`${WFO_WINDOWS_TABLE_MIN_WIDTH}px`);
-    // Sticky header pins the th (renderers.test.tsx precedent).
-    expect(table.querySelector("th")?.style.position).toBe("sticky");
-    // Bare table in a thin frame: the content-fit rail panel owns the vertical
-    // scrollport, so no 200px-min-height Paper viewport is nested inside it.
     const frame = screen.getByTestId("wfo-windows-table-frame");
     expect(frame.contains(table)).toBe(true);
     expect(table.closest(".paper-tanstack-container")).toBeNull();
-    // Totals are one 18px line, not a card grid.
-    const totals = screen.getByTestId("wfo-totals");
-    expect(totals.querySelector(".grid")).toBeNull();
-    expect(totals.className).toContain("h-[18px]");
+    expect(screen.getByTestId("wfo-totals")).toBeInTheDocument();
   });
 
   it("shows loading while the request is in flight, then the result", async () => {

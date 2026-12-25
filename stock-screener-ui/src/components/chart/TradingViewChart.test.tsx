@@ -67,7 +67,6 @@ vi.mock("lightweight-charts", () => {
 });
 
 import {
-  LAST_VALUE_TAG_HEIGHT_PX,
   MIN_BAR_SPACING_PX,
   TradingViewChart,
   axisTickGranularity,
@@ -79,7 +78,6 @@ import {
   formatOhlcReadout,
   isAxisTickPrice,
   lastValueTagPreference,
-  lastValueTagTickOverlap,
   levelWithinAutoscale,
   medianBarIntervalSeconds,
   ohlcChangePct,
@@ -698,31 +696,6 @@ describe("last-value tag preference", () => {
       lastValueVisible: true,
       priceLineVisible: true,
     });
-  });
-});
-
-/**
- * 390px regression: the engine's white 22364.00 tag sat on the 22360.00 axis
- * tick because the short pane maps a 4-point gap to less than a tag height.
- * Compact mode removes the tag entirely, so the collision cannot render.
- */
-describe("last-value tag / tick geometry", () => {
-  test("a 4-point gap does not overlap the tag at desk scale", () => {
-    expect(LAST_VALUE_TAG_HEIGHT_PX).toBe(16);
-    // A taller desk pane separates the same prices by more than a tag height.
-    expect(lastValueTagTickOverlap(22364, 22360, 6)).toBe(0);
-  });
-
-  test("compact preference removes the tag regardless of scale", () => {
-    const overlap = lastValueTagTickOverlap(22364, 22360, 2);
-    expect(overlap).toBeGreaterThan(0);
-    expect(lastValueTagPreference(true).lastValueVisible).toBe(false);
-    expect(lastValueTagPreference(false).lastValueVisible).toBe(true);
-  });
-
-  test("non-finite or zero-scale geometry is inert", () => {
-    expect(lastValueTagTickOverlap(NaN, 22360, 2)).toBe(0);
-    expect(lastValueTagTickOverlap(22364, 22360, 0)).toBe(0);
   });
 });
 

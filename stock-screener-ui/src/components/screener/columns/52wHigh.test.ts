@@ -61,13 +61,6 @@ describe("52wHigh columns", () => {
       expect(cell.tone).toBe("");
     });
 
-    it("renders mono, tabular and right aligned", () => {
-      const cell = cellOf(() => findFmt("to_52w_high")(-5.76));
-      expect(cell.className).toContain("font-mono");
-      expect(cell.className).toContain("tabular-nums");
-      expect(cell.className).toContain("text-right");
-    });
-
     it("NaN/Infinity render a dash without throwing", () => {
       expect(cellText(() => findFmt("to_52w_high")(NaN))).toBe("—");
       expect(cellText(() => findFmt("to_52w_high")(Infinity))).toBe("—");

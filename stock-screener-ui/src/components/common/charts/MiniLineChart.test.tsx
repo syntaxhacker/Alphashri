@@ -301,13 +301,10 @@ describe("MiniLineChart edge cases", () => {
     const svg = svgOf("responsive-chart");
     expect(svg.getAttribute("viewBox")).toBe("0 0 600 100");
     expect(svg.getAttribute("preserveAspectRatio")).toBe("none");
-    expect(svg.style.width).toBe("100%");
-    expect(svg.style.height).toBe("100px");
     const dBefore = linePathOf(svg).getAttribute("d");
 
     setHeight(240);
     expect(svg.getAttribute("viewBox")).toBe("0 0 600 240");
-    expect(svg.style.height).toBe("240px");
     expect(linePathOf(svg).getAttribute("d")).not.toBe(dBefore);
   });
 

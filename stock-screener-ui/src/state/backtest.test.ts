@@ -401,6 +401,85 @@ describe("setSelectedVariation", () => {
     const state = getState();
     expect(state.selectedVariation).toBe("nonexistent");
   });
+
+  it("merges seeded C04 params_json into run params without leaking locked", () => {
+    const seeded = {
+      risk_reward: "1:2",
+      min_day_return_pct: 1.0,
+      exit_on_reverse_cross: false,
+      trail_arm_pct: 0.2,
+      trail_giveback_pct: 0.1,
+      timeframe: 5,
+      trade_size: 100,
+      cooldown_bars: 3,
+      capital: 100000,
+      locked: true,
+    };
+    setVariations([{
+      id: "v-c04",
+      internal_id: 42,
+      name: "EMA 9/21 C04 (1:2)",
+      strategy_type: "ema_cross",
+      description: "",
+      is_template: true,
+      is_default: false,
+      params_json: seeded,
+    }]);
+    setSelectedVariation("42");
+
+    const state = getState();
+    expect(state.selectedVariation).toBe("42");
+    expect(state.selectedStrategy).toBe("ema_cross");
+    expect(state.params.risk_reward).toBe("1:2");
+    expect(state.params.min_day_return_pct).toBe(1.0);
+    expect(state.params.exit_on_reverse_cross).toBe(false);
+    expect(state.params.trail_arm_pct).toBe(0.2);
+    expect(state.params.trail_giveback_pct).toBe(0.1);
+    expect(state.params.timeframe).toBe(5);
+    expect(state.params.trade_size).toBe(100);
+    expect(state.params.cooldown_bars).toBe(3);
+    expect(state.params.capital).toBe(100000);
+    expect(state.params.ema_fast_period).toBe(9);
+    expect(state.params.ema_slow_period).toBe(21);
+    expect(state.params.enable_shorts).toBe(false);
+    expect(state.params.locked).toBeUndefined();
+  });
+
+  it("accepts params_json as a JSON string and keeps parity for variations without params_json", () => {
+    setVariations([{
+      id: "v-c04-str",
+      internal_id: 43,
+      name: "EMA 9/21 C04 (1:2)",
+      strategy_type: "ema_cross",
+      description: "",
+      is_template: true,
+      is_default: false,
+      params_json: JSON.stringify({ risk_reward: "1:2", capital: 250000, locked: true }),
+    }, {
+      id: "v-plain",
+      internal_id: 44,
+      name: "EMA 8/20",
+      strategy_type: "ema_cross",
+      description: "",
+      is_template: false,
+      is_default: false,
+      ema_fast_period: 8,
+      ema_slow_period: 20,
+    }]);
+    setSelectedVariation("43");
+    expect(getState().params.risk_reward).toBe("1:2");
+    expect(getState().params.capital).toBe(250000);
+    expect(getState().params.locked).toBeUndefined();
+
+    setSelectedVariation("44");
+    const plain = getState().params;
+    expect(plain.ema_fast_period).toBe(8);
+    expect(plain.ema_slow_period).toBe(20);
+    expect(plain.risk_reward).toBeUndefined();
+    expect(plain.capital).toBeUndefined();
+    expect(plain.locked).toBeUndefined();
+    expect(plain.min_day_return_pct).toBe(1.0);
+  });
 });
 
 describe("setSelectedStrategy", () => {
