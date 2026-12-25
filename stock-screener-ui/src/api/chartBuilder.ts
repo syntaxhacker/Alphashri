@@ -420,7 +420,7 @@ export function chartTradesToTrades(chartTrades: ChartTrade[], fallbackTrades?: 
 
   chartTrades.forEach((raw, idx) => {
     if (!isRecord(raw)) return;
-    const marker = raw as unknown as LooseTrade;
+    const marker = raw as unknown as LooseTrade & { price?: number; time?: string };
     const inner = unwrapTrade(marker);
     const type = marker.type;
     const id = typeof marker.trade_id === "number" && Number.isFinite(marker.trade_id)
