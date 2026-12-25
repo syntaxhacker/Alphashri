@@ -169,6 +169,16 @@ WEEK42_EXIT_TIME_KEYS = ("exit_date",)
 
 _VALID_SIDES = ("LONG", "SHORT")
 
+# Optional additive metrics emitted by candle_engine._enrich_trade_record
+# and consumed by the backtest UI. Absent/None is fine; a present value must
+# be finite so blank/₹NaN rows never reach the UI.
+_ADDITIVE_METRIC_KEYS = (
+    "capital", "points", "ticks", "price_points", "risk_points",
+    "reward_points", "lots", "risk_reward", "sl_points", "tp_points",
+)
+_ADDITIVE_METRIC_POSITIVE = frozenset({"capital", "lots", "risk_reward"})
+_ADDITIVE_METRIC_NON_NEGATIVE = frozenset({"ticks"})
+
 _PROFILES = {
     "core": {
         "required_numeric": CORE_REQUIRED_NUMERIC,
@@ -300,6 +310,57 @@ def _check_optional_str(trade, key, where, idx, *, time_keys=(), require_side_vo
             )
 
 
+def _check_optional_additive_metrics(trade, where: str, idx: int) -> None:
+    for key in _ADDITIVE_METRIC_KEYS:
+        if key not in trade or trade[key] is None:
+            continue
+        _check_number(trade[key], where, key, idx)
+        value = trade[key]
+        if key in _ADDITIVE_METRIC_POSITIVE and value <= 0:
+            raise ValueError(
+                f"{where} trades[{idx}].{key}: must be positive, got {value!r}"
+            )
+        if key in _ADDITIVE_METRIC_NON_NEGATIVE and value < 0:
+            raise ValueError(
+                f"{where} trades[{idx}].{key}: must be non-negative, got {value!r}"
+            )
+
+
+def _check_pnl_sign_consistency(trade, where: str, idx: int) -> None:
+    gross = trade["gross_pnl"]
+    costs = trade["trading_costs"]
+    net = trade["net_pnl"]
+    if costs < -0.05:
+        raise ValueError(
+            f"{where} trades[{idx}].trading_costs: negative costs {costs!r}"
+        )
+    if net > gross + 0.05:
+        raise ValueError(
+            f"{where} trades[{idx}].net_pnl: {net!r} exceeds gross_pnl {gross!r} "
+            f"with non-negative trading_costs {costs!r}"
+        )
+    side = trade.get("side")
+    if not isinstance(side, str) or side.strip().upper() not in _VALID_SIDES:
+        return
+    side_norm = side.strip().upper()
+    move = (
+        trade["exit_price"] - trade["entry_price"] if side_norm == "LONG"
+        else trade["entry_price"] - trade["exit_price"]
+    )
+    expected_gross = move * trade["quantity"]
+    # Builders round entry/exit to 2 dp while some goldens retain unrounded
+    # gross PnL; allow ~0.015 price units per share plus a paisa of noise.
+    tol = max(0.05, 0.015 * abs(trade["quantity"]), abs(expected_gross) * 1e-9)
+    if (expected_gross > tol and gross < -tol) or (
+        expected_gross < -tol and gross > tol
+    ):
+        raise ValueError(
+            f"{where} trades[{idx}].gross_pnl: sign contradicts {side_norm} "
+            f"move {move!r} * quantity {trade['quantity']!r} "
+            f"(expected ~{expected_gross!r}, got {gross!r})"
+        )
+
+
 def validate_trades(trades, context: str = ""):
     """Validate an adapter return value against the trades contract.
 
@@ -312,8 +373,9 @@ def validate_trades(trades, context: str = ""):
     element, str/bool where a number belongs, non-str time/side/reason)
     and ``ValueError`` for missing required keys, non-finite numbers,
     empty/unparseable times, bad side vocabulary, unknown context,
-    non-positive quantity/prices, exit-before-entry times, and duplicate
-    trades (same entry/exit times, prices, quantity and PnL).
+    non-positive quantity/prices, non-finite or non-positive additive metrics,
+    gross PnL sign contradiction with side/prices, exit-before-entry times,
+    and duplicate trades (same entry/exit times, prices, quantity and PnL).
     """
     profile_name = profile_for_context(context)  # ValueError on bad context
     profile = _PROFILES[profile_name]
@@ -378,6 +440,8 @@ def validate_trades(trades, context: str = ""):
             _check_required_str(
                 trade, key, where, idx, time_keys, profile["require_side_vocab"]
             )
+        _check_pnl_sign_consistency(trade, where, idx)
+        _check_optional_additive_metrics(trade, where, idx)
 
         entry_dt = _parse_time_value(trade[entry_key])
         exit_dt = _parse_time_value(trade[exit_key])

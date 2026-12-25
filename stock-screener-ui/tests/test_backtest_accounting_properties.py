@@ -146,10 +146,9 @@ def test_known_legacy_trade_row_rounding_is_within_a_paisa():
     assert abs(rec["net_pnl"] - (rec["gross_pnl"] - rec["trading_costs"])) <= 0.01
 
 
-def test_zero_quantity_row_is_flat():
-    rec = build_trade_record(100.0, 120.0, ENTRY, ENTRY + timedelta(minutes=5), 0, "LONG", "EOD")
-    assert (rec["quantity"], rec["gross_pnl"], rec["trading_costs"], rec["net_pnl"]) == (0, 0.0, 0.0, 0.0)
-    assert rec["net_pnl_pct"] == 0.0
+def test_zero_quantity_row_is_rejected():
+    with pytest.raises(ValueError):
+        build_trade_record(100.0, 120.0, ENTRY, ENTRY + timedelta(minutes=5), 0, "LONG", "EOD")
 
 
 def test_negative_quantity_is_booked_as_magnitude():

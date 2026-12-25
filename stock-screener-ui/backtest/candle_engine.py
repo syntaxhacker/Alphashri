@@ -24,6 +24,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import math
+import numbers
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -556,6 +557,20 @@ def _gross_pnl_pct(entry, exit_, qty, side) -> float:
     return ((entry - exit_) if side == "SHORT" else (exit_ - entry)) / entry * 100
 
 
+def _require_finite_real(value, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        raise TypeError(
+            f"build_trade_record: {label} must be a real number, "
+            f"got {type(value).__name__} {value!r}"
+        )
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(
+            f"build_trade_record: {label} must be finite, got {value!r}"
+        )
+    return number
+
+
 def build_trade_record(entry_price, exit_price, entry_time, exit_time, qty, side, exit_reason, extra=None, sl_price=None, tp_price=None, *, params=None) -> dict:
     """Build a trade record field-for-field compatible with the legacy builder.
 
@@ -572,6 +587,22 @@ def build_trade_record(entry_price, exit_price, entry_time, exit_time, qty, side
     capital/risk-reward/points/ticks fields (see ``_enrich_trade_record``)
     without changing the default output shape any parity golden depends on.
     """
+    entry_px = _require_finite_real(entry_price, "entry_price")
+    exit_px = _require_finite_real(exit_price, "exit_price")
+    qty_abs = abs(_require_finite_real(qty, "qty"))
+    if entry_px <= 0:
+        raise ValueError(
+            f"build_trade_record: entry_price must be positive, got {entry_price!r}"
+        )
+    if exit_px <= 0:
+        raise ValueError(
+            f"build_trade_record: exit_price must be positive, got {exit_price!r}"
+        )
+    if qty_abs <= 0:
+        raise ValueError(
+            f"build_trade_record: qty must be non-zero, got {qty!r}"
+        )
+
     if side == "SHORT":
         gross_pnl = (entry_price - exit_price) * abs(qty)
         gross_pnl_pct = ((entry_price - exit_price) / entry_price) * 100 if entry_price > 0 else 0.0
