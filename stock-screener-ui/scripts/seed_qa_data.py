@@ -275,7 +275,8 @@ STRATEGIES = [
             'Locked portfolio alpha: 100% exposure except 0% cash when the equal-weight NIFTY50 '
             'basket drawdown from its trailing 120-session peak is in [2%,6%), month-start rebalance. '
             '6Y (2190d): +₹19,238,955 vs buy & hold +₹15,096,347 (Δ +₹4,142,608), Sharpe 2.09, '
-            'MDD −11.18%. Train/test split validated; do not tweak params.'
+            'MDD −11.18%. BSE = 35.4% of net P&L, but relative alpha survives ex-BSE/ex-top-5 '
+            '(+₹1.19L/+₹9.29L, positive in train+test). Portfolio-level basket overlay only; do not tweak params.'
         ),
         'params_json': '{"locked":true,"timeframe":1440,"days":2190,"lookback_peak":120,"dd_low_pct":2.0,"dd_high_pct":6.0,"rebalance":"month_start"}',
     },
@@ -286,7 +287,9 @@ STRATEGIES = [
         'description': (
             'Locked portfolio alpha: 12-month momentum, skip last 5 sessions, 5-day rebalance, '
             'top K=10 full-capital. 6Y (2190d): +₹17,911,134 vs buy & hold +₹15,096,347 '
-            '(Δ +₹2,814,787), Sharpe 1.47, MDD −20.15%. Train/test split validated; do not tweak params.'
+            '(Δ +₹2,814,787), Sharpe 1.47, MDD −20.15%. Train/test validated, but outlier-dependent: '
+            'BSE = 29.8% of net P&L; alpha turns −₹523,384 when the top 5 winners are excluded. '
+            'Portfolio-level only, not a small-book prescription; do not tweak params.'
         ),
         'params_json': '{"locked":true,"timeframe":1440,"days":2190,"lookback":252,"skip_recent":5,"rebalance_every":5,"top_k":10}',
     },

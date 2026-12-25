@@ -403,6 +403,39 @@ def chart_contribution():
     return svg(W, H0, "".join(out), "Top 10 and bottom 5 per-symbol contribution for DD-dip band")
 
 
+# ---------------------------------------------------------------- 9. outlier robustness
+def chart_outlier():
+    W, H0 = 1120, 300
+    x0, x1, y0, y1 = 74, 1060, 42, 220
+    rows = {r["subset"]: r for r in D["outlier_robustness"]}
+    labels = [("all50", "All 50"), ("no_BSE", "Ex-BSE"), ("no_top3", "Ex-top 3"), ("no_top5", "Ex-top 5")]
+    Y = my(-1.5e6, 4.5e6, y1, y0)
+    out = [text(14, 20, "Net alpha vs buy-and-hold after removing the biggest winners (₹ Cr) — DD-dip survives, rotation breaks",
+                size=12, fill=INK, weight=600)]
+    for v in (-1e6, 0, 1e6, 2e6, 3e6, 4e6):
+        yy = Y(v)
+        out.append(line(x0, yy, x1, yy, stroke="#94a3b8" if v == 0 else GRID, w=1.1 if v == 0 else 0.8))
+        out.append(text(x0 - 8, yy + 4, f"{v / 1e7:+.1f}" if v else "0", size=10, anchor="end"))
+    gw = (x1 - x0) / len(labels)
+    bw = 56
+    for gi, (key, label) in enumerate(labels):
+        cx = x0 + gw * (gi + 0.5)
+        out.append(text(cx, y1 + 20, label, size=11, fill=INK, anchor="middle", weight=650))
+        for si, (strat, color) in enumerate((("dd_dip_band", BLUE), ("momentum12_rotation", ORANGE))):
+            r = [x for x in D["outlier_robustness"] if x["subset"] == key and x["strategy"] == strat][0]
+            v = r["alpha"]
+            bx = cx + (si - 0.5) * (bw + 10) - bw / 2
+            by = Y(max(v, 0))
+            out.append(rect(bx, by, bw, abs(Y(v) - Y(0)), color, rx=2, opacity=0.88))
+            out.append(text(bx + bw / 2, by - 6 if v >= 0 else by + abs(Y(v) - Y(0)) + 12,
+                            f"{v / 1e7:+.2f}Cr", size=9.8, fill=color,
+                            anchor="middle", weight=700))
+    out.append(frame(x0, y0, x1, y1))
+    out.append(legend(x0 + 8, H0 - 18, [("DD-dip band overlay", BLUE, None),
+                                        ("12M momentum rotation K10", ORANGE, None)]))
+    return svg(W, H0, "".join(out), "Net alpha versus buy-and-hold after excluding BSE and top winners")
+
+
 # ---------------------------------------------------------------- HTML
 def styled_table(headers, rows, cls=""):
     th = "".join(f"<th>{esc(h)}</th>" for h in headers)
@@ -455,6 +488,17 @@ def build():
     dd_switches = [t for t in DD["trades"] if t["action"] == "switch"]
     switch_rows = [(t["date"], f"{t['exposure_before'] * 100:.0f}% → {t['exposure_after'] * 100:.0f}%",
                     inr(t["turnover"], 2), f"₹{t['costs']:,.0f}") for t in dd_switches]
+
+    outlier_rows = []
+    for lbl, key in (("All 50", "all50"), ("Ex-BSE (49)", "no_BSE"),
+                     ("Ex top 3: BSE, BEL, TRENT (47)", "no_top3"),
+                     ("Ex top 5: +ETERNAL, ADANIENT (45)", "no_top5")):
+        d_row = [r for r in D["outlier_robustness"] if r["subset"] == key and r["strategy"] == "dd_dip_band"][0]
+        m_row = [r for r in D["outlier_robustness"] if r["subset"] == key and r["strategy"] == "momentum12_rotation"][0]
+        outlier_rows.append((lbl, inr(d_row["hold"], 2), f"{d_row['alpha'] / 1e5:+,.1f}L",
+                             f"{d_row['train_alpha'] / 1e5:+,.1f}L / {d_row['test_alpha'] / 1e5:+,.1f}L",
+                             f"{m_row['alpha'] / 1e5:+,.1f}L",
+                             f"{m_row['train_alpha'] / 1e5:+,.1f}L / {m_row['test_alpha'] / 1e5:+,.1f}L"))
 
     html_out = f"""<!DOCTYPE html>
 <html lang="en">
@@ -567,7 +611,15 @@ footer{{border-top:1px solid var(--border);margin-top:44px;padding-top:16px;colo
 </section>
 
 <section>
-<h2><span class="no">10</span>No look-ahead: causality probes</h2>
+<h2><span class="no">10</span>Outlier robustness: how much is just BSE?</h2>
+<p>BSE rose <strong>+6,105.8% (62×)</strong> in six years — <strong>40.4%</strong> of equal-weight buy-and-hold's entire ₹15.10Cr net, 35.4% of DD-dip's net, and 29.8% of momentum rotation's net. Re-running the production engine on reduced universes (removing BSE, then the top 3, then the top 5 winners) separates a real relative edge from riding one anomaly:</p>
+<figure>{chart_outlier()}<figcaption>Net alpha over the corresponding buy-and-hold on each reduced universe. DD-dip's relative alpha stays positive in every case; 12M rotation's alpha collapses and turns negative once the top 5 winners are removed.</figcaption></figure>
+{styled_table(["Universe", "Buy & hold", "DD-dip alpha", "DD train / test alpha", "Mom alpha", "Mom train / test alpha"], outlier_rows)}
+<div class="callout warn"><strong>Honest implication.</strong> Absolute returns on all 50 names are dominated by a handful of 10–60× outliers, so none of these numbers should be read as "beat the market on your own two stocks." DD-dip's <em>relative</em> timing effect survives removing BSE and the top 5 (alpha +₹41.4L → +₹9.3L, positive in both train and held-out), but Sharpe falls 2.09 → 1.56. 12M rotation is largely a "catch the big winners" strategy: it still beats hold without BSE, but loses in both splits once the top 5 are excluded. Both are portfolio-level diagnostic tools, <em>not</em> small-book trading prescriptions.</div>
+</section>
+
+<section>
+<h2><span class="no">11</span>No look-ahead: causality probes</h2>
 {styled_table(["Probe", "Corruption applied to future bars only", "Pre-cutoff diff", "Result"], [
  ("DD-dip band", "+37% shock to all closes after 2024-06-28 (bar 869)", "₹0.00 equity, exposure decisions identical", "PASS"),
  ("12M rotation", "all-future + one-bar shocks at 2022-06-30, 2024-01-02, 2025-06-30", "₹0.00 score and equity diff; rebalance decisions identical", "PASS (8/8)"),
