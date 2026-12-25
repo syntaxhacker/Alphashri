@@ -239,7 +239,7 @@ STRATEGIES = [
         'name': 'EMA 9/21 C04 (1:2)',
         'strategy_type': 'EMA_CROSS',
         'template_name': 'EMA 9/21 Cross Template',
-        'description': 'Locked C04 EMA 9/21 1:2 variation: verified 62.45% net win rate / PF 1.269 on 261 trades across all 50 NIFTY50 stocks. Do not tweak params.',
+        'description': 'Locked C04 EMA 9/21 1:2 variation. 90d: 62.45% WR / PF 1.269 / +₹26,358. Full ~5y (2022-2026, 3515 trades): 49.16% WR / PF 0.749 / −₹369,312 — loses over full history and trails buy-and-hold. Do not tweak params.',
         'ema_fast_period': 9,
         'ema_slow_period': 21,
         'sl_pct': 1.0,
@@ -251,7 +251,7 @@ STRATEGIES = [
         'name': 'EMA 9/21 C04+ (1:2)',
         'strategy_type': 'EMA_CROSS',
         'template_name': 'EMA 9/21 Cross Template',
-        'description': 'Locked C04+ EMA 9/21 1:2 variation: loosened for more trades, validated 780 trades / 50.77% net win rate / PF 1.579 on 50 NIFTY50 stocks, beat buy-and-hold equal-cap. Do not tweak params.',
+        'description': 'Locked C04+ EMA 9/21 1:2 variation (loosened). 90d: 780 trades / 50.77% WR / PF 1.579 / +₹272,639 (equal-cap +₹59,129). Full ~5y (10973 trades): 43.36% WR / PF 0.896 / −₹670,290 — loses over full history and trails equal-cap buy-and-hold. Do not tweak params.',
         'ema_fast_period': 9,
         'ema_slow_period': 21,
         'sl_pct': 1.0,
@@ -263,7 +263,7 @@ STRATEGIES = [
         'name': 'EMA 9/21 LongHold 1D (1:2)',
         'strategy_type': 'EMA_CROSS_DAILY',
         'template_name': 'EMA 9/21 Cross Template',
-        'description': 'Locked EMA 9/21 LongHold 1D (1:2) variation: 63 trades / 76.19% net win rate / PF 14.12 / +₹539,172 fixed net P&L with 76% lower costs (₹7,833) and 7.14-day avg hold on 1D long-only bars. Do not tweak params.',
+        'description': 'Locked EMA 9/21 LongHold 1D (1:2) variation. 90d: 63 trades / 76.19% WR / PF 14.12 / +₹539,172 fixed with 76% lower costs (₹7,833). Full ~6y (1419 trades): 56.24% WR / PF 1.598 / +₹2,061,037 fixed (+₹1,159,854 eq) — only profitable EMA variant, but trails equal-cap buy-and-hold (+₹15,096,347 / +301.93%). Do not tweak params.',
         'ema_fast_period': 9,
         'ema_slow_period': 21,
         'sl_pct': 3.0,
@@ -408,6 +408,9 @@ def create_strategies(db) -> Dict[str, StrategyConfig]:
             if s_config.get('params_json') and existing.strategy_type != s_config['strategy_type']:
                 existing.strategy_type = s_config['strategy_type']
                 updated_fields.append('strategy_type')
+            if s_config.get('params_json') and existing.description != s_config.get('description', ''):
+                existing.description = s_config.get('description', '')
+                updated_fields.append('description')
             # Locked variations keep canonical SL/TP columns in sync so the
             # 1:2 contract still holds even when params_json is absent.
             if s_config.get('params_json'):
