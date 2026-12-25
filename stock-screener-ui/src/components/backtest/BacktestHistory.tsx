@@ -94,12 +94,13 @@ function finiteMetric(value: unknown): number | null {
 }
 
 /**
- * History stores trades but often no candles, so seeding it verbatim leaves the
- * chart canvas blank. Fetch candles from the same endpoint a normal chart uses
- * (fetchChartData) and merge them back into the stored payload, which keeps the
- * saved trades while giving the chart something to draw. A symbol whose candles
- * cannot be fetched is deliberately not seeded: the chart then shows its
- * explicit "No chart data" state instead of an empty canvas.
+ * Saved history responses carry built chart_data (candles, marker trades,
+ * EMA visuals) reconstructed from the persisted candles + raw trade payload,
+ * so those entries seed the chart store directly with no network call. Only
+ * legacy rows without saved candles fall back to fetchChartData; merging the
+ * fetched candles keeps their saved trades. A symbol whose candles cannot be
+ * fetched is deliberately not seeded: the chart then shows its explicit
+ * "No chart data" state instead of an empty canvas.
  */
 async function seedHistoryChartData(
   chartData: Record<string, SymbolChartData | RawChartPayload>,
@@ -322,7 +323,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
           }
         }
 
-        props.onLoad?.(details.created_at);
+        props.onLoad?.((details as { saved_at?: string | null }).saved_at ?? details.created_at);
       } else {
         setRowError("Couldn't load that backtest: no details were returned.");
       }

@@ -27,6 +27,7 @@ from backtest.api import (
     handle_run_backtest, list_backtest_history, get_backtest_history_details,
     delete_backtest_history, build_backtest_inmem_cache, save_backtest_result,
     paginate_backtest_history, HISTORY_MAX_PAGE_SIZE,
+    reconstruct_history_chart_data, get_latest_history_details_for_symbol,
 )
 from backtest.walkforward_api import (
     handle_run_walkforward, build_walkforward_cache_key, build_walkforward_inmem_cache,
@@ -205,6 +206,115 @@ def _base_backtest_response(data: dict) -> dict:
         'run_time': data.get('run_time'),
         'saved_uuid': data.get('saved_uuid'),
     }
+
+
+def _parse_stored_json(value):
+    if isinstance(value, (dict, list)):
+        return value
+    if isinstance(value, str):
+        try:
+            import json
+            return json.loads(value)
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _history_ist_timestamp(value):
+    """Convert a naive-UTC DB created_at into an ISO string stamped in IST."""
+    if not value:
+        return None
+    text = str(value)
+    try:
+        from datetime import datetime, timezone
+        import config as app_config
+
+        dt = datetime.fromisoformat(text.replace('Z', '+00:00'))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(app_config.IST).isoformat()
+    except (TypeError, ValueError):
+        return text
+
+
+def _build_history_response(row: dict, *, details: bool = False) -> dict:
+    """Normalize a DB history row (or cached response) to the frontend DTO.
+
+    Legacy DB rows without persisted candles can still rebuild their chart
+    payload from the saved raw trades + candles when available; nothing is
+    fabricated. Partial rows from older caches/tests pass through unchanged.
+    """
+    if not isinstance(row, dict) or not isinstance(row.get('metrics'), dict):
+        return row
+    out = dict(row)
+    params = dict(out.get('parameters') or {})
+    metrics = dict(out.get('metrics') or {})
+    saved_at = _history_ist_timestamp(out.get('created_at'))
+    if saved_at:
+        out['saved_at'] = saved_at
+        out['created_at'] = saved_at
+    out['saved_uuid'] = out.get('saved_uuid') or out.get('id')
+    out['id'] = out['saved_uuid']
+    out['strategy'] = out.get('strategy') or out.get('strategy_id')
+    out['params'] = {k: v for k, v in params.items() if k != 'days'}
+    out['days'] = params.get('days')
+    out['net_pnl'] = metrics.get('total_pnl')
+    out['net_pnl_pct'] = metrics.get('total_pnl_pct')
+    out['win_rate'] = metrics.get('win_rate')
+    out['total_trades'] = metrics.get('total_trades')
+    out['sharpe_ratio'] = metrics.get('sharpe_ratio')
+    out['max_drawdown_pct'] = metrics.get('max_drawdown_pct')
+    if not details:
+        return out
+
+    results = out.get('results') or []
+    totals = dict(out.get('totals') or {})
+    extra = _parse_stored_json(out.get('run_meta_json'))
+    if isinstance(extra, dict):
+        for key in ('stats', 'buy_hold', 'config', 'run_time', 'skipped_stocks'):
+            if key in extra and key not in out:
+                out[key] = extra[key]
+    stats = out.get('stats') if out.get('stats') is not None else totals.get('stats')
+    buy_hold = out.get('buy_hold') if out.get('buy_hold') is not None else totals.get('buy_hold')
+    if isinstance(stats, dict):
+        out['stats'] = stats
+        totals['stats'] = stats
+    if isinstance(buy_hold, dict):
+        out['buy_hold'] = buy_hold
+        totals['buy_hold'] = buy_hold
+    out['totals'] = totals
+
+    raw_chart = out.get('raw_chart_data') or out.get('chart_data') or {}
+    if not isinstance(raw_chart, dict):
+        raw_chart = {}
+    candles = _parse_stored_json(out.get('candles')) if isinstance(out.get('candles'), str) else (out.get('candles') or {})
+    if not isinstance(candles, dict):
+        candles = {}
+    if isinstance(results, list):
+        for entry in results:
+            if isinstance(entry, dict) and not entry.get('trade_list'):
+                raw_trades = (raw_chart.get(entry.get('symbol')) or {}).get('trades')
+                if raw_trades:
+                    entry['trade_list'] = raw_trades
+    out['results'] = results
+    out['candles'] = candles
+    if raw_chart:
+        out['raw_chart_data'] = raw_chart
+    built = out.get('built_chart_data') or {}
+    if isinstance(built, str):
+        built = _parse_stored_json(built) or {}
+    if not built and isinstance(out.get('chart_data'), dict) and 'candles' in out['chart_data']:
+        built = out['chart_data']
+    out['chart_data'] = reconstruct_history_chart_data({
+        'candles': candles,
+        'raw_chart_data': raw_chart,
+        'built_chart_data': built,
+        'config': out.get('config') or {},
+        'strategy': out.get('strategy') or '',
+    })
+    out.pop('built_chart_data', None)
+    out.pop('run_meta_json', None)
+    return out
 
 
 # Per-symbol worker errors mix parameter validation (e.g. "cooldown_bars must
@@ -1161,6 +1271,26 @@ async def get_chart_data(
 
     cache = _backtest_handler.backtest_cache.get(current_user.id, {})
 
+    if symbol not in cache.get('candles', {}) or symbol not in cache.get('chart_data', {}):
+        # After an API restart the in-memory cache is empty; restore the newest
+        # saved run containing this symbol from history rather than 404ing.
+        saved = await _to_thread(
+            get_latest_history_details_for_symbol, current_user.id, symbol
+        )
+        if saved:
+            details = _build_history_response(saved, details=True)
+            saved_candles = details.get('candles') or {}
+            raw_chart = details.get('raw_chart_data') or {}
+            symbol_raw = raw_chart.get(symbol) or {}
+            if saved_candles.get(symbol) and symbol_raw.get('trades'):
+                cache = _backtest_handler.backtest_cache.setdefault(current_user.id, {})
+                cache.setdefault('candles', {})[symbol] = saved_candles[symbol]
+                cache.setdefault('chart_data', {})[symbol] = symbol_raw
+                if not cache.get('config') and details.get('config'):
+                    cache['config'] = details['config']
+                if not cache.get('strategy') and details.get('strategy'):
+                    cache['strategy'] = details['strategy']
+
     if symbol not in cache.get('candles', {}):
         raise HTTPException(status_code=404, detail=f'No chart data for {symbol}')
 
@@ -1343,9 +1473,12 @@ async def list_history(
     _cached = await _to_thread(cache_get, _bh_key)
     if _cached is not None:
         result = _cached
+        rows = result.get('history') if isinstance(result, dict) else result
+        if isinstance(rows, list):
+            result = {**result, 'history': [_build_history_response(r) for r in rows]} if isinstance(result, dict) else [_build_history_response(r) for r in rows]
     else:
         history = await _to_thread(list_backtest_history, user_id)
-        result = _sanitize_for_json({'history': history})
+        result = _sanitize_for_json({'history': [_build_history_response(r) for r in history]})
         await _to_thread(cache_set, _bh_key, result, 30)
     if limit is None and offset == 0:
         return result
@@ -1362,11 +1495,11 @@ async def get_backtest_details(uuid: str, current_user=Depends(get_current_user)
     _bd_key = f"backtest:{current_user.id}:history:detail:{uuid}"
     _cached = await _to_thread(cache_get, _bd_key)
     if _cached is not None:
-        return _cached
+        return _build_history_response(_cached, details=True)
     details = await _to_thread(get_backtest_history_details, uuid, current_user.id)
     if not details:
         raise HTTPException(status_code=404, detail="Backtest not found")
-    result = _sanitize_for_json(details)
+    result = _sanitize_for_json(_build_history_response(details, details=True))
     await _to_thread(cache_set, _bd_key, result, 300)
     return result
 

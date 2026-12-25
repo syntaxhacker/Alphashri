@@ -385,6 +385,64 @@ describe("BacktestHistory", () => {
     expect(setSelectedChartSymbol).toHaveBeenCalledWith("RELIANCE");
   });
 
+  it("seeds persisted built chart_data (markers, EMA visuals, candles) without fetching /chart", async () => {
+    const candles = [
+      { time: "2026-11-10T09:15:00", date: "2026-11-10", time_str: "09:15", open: 100, high: 105, low: 99, close: 103, volume: 10 },
+    ];
+    const marker = {
+      trade_id: 1,
+      type: "entry",
+      time: "2026-11-10T09:15:00",
+      date: "2026-11-10",
+      price: 103,
+      candle_idx: 0,
+      marker: { symbol: "triangle", size: 12 },
+      trade: {
+        entry_price: 103,
+        exit_price: 110,
+        entry_time: "2026-11-10T09:15:00",
+        exit_time: "2026-11-10T09:30:00",
+        quantity: 10,
+        gross_pnl: 70,
+        gross_pnl_pct: 6.8,
+        trading_costs: 1,
+        net_pnl: 69,
+        net_pnl_pct: 6.7,
+        exit_reason: "TARGET",
+        hold_duration_minutes: 15,
+      },
+    };
+    const builtChart = {
+      symbol: "RELIANCE",
+      candles,
+      trades: [marker],
+      visuals: { ema_series: [{ name: "EMA9", data: [101] }] },
+    };
+    const onLoad = vi.fn();
+    fetchBacktestDetails.mockResolvedValue({
+      ...item,
+      saved_at: "2026-11-10T14:45:00+05:30",
+      results: [],
+      totals: { net_pnl: 69 },
+      variation_id: null,
+      candles: { RELIANCE: { index: ["2026-11-10T09:15:00"], open: [100] } },
+      chart_data: { RELIANCE: builtChart },
+    });
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active onLoad={onLoad} />
+      </Wrapper>
+    ));
+    expect(await screen.findByTestId("history-load-btn-bt-1")).toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId("history-load-btn-bt-1"));
+    await waitFor(() =>
+      expect(setChartDataBatch).toHaveBeenCalledWith({ RELIANCE: builtChart }),
+    );
+    expect(fetchChartData).not.toHaveBeenCalled();
+    expect(onLoad).toHaveBeenCalledWith("2026-11-10T14:45:00+05:30");
+    expect(screen.queryByTestId("history-action-error")).not.toBeInTheDocument();
+  });
+
   it("does not seed a history symbol without candles when the chart fetch fails, and says why", async () => {
     fetchChartData.mockResolvedValue(null);
     fetchBacktestDetails.mockResolvedValue({

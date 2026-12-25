@@ -209,6 +209,141 @@ def handle_get_costs() -> Dict:
     }
 
 
+# Bound saved chart/candle payloads so a long multi-symbol run cannot grow the
+# history table without limit. Trimming keeps the most recent bars (and never
+# invents prices or trades); a symbol dropped by the byte budget still keeps its
+# full trade rows in results_json.
+HISTORY_CANDLE_BAR_CAP = 2000
+HISTORY_PAYLOAD_BYTE_CAP = 4 * 1024 * 1024
+
+
+def _bound_candle_payload(payload: Any, cap: int = HISTORY_CANDLE_BAR_CAP) -> Any:
+    if not isinstance(payload, dict):
+        return payload
+    n = len(payload.get('index') or [])
+    if n <= cap:
+        return payload
+    return {
+        key: value[-cap:] if isinstance(value, list) and len(value) == n else value
+        for key, value in payload.items()
+    }
+
+
+def _bound_candles_map(candles: Dict, cap: int = HISTORY_CANDLE_BAR_CAP) -> Dict:
+    if not isinstance(candles, dict):
+        return {}
+    return {symbol: _bound_candle_payload(payload, cap) for symbol, payload in candles.items()}
+
+
+def _bound_built_chart_payload(payload: Dict, cap: int = HISTORY_CANDLE_BAR_CAP) -> Dict:
+    out = dict(payload)
+    candles = out.get('candles')
+    if isinstance(candles, list) and len(candles) > cap:
+        out['candles'] = candles[-cap:]
+        rsi = out.get('rsi')
+        if isinstance(rsi, dict) and isinstance(rsi.get('data'), list):
+            out['rsi'] = {**rsi, 'data': rsi['data'][-cap:]}
+    return out
+
+
+def _bounded_json(value: Any, max_bytes: int = HISTORY_PAYLOAD_BYTE_CAP) -> str:
+    text = json.dumps(value, default=str, ensure_ascii=False)
+    if len(text) <= max_bytes or not isinstance(value, dict):
+        return text
+    keys = list(value.keys())
+    while keys:
+        text = json.dumps({k: value[k] for k in keys}, default=str, ensure_ascii=False)
+        if len(text) <= max_bytes:
+            return text
+        keys.pop()
+    return '{}'
+
+
+def _build_history_chart_data(candles: Dict, chart_data_raw: Dict, params: Dict,
+                              strategy_id: str) -> Dict:
+    """Build SymbolChartData for every symbol with saved candles + raw trades."""
+    from backtest.chart_data import build_chart_data_for_symbol
+
+    built: Dict = {}
+    or_minutes = (params or {}).get('or_minutes', 45)
+    timeframe = (params or {}).get('timeframe')
+    include_52w_line = strategy_id == '52w_chaser'
+    for symbol, raw in (chart_data_raw or {}).items():
+        candles_for_symbol = (candles or {}).get(symbol)
+        trades = raw.get('trades') if isinstance(raw, dict) else None
+        if candles_for_symbol is None or not trades:
+            continue
+        try:
+            built[symbol] = _bound_built_chart_payload(build_chart_data_for_symbol(
+                symbol, candles_for_symbol, trades, or_minutes,
+                include_52w_line=include_52w_line,
+                visuals=raw.get('visuals'),
+                timeframe=timeframe,
+            ))
+        except Exception:
+            # One unbuildable symbol must not discard the rest of the run.
+            continue
+    return built
+
+
+def reconstruct_history_chart_data(details: Dict) -> Dict:
+    """Return built chart_data for a saved detail dict, rebuilding from saved candles when needed."""
+    if not isinstance(details, dict):
+        return {}
+    candles = details.get('candles') or {}
+    raw_chart = details.get('raw_chart_data') or details.get('chart_data') or {}
+    built = details.get('built_chart_data') or {}
+    if built and candles:
+        return built
+    if isinstance(raw_chart, dict) and any(
+        isinstance(v, dict) and v.get('trades') for v in raw_chart.values()
+    ):
+        cfg = details.get('config') or {}
+        rebuilt = _build_history_chart_data(
+            candles, raw_chart, cfg.get('params') or {},
+            details.get('strategy') or details.get('strategy_id') or '',
+        )
+        if rebuilt:
+            return rebuilt
+    return built or raw_chart
+
+
+def get_latest_history_details_for_symbol(user_id: int, symbol: str, max_rows: int = 20) -> Optional[Dict]:
+    """Newest saved detail containing ``symbol`` with persisted candles and trades."""
+    from db.database import SessionLocal
+    from db.models import BacktestResult
+
+    target = str(symbol).upper()
+    db = SessionLocal()
+    try:
+        rows = db.query(BacktestResult).filter(
+            BacktestResult.user_id == user_id
+        ).order_by(BacktestResult.created_at.desc()).limit(max_rows).all()
+        for row in rows:
+            try:
+                symbols = json.loads(row.symbols or '[]')
+            except (TypeError, ValueError):
+                symbols = []
+            if target not in [str(s).upper() for s in symbols]:
+                continue
+            details = row.to_dict(include_details=True)
+            raw = details.get('raw_chart_data') or details.get('chart_data') or {}
+            has_trades = bool(
+                (isinstance(raw, dict) and (raw.get(target) or {}).get('trades'))
+                or any(
+                    r.get('symbol', '').upper() == target and r.get('trade_list')
+                    for r in (details.get('results') or [])
+                    if isinstance(r, dict)
+                )
+            )
+            candles = details.get('candles') or {}
+            if candles.get(target) and has_trades:
+                return details
+        return None
+    finally:
+        db.close()
+
+
 def save_backtest_result(user_id: int, result: Dict) -> Optional[str]:
     """Save backtest result to database."""
     from db.database import SessionLocal
@@ -219,10 +354,10 @@ def save_backtest_result(user_id: int, result: Dict) -> Optional[str]:
     try:
         strategy_id = result.get('strategy', 'unknown')
         variation_id = result.get('variation_id')
-        config = result.get('config', {})
-        totals = result.get('totals', {})
-        results = result.get('results', [])
-        chart_data = result.get('chart_data', {})
+        config = result.get('config') or {}
+        totals = result.get('totals') or {}
+        results = result.get('results') or []
+        chart_data = result.get('chart_data') or {}
         
         # Extract name from strategy registry if possible (targeted lookup; avoids listing all).
         from .strategies import get_strategy as _get_strategy
@@ -295,6 +430,16 @@ def save_backtest_result(user_id: int, result: Dict) -> Optional[str]:
             if 'max_drawdown' not in totals_eff:
                 totals_eff['max_drawdown'] = _stats['max_drawdown']
 
+        candles = _bound_candles_map(result.get('candles') or {})
+        built_chart_data = _build_history_chart_data(
+            candles, chart_data, config.get('params') or {}, strategy_id
+        )
+        run_meta = {
+            key: result.get(key)
+            for key in ('stats', 'buy_hold', 'config', 'run_time', 'skipped_stocks')
+            if key in result
+        }
+
         backtest = BacktestResult(
             user_id=user_id,
             strategy_id=strategy_id,
@@ -308,9 +453,12 @@ def save_backtest_result(user_id: int, result: Dict) -> Optional[str]:
             total_trades=totals_eff.get('trades', 0),
             sharpe_ratio=_sharpe,
             max_drawdown_pct=_maxdd_pct,
-            results_json=json.dumps(results),
-            totals_json=json.dumps(totals_eff),
-            chart_data_json=json.dumps(chart_data)
+            results_json=_bounded_json(results),
+            totals_json=_bounded_json(totals_eff),
+            chart_data_json=_bounded_json(chart_data),
+            candles_json=_bounded_json(candles),
+            built_chart_data_json=_bounded_json(built_chart_data),
+            run_meta_json=_bounded_json(run_meta),
         )
         db.add(backtest)
         db.commit()
@@ -367,7 +515,22 @@ def get_backtest_history_details(uuid: str, user_id: int) -> Optional[Dict]:
             BacktestResult.uuid == uuid, BacktestResult.user_id == user_id
         ).first()
         if backtest:
-            return backtest.to_dict(include_details=True)
+            details = backtest.to_dict(include_details=True)
+            raw_chart = details.get('chart_data') or {}
+            built = details.pop('built_chart_data', None) or {}
+            if raw_chart:
+                details['raw_chart_data'] = raw_chart
+            chart_data = reconstruct_history_chart_data({
+                'candles': details.get('candles') or {},
+                'raw_chart_data': raw_chart,
+                'built_chart_data': built,
+                'config': details.get('config') or {},
+                'strategy': details.get('strategy') or details.get('strategy_id') or '',
+            })
+            if chart_data:
+                details['chart_data'] = chart_data
+                details['built_chart_data'] = chart_data
+            return details
         return None
     finally:
         db.close()
