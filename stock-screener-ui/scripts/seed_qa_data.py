@@ -117,6 +117,16 @@ TEMPLATES = [
         'min_bars_since_52w_high': 20,
         'max_holding_days': 30,
     },
+    {
+        'name': 'DD Dip Band Template',
+        'strategy_type': 'DD_DIP_BAND',
+        'description': 'Portfolio-level equal-weight drawdown dip overlay template',
+    },
+    {
+        'name': '12M Momentum Rotation Template',
+        'strategy_type': 'MOMENTUM12_ROTATION',
+        'description': 'Portfolio-level 12-month momentum rotation template',
+    },
 ]
 
 STRATEGIES = [
@@ -256,6 +266,29 @@ STRATEGIES = [
         'min_bars_since_52w_high': 20,
         'max_holding_days': 30,
         'max_positions': 3,
+    },
+    {
+        'name': 'DD Dip Band Overlay (NIFTY50)',
+        'strategy_type': 'DD_DIP_BAND',
+        'template_name': 'DD Dip Band Template',
+        'description': (
+            'Locked portfolio alpha: 100% exposure except 0% cash when the equal-weight NIFTY50 '
+            'basket drawdown from its trailing 120-session peak is in [2%,6%), month-start rebalance. '
+            '6Y (2190d): +₹19,238,955 vs buy & hold +₹15,096,347 (Δ +₹4,142,608), Sharpe 2.09, '
+            'MDD −11.18%. Train/test split validated; do not tweak params.'
+        ),
+        'params_json': '{"locked":true,"timeframe":1440,"days":2190,"lookback_peak":120,"dd_low_pct":2.0,"dd_high_pct":6.0,"rebalance":"month_start"}',
+    },
+    {
+        'name': '12M Momentum Rotation K10',
+        'strategy_type': 'MOMENTUM12_ROTATION',
+        'template_name': '12M Momentum Rotation Template',
+        'description': (
+            'Locked portfolio alpha: 12-month momentum, skip last 5 sessions, 5-day rebalance, '
+            'top K=10 full-capital. 6Y (2190d): +₹17,911,134 vs buy & hold +₹15,096,347 '
+            '(Δ +₹2,814,787), Sharpe 1.47, MDD −20.15%. Train/test split validated; do not tweak params.'
+        ),
+        'params_json': '{"locked":true,"timeframe":1440,"days":2190,"lookback":252,"skip_recent":5,"rebalance_every":5,"top_k":10}',
     },
 ]
 
@@ -731,9 +764,16 @@ def seed_qa_data(seed_journals: bool = False):
         delete_retired_locked_variations(db)
 
         variation_names = [s['name'] for s in STRATEGIES]
-        skip_52w = {'52W Chaser Swing', '52W Target Swing'}
+        # Portfolio-level locked alphas run only through the portfolio backtest
+        # endpoint, not the bot's single-stock strategy runner.
+        skip_bot = {
+            '52W Chaser Swing',
+            '52W Target Swing',
+            'DD Dip Band Overlay (NIFTY50)',
+            '12M Momentum Rotation K10',
+        }
         variations = {name: config for name, config in all_strategies.items()
-                      if name in variation_names and name not in skip_52w}
+                      if name in variation_names and name not in skip_bot}
 
         console.print("\n[bold]Step 3: Creating Multi-Strategy Bot for QA[/bold]")
         bot = create_bot(db, variations, user.id)

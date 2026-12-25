@@ -6,6 +6,7 @@ db/alphashri.db.
 """
 
 import ast
+import json
 import os
 from pathlib import Path
 
@@ -206,3 +207,80 @@ def test_seed_removes_retired_locked_variations_idempotently(tmp_path, monkeypat
     finally:
         db.close()
         engine.dispose()
+
+
+def test_locked_portfolio_alpha_variations_carry_honest_6y_metrics_and_causal_params():
+    strategies = _by_name(_module_list("STRATEGIES"))
+
+    dd = strategies["DD Dip Band Overlay (NIFTY50)"]
+    assert dd["strategy_type"] == "DD_DIP_BAND"
+    assert "19,238,955" in dd["description"]
+    assert "15,096,347" in dd["description"]
+    assert "2.09" in dd["description"]
+    assert "11.18%" in dd["description"]
+    assert "train" in dd["description"].lower() and "test" in dd["description"].lower()
+    dd_params = json.loads(dd["params_json"])
+    assert dd_params == {
+        "locked": True,
+        "timeframe": 1440,
+        "days": 2190,
+        "lookback_peak": 120,
+        "dd_low_pct": 2.0,
+        "dd_high_pct": 6.0,
+        "rebalance": "month_start",
+    }
+
+    mom = strategies["12M Momentum Rotation K10"]
+    assert mom["strategy_type"] == "MOMENTUM12_ROTATION"
+    assert "17,911,134" in mom["description"]
+    assert "15,096,347" in mom["description"]
+    assert "1.47" in mom["description"]
+    assert "20.15%" in mom["description"]
+    assert "train" in mom["description"].lower() and "test" in mom["description"].lower()
+    mom_params = json.loads(mom["params_json"])
+    assert mom_params == {
+        "locked": True,
+        "timeframe": 1440,
+        "days": 2190,
+        "lookback": 252,
+        "skip_recent": 5,
+        "rebalance_every": 5,
+        "top_k": 10,
+    }
+
+
+def test_portfolio_alpha_variations_are_excluded_from_bot_allocations(tmp_path, monkeypatch):
+    from db.database import Base
+    from scripts import seed_qa_data
+
+    engine = sa.create_engine(f"sqlite:///{tmp_path / 'alpha_seed.db'}")
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(seed_qa_data, "SessionLocal", sessionmaker(bind=engine))
+    monkeypatch.setattr(seed_qa_data, "print_summary", lambda *args: None)
+    allocations = []
+
+    class DummyBot:
+        id = 1
+
+    def capture_bot(db, strategies, user_id, bot_name="Multi-Strategy QA Bot"):
+        allocations.append(set(strategies))
+        return DummyBot()
+
+    monkeypatch.setattr(seed_qa_data, "create_bot", capture_bot)
+    seed_qa_data.seed_qa_data()
+
+    assert allocations
+    for names in allocations:
+        assert "DD Dip Band Overlay (NIFTY50)" not in names
+        assert "12M Momentum Rotation K10" not in names
+    engine.dispose()
+
+
+def test_retired_locked_variation_cleanup_list_keeps_only_ema_losers():
+    from scripts import seed_qa_data
+
+    assert tuple(seed_qa_data.REMOVED_LOCKED_VARIATION_NAMES) == (
+        "EMA 9/21 C04 (1:2)",
+        "EMA 9/21 C04+ (1:2)",
+        "EMA 9/21 LongHold 1D (1:2)",
+    )
