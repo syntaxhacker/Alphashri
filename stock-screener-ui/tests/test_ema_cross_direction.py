@@ -47,7 +47,7 @@ def _ramp(start, step, n):
     return [round(start + step * i, 4) for i in range(1, n + 1)]
 
 
-def _candle_data(sessions, *, pre_open=None, eod=True):
+def _candle_data(sessions, *, pre_open=None, eod=True, start_min=9 * 60 + 15):
     """Build CandleData from ``[(date, closes), ...]`` with 5-min IST bars."""
     rows = []
     for date, closes in sessions:
@@ -55,7 +55,7 @@ def _candle_data(sessions, *, pre_open=None, eod=True):
         for j, price in enumerate(pre_open or []):
             rows.append((base + pd.Timedelta(minutes=9 * 60 + 5 * j), float(price)))
         for i, close in enumerate(closes):
-            rows.append((base + pd.Timedelta(minutes=9 * 60 + 15 + 5 * i), float(close)))
+            rows.append((base + pd.Timedelta(minutes=start_min + 5 * i), float(close)))
         if eod:
             rows.append((base + pd.Timedelta(minutes=15 * 60 + 25), float(closes[-1])))
     index = pd.DatetimeIndex([ts for ts, _ in rows]).tz_convert("UTC")
@@ -400,4 +400,114 @@ def test_c04_strategy_params_and_validation():
     ]
     assert EMACrossStrategy().validate_params(dict(defaults, trail_giveback_pct=-1.0)) == [
         "Trailing Giveback % must be between 0.0 and 10.0"
+    ]
+    assert defaults["no_entry_after_min"] == 925
+    assert EMACrossStrategy().validate_params(dict(defaults, no_entry_after_min=840)) == []
+    assert EMACrossStrategy().validate_params(dict(defaults, no_entry_after_min=None)) == []
+    for bad in (554, 926, True, float("nan"), float("inf"), "bad"):
+        assert EMACrossStrategy().validate_params(dict(defaults, no_entry_after_min=bad)) == [
+            "No Entry After (IST min) must be between 555 and 925"
+        ]
+
+
+def test_no_entry_after_min_blocks_entries_at_and_after_1400():
+    closes = _flat(30) + _ramp(100.0, 0.5, 10)
+    assert _crosses(closes) == ([30], [])
+
+    # 11:45 IST (bar 30 of a 09:15 session) is before 14:00 -> entry allowed.
+    before = validate_trades(ADAPTER.run_on_candles(
+        _candle_data([("2026-01-05", closes)]),
+        dict(BASE_PARAMS, no_entry_after_min=840), "SYNTH"), context="ema_cross")
+    assert [(t["entry_time"], t["exit_reason"]) for t in before] == [
+        ("2026-01-05T11:45", "EOD")
+    ]
+
+    # Exact cutoff boundary 14:00 (bar 30 of an 11:30 session) and 14:05:
+    # both are blocked, while the same candles enter without the cutoff.
+    for start_min, expected_time in (
+        (11 * 60 + 30, "2026-01-05T14:00"),
+        (11 * 60 + 35, "2026-01-05T14:05"),
+    ):
+        candles = _candle_data([("2026-01-05", closes)], start_min=start_min)
+        assert validate_trades(ADAPTER.run_on_candles(
+            candles, dict(BASE_PARAMS, no_entry_after_min=840), "SYNTH"),
+            context="ema_cross") == []
+        uncapped = validate_trades(ADAPTER.run_on_candles(
+            candles, dict(BASE_PARAMS), "SYNTH"), context="ema_cross")
+        assert [(t["entry_time"], t["exit_reason"]) for t in uncapped] == [
+            (expected_time, "EOD")
+        ]
+
+    # Booleans / non-finite / non-numeric values are ignored safely (no cutoff).
+    for ignored in (True, False, float("nan"), float("inf"), "bad"):
+        safe = validate_trades(ADAPTER.run_on_candles(
+            _candle_data([("2026-01-05", closes)], start_min=11 * 60 + 30),
+            dict(BASE_PARAMS, no_entry_after_min=ignored), "SYNTH"),
+            context="ema_cross")
+        assert len(safe) == 1
+
+
+@pytest.mark.parametrize("tail,sl_pct,tp_pct,expected_exit", [
+    ([110.0] * 15, 50.0, 1.0, ("2026-01-05T14:00", "TP")),
+    ([90.0] * 15, 1.0, 50.0, ("2026-01-05T14:00", "SL")),
+    ([102.7] * 15, 50.0, 50.0, ("2026-01-05T15:25", "EOD")),
+])
+def test_no_entry_after_min_still_manages_existing_position(tail, sl_pct, tp_pct, expected_exit):
+    closes = _flat(30) + [100.5] * 27 + tail
+    bullish, _ = _crosses(closes)
+    assert bullish == [30]
+    params = dict(
+        BASE_PARAMS,
+        exit_on_reverse_cross=False,
+        no_entry_after_min=840,
+        stop_loss_pct=sl_pct,
+        take_profit_pct=tp_pct,
+    )
+    trades = validate_trades(ADAPTER.run_on_candles(
+        _candle_data([("2026-01-05", closes)]), params, "SYNTH"), context="ema_cross")
+    assert [(t["entry_time"], t["exit_time"], t["exit_reason"]) for t in trades] == [
+        ("2026-01-05T11:45", expected_exit[0], expected_exit[1])
+    ]
+
+
+def test_trail_arm_pct_zero_disables_trailing():
+    closes = _flat(30) + _ramp(100.0, 0.5, 14) + _ramp(107.0, -0.5, 22)
+    assert _crosses(closes) == ([30], [53])
+    candles = _candle_data([("2026-01-05", closes)])
+
+    armed = validate_trades(ADAPTER.run_on_candles(
+        candles,
+        _c04_params(min_day_return_pct=0.0, stop_loss_pct=50.0, take_profit_pct=50.0),
+        "SYNTH"), context="ema_cross")
+    assert [(t["exit_reason"], t["exit_time"]) for t in armed] == [
+        ("TRAIL", "2026-01-05T12:55")
+    ]
+
+    # arm <= 0 disables trailing entirely: TP/SL/EOD govern.
+    no_trail = validate_trades(ADAPTER.run_on_candles(
+        candles,
+        _c04_params(min_day_return_pct=0.0, stop_loss_pct=50.0, take_profit_pct=50.0,
+                    trail_arm_pct=0.0),
+        "SYNTH"), context="ema_cross")
+    assert [(t["exit_reason"], t["exit_time"]) for t in no_trail] == [
+        ("EOD", "2026-01-05T15:25")
+    ]
+
+    tp_only = validate_trades(ADAPTER.run_on_candles(
+        candles,
+        _c04_params(min_day_return_pct=0.0, stop_loss_pct=50.0, take_profit_pct=2.0,
+                    trail_arm_pct=0.0),
+        "SYNTH"), context="ema_cross")
+    assert [(t["exit_reason"], t["exit_time"]) for t in tp_only] == [
+        ("TP", "2026-01-05T12:10")
+    ]
+
+    drop = _flat(30) + _ramp(100.0, 0.5, 10) + [80.0] * 15
+    sl_only = validate_trades(ADAPTER.run_on_candles(
+        _candle_data([("2026-01-05", drop)]),
+        _c04_params(min_day_return_pct=0.0, stop_loss_pct=1.0, take_profit_pct=50.0,
+                    trail_arm_pct=0.0),
+        "SYNTH"), context="ema_cross")
+    assert [(t["exit_reason"], t["exit_time"]) for t in sl_only] == [
+        ("SL", "2026-01-05T12:35")
     ]

@@ -86,6 +86,7 @@ describe("strategyParamKeys", () => {
       "exit_on_reverse_cross",
       "trail_arm_pct",
       "trail_giveback_pct",
+      "no_entry_after_min",
     ]);
   });
 
@@ -180,6 +181,7 @@ describe("getStrategyDefaults", () => {
       exit_on_reverse_cross: false,
       trail_arm_pct: 0.2,
       trail_giveback_pct: 0.1,
+      no_entry_after_min: 925,
     });
   });
 

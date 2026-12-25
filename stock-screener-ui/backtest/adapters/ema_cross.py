@@ -32,11 +32,16 @@ Array translation of the EMA-cross signal path with the C04 structural rules
   once ``peak >= trail_arm_pct`` (default 0.2); after TP/SL checks, exits at
   close with ``TRAIL`` when ``armed and pnl_pct <= peak - trail_giveback_pct``
   (default 0.1). ``trail_arm_pct <= 0`` disables the trailing stop.
+* Optional ``no_entry_after_min`` (IST minutes since midnight, e.g. 840 =
+  14:00): blocks new entries on bars at/after the cutoff while existing
+  positions continue to be managed to SL/TP/TRAIL/EOD. ``None`` (default)
+  leaves entry times unrestricted.
 * Cooldown compares the global bar number (every frame row, 1-based).
 """
 
 from __future__ import annotations
 
+import math
 from typing import Dict, List, Optional
 
 from ..candle_engine import (
@@ -52,6 +57,17 @@ from trading.indicators import ema_sma_seed as _ema_sma_seed
 _MKT_OPEN_MIN = 9 * 60 + 15
 _EMA_EOD_MIN = 14 * 60 + 45
 _EOD_MIN = 15 * 60 + 25
+
+
+def parse_no_entry_after_min(raw) -> Optional[float]:
+    """Return a finite IST-minute cutoff, or None when unset/unusable."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
 
 
 def _restore_legacy_pnl(rec: Dict, entry_price: float, exit_price: float, qty: int, side: str) -> None:
@@ -103,6 +119,7 @@ class EmaCrossCandleAdapter:
         exit_on_reverse_cross = bool(params.get("exit_on_reverse_cross", False))
         trail_arm_pct = float(params.get("trail_arm_pct", 0.2))
         trail_giveback_pct = float(params.get("trail_giveback_pct", 0.1))
+        no_entry_after_min = parse_no_entry_after_min(params.get("no_entry_after_min"))
 
         # Intraday-only: EMA history resets per session and only 09:15-14:45
         # bars are eligible, so one bar per session can never warm up.
@@ -289,6 +306,12 @@ class EmaCrossCandleAdapter:
                     side is not None
                     and min_day_return_pct > 0
                     and (day_return_pct is None or day_return_pct < min_day_return_pct)
+                ):
+                    side = None
+                if (
+                    side is not None
+                    and no_entry_after_min is not None
+                    and cur_min >= no_entry_after_min
                 ):
                     side = None
                 if side is not None and not (

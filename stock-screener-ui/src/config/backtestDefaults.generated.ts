@@ -58,6 +58,7 @@ export const BACKEND_STRATEGY_PARAM_KEYS: Record<string, string[]> = {
     "exit_on_reverse_cross",
     "trail_arm_pct",
     "trail_giveback_pct",
+    "no_entry_after_min",
   ],
   "smc": [
     "timeframe",
@@ -163,6 +164,7 @@ export const BACKEND_STRATEGY_DEFAULTS: Record<string, Record<string, BacktestPa
     "exit_on_reverse_cross": false,
     "trail_arm_pct": 0.2,
     "trail_giveback_pct": 0.1,
+    "no_entry_after_min": 925,
   },
   "smc": {
     "timeframe": "5",
@@ -292,6 +294,7 @@ export const BACKEND_STRATEGY_PARAM_SCHEMA: Record<
     { "key": "exit_on_reverse_cross", "label": "Exit on Reverse Cross", "type": "boolean", "min": null, "max": null, "step": null, "options": null, "default": false },
     { "key": "trail_arm_pct", "label": "Trailing Arm %", "type": "number", "min": 0.0, "max": 10.0, "step": 0.1, "options": null, "default": 0.2 },
     { "key": "trail_giveback_pct", "label": "Trailing Giveback %", "type": "number", "min": 0.0, "max": 10.0, "step": 0.1, "options": null, "default": 0.1 },
+    { "key": "no_entry_after_min", "label": "No Entry After (IST Min)", "type": "number", "min": 555, "max": 925, "step": 5, "options": null, "default": 925 },
   ],
   "smc": [
     { "key": "timeframe", "label": "Timeframe", "type": "select", "min": null, "max": null, "step": null, "options": ["1", "5", "15"], "default": "5" },

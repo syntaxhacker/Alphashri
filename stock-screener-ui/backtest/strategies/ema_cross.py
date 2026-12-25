@@ -9,8 +9,11 @@ Backtest behavior:
 - Bullish-cross entry requires close >= ``min_day_return_pct`` above the
   session's first eligible close (default 1.0%)
 - Fixed SL/TP (default 1.0% / 2.0%, RR 1:2), causal trailing stop
-  (arm +0.2%, giveback 0.1%), reverse-cross exit off by default
-  (``exit_on_reverse_cross`` opts back in)
+  (arm +0.2%, giveback 0.1%; ``trail_arm_pct <= 0`` disables trailing),
+  reverse-cross exit off by default (``exit_on_reverse_cross`` opts back in)
+- Optional ``no_entry_after_min`` blocks new entries at/after that IST minute
+  (e.g. 840 = 14:00) while open positions still exit to SL/TP/TRAIL/EOD;
+  default 925 (EOD) leaves entry times unrestricted
 - Force flat when the IST date changes (EMA history resets there)
 """
 
@@ -29,7 +32,7 @@ from trading.indicators import ema as _calculate_ema
 from trading.indicators import ema_sma_seed as _calculate_ema_sma_seed
 
 from backtest.adapters import get_adapter, get_engine_name, register_adapter, validate_trades
-from backtest.adapters.ema_cross import EmaCrossCandleAdapter
+from backtest.adapters.ema_cross import EmaCrossCandleAdapter, parse_no_entry_after_min
 
 register_adapter("ema_cross", EmaCrossCandleAdapter())
 
@@ -188,6 +191,7 @@ def run_single_stock_backtest(args):
         exit_on_reverse_cross = bool(params.get('exit_on_reverse_cross', False))
         trail_arm_pct = float(params.get('trail_arm_pct', 0.2))
         trail_giveback_pct = float(params.get('trail_giveback_pct', 0.1))
+        no_entry_after_min = parse_no_entry_after_min(params.get('no_entry_after_min'))
 
         today = datetime.now(IST)
         to_date = today.strftime('%Y-%m-%d')
@@ -255,6 +259,7 @@ def run_single_stock_backtest(args):
                 'exit_on_reverse_cross': exit_on_reverse_cross,
                 'trail_arm_pct': trail_arm_pct,
                 'trail_giveback_pct': trail_giveback_pct,
+                'no_entry_after_min': no_entry_after_min,
             },
             symbol,
         )
@@ -459,6 +464,15 @@ class EMACrossStrategy(BaseStrategy):
                 max=10.0,
                 step=0.1,
             ),
+            StrategyParam(
+                key='no_entry_after_min',
+                label='No Entry After (IST Min)',
+                type='number',
+                default=925,
+                min=555,
+                max=925,
+                step=5,
+            ),
         ]
 
     def validate_params(self, params: Dict) -> List[str]:
@@ -477,6 +491,8 @@ class EMACrossStrategy(BaseStrategy):
         min_day_return_pct = float(params.get('min_day_return_pct', 1.0))
         trail_arm_pct = float(params.get('trail_arm_pct', 0.2))
         trail_giveback_pct = float(params.get('trail_giveback_pct', 0.1))
+        raw_no_entry_after_min = params.get('no_entry_after_min')
+        no_entry_after_min = parse_no_entry_after_min(raw_no_entry_after_min)
 
         if ema_fast >= ema_slow:
             errors.append("Fast EMA Period must be less than Slow EMA Period")
@@ -502,6 +518,9 @@ class EMACrossStrategy(BaseStrategy):
             errors.append("Trailing Arm % must be between 0.0 and 10.0")
         if trail_giveback_pct < 0.0 or trail_giveback_pct > 10.0:
             errors.append("Trailing Giveback % must be between 0.0 and 10.0")
+        if raw_no_entry_after_min is not None and raw_no_entry_after_min != '':
+            if no_entry_after_min is None or not (555 <= no_entry_after_min <= 925):
+                errors.append("No Entry After (IST min) must be between 555 and 925")
 
         return errors
 
