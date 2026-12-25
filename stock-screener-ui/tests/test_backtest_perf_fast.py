@@ -132,6 +132,17 @@ class TestDiskCandleCache:
         assert result["skipped_stocks"][0]["error"] == detail
 
     def test_intraday_skipped_on_non_trading_session(self, isolated_cache, monkeypatch):
+        from datetime import datetime as _datetime
+        from types import SimpleNamespace
+
+        # Pin to a post-open IST instant so the pre-open guard in
+        # fetch_intraday_data_v3 cannot mask the trading-session branch.
+        monkeypatch.setattr(
+            bt_utils, "datetime",
+            SimpleNamespace(
+                now=lambda tz=None: _datetime(2026, 9, 30, 16, 0, tzinfo=tz or bt_utils.IST)
+            ),
+        )
         upstream = _UpstreamFake()
         client = bt_utils.CachedUpstoxClient(upstream)
         monkeypatch.setattr(bt_utils, "_is_trading_session", lambda: False)

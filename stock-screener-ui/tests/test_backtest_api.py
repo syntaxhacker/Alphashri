@@ -268,13 +268,13 @@ class TestHandleRunBacktest:
         handle_run_backtest(body)
         mock_get_strategy.assert_called_with('orb')
 
-    def test_default_days_is_90(self, mock_get_strategy):
+    def test_default_days_is_2190(self, mock_get_strategy):
         mock_class, mock_instance = _make_mock_strategy()
         mock_get_strategy.return_value = mock_class
 
         body = {'symbols': ['TCS']}
         handle_run_backtest(body)
-        assert mock_instance.run.call_args[0][1] == 90
+        assert mock_instance.run.call_args[0][1] == 2190
 
     def test_custom_days_parameter(self, mock_get_strategy):
         mock_class, mock_instance = _make_mock_strategy()

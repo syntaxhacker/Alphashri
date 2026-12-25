@@ -252,6 +252,16 @@ class TestRunCacheHit:
         assert chart["total_candles"] == 5
         assert calls == []
 
+    def test_g04_cache_hit_needs_no_upstox_token(self, monkeypatch):
+        monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
+        with mock.patch("cache.redis_client.is_cache_available", return_value=True), \
+                mock.patch("cache.redis_client.cache_get", return_value=_run_result()), \
+                mock.patch("api.backtest_routes.handle_run_backtest") as spy_handler:
+            resp = _client().post("/api/backtest/run", json=_RUN_BODY)
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["from_cache"] is True
+        spy_handler.assert_not_called()
+
 
 # ---------------------------------------------------------------------------
 # G05 — /run include_chart_data=true fresh branch

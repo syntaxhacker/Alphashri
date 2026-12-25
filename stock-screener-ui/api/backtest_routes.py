@@ -905,7 +905,6 @@ def execute_queued_run(
     from backtest.api import build_backtest_cache_key
     from backtest.candle_engine import INCLUDE_TRADE_METRICS_FLAG
 
-    get_upstox_token()
     body = dict(body or {})
     user_id = body.get('user_id')
     body['params'] = _coerce_boolean_params(body.get('strategy', 'orb'), body.get('params'))
@@ -932,6 +931,9 @@ def execute_queued_run(
             save_to_history=save_to_history, user_id=user_id,
             cache_key=cache_key, cached=cached,
         )
+
+    # Only a real candle fetch needs the credential; cached runs stay secret-free.
+    get_upstox_token()
 
     progress_state: dict = {'running': True, 'current': 0, 'total': len(body.get('symbols') or []), 'message': 'Starting...'}
     stop = threading.Event()
@@ -1014,12 +1016,6 @@ async def run_backtest(
         body['params'] = _coerce_boolean_params(body.get('strategy', 'orb'), body.get('params'))
         return await _to_thread(_enqueue_backtest, body, current_user.id, include_chart_data)
 
-    import config as app_config
-    from api.upstox_token import get_upstox_token
-
-    # Read-only analytics token is the only credential; no order scope.
-    get_upstox_token()
-
     from cache.redis_client import cache_get, cache_set, is_cache_available
     from backtest.api import build_backtest_cache_key
 
@@ -1079,6 +1075,9 @@ async def run_backtest(
                 _formatted_chart_cache.put(chart_cache_key, full_chart_data)
             response['chart_data'] = full_chart_data
         return await _to_thread(_sanitize_for_json, response)
+
+    # Read-only analytics token is the only credential; a cached run needs none.
+    get_upstox_token()
 
     dedupe_key = (
         cache_key,
@@ -1174,9 +1173,6 @@ async def run_walkforward(
     current_user=Depends(get_current_user),
     _slot: None = Depends(_backtest_run_slot),
 ):
-    # Read-only analytics token is the only credential; no order scope.
-    get_upstox_token()
-
     from cache.redis_client import cache_get, cache_set, is_cache_available
 
     body = request.model_dump()
@@ -1243,6 +1239,9 @@ async def run_walkforward(
         response = await _to_thread(_sanitize_for_json, cached)
         response['from_cache'] = True
         return response
+
+    # Read-only analytics token is the only credential; no order scope.
+    get_upstox_token()
 
     try:
         # Same in-flight sharing as /run: identical concurrent requests fetch
@@ -1373,9 +1372,15 @@ async def get_chart_data(
     if symbol not in cache.get('candles', {}) or symbol not in cache.get('chart_data', {}):
         # After an API restart the in-memory cache is empty; restore the newest
         # saved run containing this symbol from history rather than 404ing.
-        saved = await _to_thread(
-            get_latest_history_details_for_symbol, current_user.id, symbol
-        )
+        try:
+            saved = await _to_thread(
+                get_latest_history_details_for_symbol, current_user.id, symbol
+            )
+        except Exception:
+            # History restore is best-effort; an unavailable history DB must
+            # surface as the honest 404 below, not a 500 on a missing chart.
+            logger.warning('History restore failed for %s', symbol, exc_info=True)
+            saved = None
         if saved:
             details = _build_history_response(saved, details=True)
             saved_candles = details.get('candles') or {}
