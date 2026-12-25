@@ -607,6 +607,72 @@ def _attach_buy_hold_benchmark(result: Dict, params: Dict, include_costs: bool,
         result['totals']['buy_hold'] = benchmark
 
 
+_WEEK42_IDS = frozenset({
+    'accum_breakout', 'accum_adx_gated', 'gap_and_go', 'high52w_vol',
+    'failed_breakdown', 'ema_stack', 'ema_stack_nogate', 'adx_breakout',
+    'adx_breakout_nogate', 'rsi_thrust', 'base_20d', 'base_52w',
+})
+_DAILY_STRATEGY_IDS = frozenset({
+    '52w_chaser', '52w_target', 'ema_cross_daily',
+})
+
+
+def _prefetch_backtest_candles(symbols: List[str], strategy_id: str,
+                               params: Dict, days: int) -> float:
+    """Warm the shared disk candle cache in bounded parallel before strategy.run().
+
+    Returns the monotonic timestamp marking the start of the fetch window so
+    provider failure details can be attributed to this run.
+    """
+    from datetime import timedelta
+    import time as _time
+
+    import config as _config
+    from .utils import get_52w_backtest_dates, prefetch_candles
+
+    started = _time.monotonic()
+    if strategy_id in _WEEK42_IDS or strategy_id == 'pattern_trade':
+        # Week42 reads chart_patterns.candles, not backtest.utils' client.
+        return started
+    today = datetime.now(_config.IST)
+    to_date = today.strftime('%Y-%m-%d')
+    raw_tf = (params or {}).get('timeframe', 5)
+    try:
+        tf_int = int(raw_tf)
+    except (TypeError, ValueError, OverflowError):
+        tf_int = 5
+    if strategy_id in _DAILY_STRATEGY_IDS or tf_int >= 1440:
+        unit, interval = 'days', 1
+        include_intraday = False
+        if strategy_id in ('52w_chaser', '52w_target'):
+            _, from_date, _ = get_52w_backtest_dates(days)
+        else:
+            from_date = (today - timedelta(days=days + 30)).strftime('%Y-%m-%d')
+    else:
+        unit, interval = 'minutes', tf_int
+        include_intraday = True
+        from_date = (today - timedelta(days=days + 30)).strftime('%Y-%m-%d')
+    try:
+        prefetch_candles(symbols, unit, interval, to_date, from_date,
+                         include_intraday=include_intraday)
+    except Exception:
+        # Prefetch is an optimization; strategy.run still handles every symbol.
+        pass
+    return started
+
+
+def _rewrite_provider_errors(result: Dict, since_mono: float) -> None:
+    """Replace bare 'No data' skip errors with the typed provider failure detail."""
+    from .utils import get_recent_fetch_error
+
+    for item in (result.get('skipped_stocks') or []):
+        if not isinstance(item, dict) or str(item.get('error') or '') != 'No data':
+            continue
+        detail = get_recent_fetch_error(str(item.get('symbol') or ''), since_mono)
+        if detail:
+            item['error'] = detail
+
+
 def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
     """
     Handle POST /api/backtest/run
@@ -755,11 +821,13 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
             _live_metrics["risk_reward"] = params["risk_reward"]
         token = PROCESS_POOL_ENABLED.set(False)
         metrics_token = LIVE_TRADE_METRICS.set(_live_metrics)
+        fetch_since = _prefetch_backtest_candles(symbols, strategy_id, params, days)
         try:
             result = strategy.run(symbols, days, params, progress_callback)
         finally:
             LIVE_TRADE_METRICS.reset(metrics_token)
             PROCESS_POOL_ENABLED.reset(token)
+        _rewrite_provider_errors(result, fetch_since)
         _complete_week42_candles(strategy_id, result)
         # All-symbols-failed must surface as an aggregated error (routes turn
         # 'error' into HTTP 400), not a success-shaped 0-trade payload.

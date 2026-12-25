@@ -212,7 +212,13 @@ def run_single_stock_backtest(args):
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
 
     try:
-        from backtest.utils import get_upstox_client_from_db, get_upstox_client_with_token
+        import time as _time
+        from backtest.utils import (
+            get_recent_fetch_error,
+            get_upstox_client_from_db,
+            get_upstox_client_with_token,
+        )
+        fetch_started = _time.monotonic() - 30.0
 
         ema_fast_period = int(params.get('ema_fast_period', 9))
         ema_slow_period = int(params.get('ema_slow_period', 21))
@@ -248,7 +254,9 @@ def run_single_stock_backtest(args):
         )
 
         if df is None or df.empty:
-            return {'symbol': symbol, 'success': False, 'error': 'No data'}
+            detail = get_recent_fetch_error(symbol, fetch_started)
+            return {'symbol': symbol, 'success': False,
+                    'error': detail or 'No data'}
 
         try:
             df_intraday = upstox_api.fetch_intraday_data_v3(symbol=symbol, interval=str(timeframe))

@@ -25,6 +25,10 @@ logger = logging.getLogger(__name__)
 # Cap for chart-detected pattern overlays: keep only the latest few hits so a
 # long backtest window cannot bloat the chart payload.
 _DETECTED_OVERLAY_CAP = 3
+# Detector input cap: long 5m frames (~4.5k bars) spend ~1.5s per symbol in
+# detect_patterns. Overlays are computed on the newest 800 bars only and the
+# chart payload's ``patterns_truncated`` flag names that window honestly.
+_DETECT_BARS_CAP = 800
 
 
 def _format_index_times(index) -> tuple[list[str], list[str], list[str]]:
@@ -857,9 +861,12 @@ def extract_detected_pattern_overlays(
 
     Returns one bundle with ``trade_id: None`` holding at most
     ``_DETECTED_OVERLAY_CAP`` newest detected hits (sorted by ``end_date``),
-    excluding hits already carried by trade ``pattern_geometry``. Unknown
-    timeframes, short frames and detector errors return ``[]`` so pattern
-    detection can never break a backtest chart.
+    excluding hits already carried by trade ``pattern_geometry``. When the frame
+    exceeds ``_DETECT_BARS_CAP`` bars, detection runs on the newest
+    ``_DETECT_BARS_CAP`` bars only and the bundle carries
+    ``detection_window_bars`` so the narrower detection window is explicit.
+    Unknown timeframes, short frames and detector errors return ``[]`` so
+    pattern detection can never break a backtest chart.
     """
     if isinstance(candles_df, dict):
         candles_df = _candles_frame_from_payload(candles_df)
@@ -868,10 +875,14 @@ def extract_detected_pattern_overlays(
     tf_str = _pattern_timeframe_for_backtest(timeframe, candles_df)
     if tf_str is None:
         return []
+    detection_frame = (
+        candles_df.tail(_DETECT_BARS_CAP)
+        if len(candles_df) > _DETECT_BARS_CAP else candles_df
+    )
     try:
         from chart_patterns.engine import detect_patterns
 
-        hits = detect_patterns(candles_df, tf_str, str(symbol or ""))
+        hits = detect_patterns(detection_frame, tf_str, str(symbol or ""))
     except Exception:
         logger.debug(
             "backtest chart pattern detection skipped (symbol=%s timeframe=%s)",
@@ -909,14 +920,17 @@ def extract_detected_pattern_overlays(
         key=lambda p: (str(p.get("end_date") or ""), float(p.get("confidence") or 0.0)),
         reverse=True,
     )
-    return [{
+    bundle = {
         "trade_id": None,
         "pattern_id": None,
         "pattern_name": None,
         "signal_date": None,
         "match_mode": None,
         "patterns": patterns[:_DETECTED_OVERLAY_CAP],
-    }]
+    }
+    if len(detection_frame) < len(candles_df):
+        bundle['detection_window_bars'] = len(detection_frame)
+    return [bundle]
 
 
 def extract_pivot_levels(trades: List[Dict]) -> List[Dict]:
