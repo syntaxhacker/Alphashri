@@ -4,7 +4,8 @@ The user report is that a long-only EMA 9/21 cross takes a LONG when the EMAs
 cross the opposite way. These tests pin the direction contract directly on
 ``run_on_candles`` with deterministic synthetic candles: LONG only on a fast-
 over-slow (bullish) cross, no trades on a bearish cross when shorts are off,
-SHORT only on a bearish cross when shorts are on.
+SHORT only on a bearish cross when shorts are on, and an open position is
+invalidated on the opposite cross bar (REVERSE_CROSS) before TP/SL/EOD.
 """
 
 import pandas as pd
@@ -216,3 +217,59 @@ def test_canonical_sl_tp_exit_keeps_long_direction():
     assert trades[0]["exit_reason"] == "TP"
     target = trades[0]["entry_price"] * 1.015
     assert target <= trades[0]["exit_price"] < target + 0.5
+
+
+def _ist_time(bar_idx):
+    minutes = 9 * 60 + 15 + 5 * bar_idx
+    return f"2026-01-05T{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def test_long_opposite_bearish_cross_exits_immediately_with_reverse_cross():
+    closes = _flat(30) + _ramp(100.0, 0.5, 14) + _ramp(107.0, -0.5, 22)
+    bullish, bearish = _crosses(closes)
+    assert bullish == [30] and bearish == [53]
+
+    trades = _run(closes, enable_shorts=False)
+
+    assert len(trades) == 1
+    trade = trades[0]
+    assert trade["side"] == "LONG"
+    assert trade["entry_time"] == _ist_time(bullish[0])
+    assert trade["exit_reason"] == "REVERSE_CROSS"
+    assert trade["exit_time"] == _ist_time(bearish[0])
+    assert trade["exit_price"] == closes[bearish[0]]
+    assert trade["hold_duration_minutes"] == 5 * (bearish[0] - bullish[0])
+
+
+def test_short_opposite_bullish_cross_exits_immediately_with_reverse_cross():
+    closes = _flat(30) + _ramp(100.0, -0.5, 14) + _ramp(93.0, 0.5, 22)
+    bullish, bearish = _crosses(closes)
+    assert bullish == [53] and bearish == [30]
+
+    # Default cooldown blocks an opposite re-entry on the bar after the flip.
+    trades = _run(closes, enable_shorts=True, cooldown_bars=3)
+
+    assert len(trades) == 1
+    trade = trades[0]
+    assert trade["side"] == "SHORT"
+    assert trade["entry_time"] == _ist_time(bearish[0])
+    assert trade["exit_reason"] == "REVERSE_CROSS"
+    assert trade["exit_time"] == _ist_time(bullish[0])
+    assert trade["exit_price"] == closes[bullish[0]]
+    assert trade["hold_duration_minutes"] == 5 * (bullish[0] - bearish[0])
+
+
+def test_reverse_cross_exit_honors_cooldown():
+    closes = _flat(30) + _ramp(100.0, 0.5, 14) + _ramp(107.0, -0.5, 22)
+    bullish, bearish = _crosses(closes)
+    assert bullish == [30] and bearish == [53]
+
+    immediate = _run(closes, enable_shorts=True, cooldown_bars=0)
+    assert immediate[0]["exit_reason"] == "REVERSE_CROSS"
+    assert immediate[1]["entry_time"] == _ist_time(bearish[0] + 1)
+
+    cooled = _run(closes, enable_shorts=True, cooldown_bars=3)
+    assert [(t["side"], t["entry_time"], t["exit_reason"], t["exit_time"]) for t in cooled] == [
+        ("LONG", _ist_time(bullish[0]), "REVERSE_CROSS", _ist_time(bearish[0]))
+    ]
+    assert cooled[1:] == []

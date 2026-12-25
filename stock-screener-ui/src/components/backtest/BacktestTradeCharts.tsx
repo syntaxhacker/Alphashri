@@ -10,7 +10,12 @@ import { chartTimeframeLabel, chartTfOptions } from "../../config/backtestTimefr
 import { TradingViewChart } from "../chart/TradingViewChart";
 import { formatTradePrice } from "@/utils/chart/tradeAnnotations";
 import type { MarkLineData } from "../../utils/chart/types";
-import type { SymbolChartData, ChartTrade, PatternOverlayTrade } from "../../types/backtest";
+import type {
+  SymbolChartData,
+  ChartTrade,
+  PatternOverlayTrade,
+  PatternOverlayGeometry,
+} from "../../types/backtest";
 import type { ReplayTrade } from "../../types/replay";
 import {
   PIVOT_OR_HIGH,
@@ -26,6 +31,8 @@ import { DEFAULT_TRADE_FILTERS, canonicalSide, filterTrades, type TradeFilters }
 import { tradePatternLabel } from "./tradePattern";
 import {
   buildPatternChartLines,
+  istDateKey,
+  overlayTimestampSeconds,
   patternOverlayDateRange,
   type PatternChartLine,
 } from "./patternOverlays";
@@ -181,6 +188,53 @@ type TradeWindow = {
   emaData?: PerTradeEmaLine[];
 };
 
+const patternStampDate = (value: string | null | undefined): string | null =>
+  istDateKey(overlayTimestampSeconds(value));
+
+const patternKey = (p: PatternOverlayGeometry): string => {
+  const first = p.trendlines?.[0]?.[0];
+  return [
+    p.pattern_id ?? "",
+    p.start_date ?? "",
+    p.end_date ?? "",
+    first?.t ?? "",
+    first?.price ?? "",
+  ].join("|");
+};
+
+function patternDateStamps(pattern: PatternOverlayGeometry): string[] {
+  const out: string[] = [];
+  const add = (value: string | null | undefined) => {
+    const key = value?.slice(0, 10);
+    if (key && /^\d{4}-\d{2}-\d{2}$/.test(key)) out.push(key);
+  };
+  add(pattern.start_date);
+  add(pattern.end_date);
+  for (const line of pattern.trendlines ?? []) {
+    for (const point of line) add(patternStampDate(point?.t));
+  }
+  for (const pivot of pattern.pivots ?? []) add(patternStampDate(pivot?.t));
+  return out;
+}
+
+/** A trade-less detected pattern belongs only on cards whose candle window
+ *  overlaps its date span; patterns with no dates pass through defensively. */
+function patternOverlapsWindow(pattern: PatternOverlayGeometry, windowBars: Bar[]): boolean {
+  if (windowBars.length === 0) return true;
+  const stamps = patternDateStamps(pattern);
+  if (stamps.length === 0) return true;
+  let min = stamps[0]!;
+  let max = stamps[0]!;
+  for (const s of stamps) {
+    if (s < min) min = s;
+    if (s > max) max = s;
+  }
+  const start = (windowBars[0].time || "").slice(0, 10);
+  const end = (windowBars[windowBars.length - 1].time || "").slice(0, 10);
+  if (!start || !end) return true;
+  return min <= end && max >= start;
+}
+
 // A card is a 340px chart plus its header; the same figure the row already
 // declares as contain-intrinsic-size, so spacer maths and the rendered row agree.
 export const TRADE_CHART_ROW_HEIGHT = 371;
@@ -244,6 +298,8 @@ function TradeChartRow(props: {
   trade: ReplayTrade;
   entry: ChartTrade | undefined;
   overlay?: PatternOverlayTrade | null;
+  /** Trade-less chart-detected patterns; gated per row by date overlap. */
+  detectedPatterns?: PatternOverlayGeometry[];
   strategyType?: string;
   index: number;
   number: number;
@@ -373,13 +429,28 @@ function TradeChartRow(props: {
         )
       : EMPTY_LEVELS,
   );
+  // Trade-linked patterns keep their window expansion above; detected bundles
+  // have no trade id, so gate each hit to cards whose visible window overlaps.
+  const rowPatterns = createMemo(() => {
+    const linked = props.overlay?.patterns ?? [];
+    const seen = new Set(linked.map(patternKey));
+    const bars = tradeWindow().bars;
+    const out = [...linked];
+    for (const p of props.detectedPatterns ?? []) {
+      const key = patternKey(p);
+      if (seen.has(key) || !patternOverlapsWindow(p, bars)) continue;
+      seen.add(key);
+      out.push(p);
+    }
+    return out;
+  });
   const patternLines = createMemo(() =>
     chartGranted()
-      ? buildPatternChartLines(props.overlay?.patterns ?? [], tradeWindow().bars)
+      ? buildPatternChartLines(rowPatterns(), tradeWindow().bars)
       : EMPTY_PATTERN_LINES,
   );
   const hasPatternGeometry = createMemo(() =>
-    (props.overlay?.patterns ?? []).some((p) => (p.trendlines?.length ?? 0) > 0),
+    rowPatterns().some((p) => (p.trendlines?.length ?? 0) > 0),
   );
   // Distinct labels keep EMA curves (EMA 9 / EMA 21) separate from pattern
   // trendlines (pattern:*) in TradingViewChart's line-overlay slot.
@@ -609,8 +680,20 @@ export function BacktestTradeCharts(props: {
   });
   const overlayByTrade = createMemo(() => {
     const m = new Map<number, PatternOverlayTrade>();
-    for (const o of props.chartData?.pattern_overlays ?? []) m.set(o.trade_id, o);
+    for (const o of props.chartData?.pattern_overlays ?? []) {
+      if (o.trade_id != null) m.set(o.trade_id, o);
+    }
     return m;
+  });
+  const detectedPatterns = createMemo(() => {
+    const out: PatternOverlayGeometry[] = [];
+    for (const o of props.chartData?.pattern_overlays ?? []) {
+      // chart_data.py emits chart-detected hits in a trade-less bundle
+      // (trade_id: null, pattern_id: null) alongside trade-linked bundles.
+      const tradeId = (o as { trade_id?: number | null }).trade_id;
+      if (tradeId == null || o.pattern_id == null) out.push(...(o.patterns ?? []));
+    }
+    return out;
   });
 
   const symbol = () => props.selectedSymbol ?? props.chartData?.symbol ?? "";
@@ -813,6 +896,7 @@ export function BacktestTradeCharts(props: {
                 symbol={symbol()}
                 entry={entryByTrade().get(id)}
                 overlay={overlayByTrade().get(id)}
+                detectedPatterns={detectedPatterns()}
                 strategyType={props.strategyType}
                 daily={daily()}
                 rsi={rsi()}

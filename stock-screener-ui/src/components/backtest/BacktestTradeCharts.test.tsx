@@ -919,4 +919,142 @@ describe("BacktestTradeCharts", () => {
     expect(screen.getByTestId("tv").getAttribute("data-marklines")).not.toContain("Capital");
     cleanup();
   });
+
+  function makeDetectedPatternData(): SymbolChartData {
+    const base = makeChartData();
+    const start = new Date("2026-01-01T00:00:00Z").getTime();
+    const candles = Array.from({ length: 120 }, (_, i) => {
+      const day = new Date(start + i * 86400000).toISOString().slice(0, 10);
+      return {
+        time: `${day}T09:15:00`, date: day, time_str: "09:15",
+        open: 100 + i, high: 101 + i, low: 99 + i, close: 100 + i, volume: 1000,
+      };
+    });
+    const mk = (id: number, idx: number) => {
+      const day = candles[idx].date;
+      const trade = {
+        entry_time: `${day}T09:15:00`, exit_time: `${day}T15:30:00`,
+        entry_price: 100, exit_price: 102, quantity: 10, gross_pnl: 20, trading_costs: 2,
+        net_pnl: 18, net_pnl_pct: 1.8, exit_reason: "EOD", hold_duration_minutes: 60,
+        side: "LONG",
+      };
+      return (["entry", "exit"] as const).map((type) => ({
+        trade_id: id, type, time: trade[`${type}_time` as "entry_time" | "exit_time"],
+        date: day, candle_idx: idx, price: type === "entry" ? 100 : 102,
+        marker: { symbol: "triangle", color: "#00f", size: 10 },
+        trade,
+      }));
+    };
+    const d1 = candles[15].date;
+    const d2 = candles[22].date;
+    const d3 = candles[85].date;
+    const d4 = candles[92].date;
+    return {
+      ...base,
+      candles,
+      trades: [...mk(1, 20), ...mk(2, 90)],
+      pattern_overlays: [
+        {
+          trade_id: 1,
+          pattern_id: "bull_flag",
+          patterns: [{
+            pattern_id: "bull_flag",
+            pattern_name: "Bull Flag",
+            start_date: candles[18].date,
+            end_date: candles[21].date,
+            trendlines: [[
+              { t: `${candles[18].date}T09:15:00`, price: 115 },
+              { t: `${candles[21].date}T09:15:00`, price: 120 },
+            ]],
+          }],
+        },
+        {
+          trade_id: null,
+          pattern_id: null,
+          pattern_name: null,
+          signal_date: null,
+          match_mode: null,
+          patterns: [
+            {
+              pattern_id: "head_shoulders",
+              pattern_name: "Head & Shoulders",
+              start_date: d1,
+              end_date: d2,
+              trendlines: [[
+                { t: `${d1}T09:15:00`, price: 110 },
+                { t: `${d2}T09:15:00`, price: 130 },
+              ]],
+            },
+            {
+              pattern_id: "ascending_triangle",
+              pattern_name: "Ascending Triangle",
+              start_date: d3,
+              end_date: d4,
+              trendlines: [[
+                { t: `${d3}T09:15:00`, price: 190 },
+                { t: `${d4}T09:15:00`, price: 195 },
+              ]],
+            },
+          ],
+        },
+      ],
+    } as unknown as SymbolChartData;
+  }
+
+  const patternLinesOf = (chart: HTMLElement) =>
+    overlaysOf(chart).filter((line) => line.label.startsWith("pattern:"));
+
+  test("trade-less detected patterns render only on per-trade cards overlapping their dates", () => {
+    render(() => <BacktestTradeCharts chartData={makeDetectedPatternData()} strategyType="ema_cross" />,
+      { wrapper: UIProvider });
+    const charts = screen.getAllByTestId("tv");
+    expect(charts).toHaveLength(2);
+    const first = patternLinesOf(charts[0]);
+    expect(first.map((line) => line.label)).toEqual([
+      "pattern:bull_flag:0", "pattern:head_shoulders:0",
+    ]);
+    expect(first[1].data.some((v) => v != null)).toBe(true);
+    expect(patternLinesOf(charts[1]).map((line) => line.label)).toEqual([
+      "pattern:ascending_triangle:0",
+    ]);
+    expect(screen.getAllByTestId("trade-indicator-toggle-pattern").map((b) => b.getAttribute("aria-pressed")))
+      .toEqual(["true", "true"]);
+    cleanup();
+  });
+
+  test("pattern toggle hides trade-less detected patterns on the card", async () => {
+    render(() => <BacktestTradeCharts chartData={makeDetectedPatternData()} strategyType="ema_cross" />,
+      { wrapper: UIProvider });
+    const chart = screen.getAllByTestId("tv")[0];
+    const toggle = screen.getAllByTestId("trade-indicator-toggle-pattern")[0];
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(patternLinesOf(chart)).toEqual([]);
+    await fireEvent.click(toggle);
+    expect(patternLinesOf(chart).map((line) => line.label)).toEqual([
+      "pattern:bull_flag:0", "pattern:head_shoulders:0",
+    ]);
+    cleanup();
+  });
+
+  test("detected pattern with only trendline/pivot t stamps gates by those stamps", () => {
+    const data = makeDetectedPatternData();
+    const detected = (data as unknown as { pattern_overlays: Array<Record<string, unknown>> })
+      .pattern_overlays[1];
+    detected.patterns = [{
+      pattern_id: "double_bottom",
+      start_date: null,
+      end_date: null,
+      trendlines: [[
+        { t: `${data.candles[86].date}T09:15:00`, price: 180 },
+        { t: `${data.candles[90].date}T09:15:00`, price: 185 },
+      ]],
+      pivots: [{ t: `${data.candles[88].date}T09:15:00`, price: 182 }],
+    }];
+    render(() => <BacktestTradeCharts chartData={data} />, { wrapper: UIProvider });
+    const charts = screen.getAllByTestId("tv");
+    expect(overlaysOf(charts[0]).map((line) => line.label)).toEqual(["pattern:bull_flag:0"]);
+    expect(overlaysOf(charts[1]).map((line) => line.label)).toEqual(["pattern:double_bottom:0"]);
+    cleanup();
+  });
 });

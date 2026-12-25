@@ -23,6 +23,9 @@ Faithful array translation of the legacy ``on_bar`` logic that used to live in
 * SL/TP are close-based (legacy ``_manage`` compared close PnL%), filled at
   the signal bar's close -- not at the SL/TP level and not on wicks. Hence no
   high/low ``first_hit`` scan: it would change exits.
+* An open position is invalidated on the first opposite EMA cross bar with
+  ``REVERSE_CROSS``, checked before close-based TP/SL so a same-bar flip wins;
+  that bar starts the cooldown.
 * Cooldown compares the global bar number (every frame row, 1-based).
 """
 
@@ -214,17 +217,31 @@ class EmaCrossCandleAdapter:
                 ema_slow = closes[i]
 
             if position_side is not None:
-                cur_price = closes[i]
-                if position_side == "SHORT":
-                    pnl_pct = ((entry_price - cur_price) / entry_price) * 100
+                # Opposite cross invalidates the trade immediately and takes
+                # priority over TP/SL on the same bar; cooldown starts here.
+                opposite_cross = (
+                    prev_ema_fast is not None
+                    and prev_ema_slow is not None
+                    and (
+                        (position_side == "LONG" and prev_ema_fast >= prev_ema_slow and ema_fast < ema_slow)
+                        or (position_side == "SHORT" and prev_ema_fast <= prev_ema_slow and ema_fast > ema_slow)
+                    )
+                )
+                if opposite_cross:
+                    book_exit("REVERSE_CROSS", i)
+                    last_exit_bar = bar_number
                 else:
-                    pnl_pct = ((cur_price - entry_price) / entry_price) * 100
-                if pnl_pct >= tp_pct:
-                    book_exit("TP", i)
-                    last_exit_bar = bar_number
-                elif pnl_pct <= -sl_pct:
-                    book_exit("SL", i)
-                    last_exit_bar = bar_number
+                    cur_price = closes[i]
+                    if position_side == "SHORT":
+                        pnl_pct = ((entry_price - cur_price) / entry_price) * 100
+                    else:
+                        pnl_pct = ((cur_price - entry_price) / entry_price) * 100
+                    if pnl_pct >= tp_pct:
+                        book_exit("TP", i)
+                        last_exit_bar = bar_number
+                    elif pnl_pct <= -sl_pct:
+                        book_exit("SL", i)
+                        last_exit_bar = bar_number
                 continue
 
             if prev_ema_fast is not None and prev_ema_slow is not None:
