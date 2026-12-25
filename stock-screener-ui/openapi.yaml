@@ -2692,6 +2692,34 @@ components:
       - symbols
       title: PatternsLookupRequest
       type: object
+    PortfolioRunRequest:
+      properties:
+        days:
+          default: 2190
+          maximum: 2190.0
+          minimum: 1.0
+          title: Days
+          type: integer
+        params:
+          additionalProperties: true
+          title: Params
+          type: object
+        strategy:
+          description: Validated portfolio strategy id
+          title: Strategy
+          type: string
+        symbols:
+          description: Universe symbols
+          items:
+            type: string
+          minItems: 1
+          title: Symbols
+          type: array
+      required:
+      - strategy
+      - symbols
+      title: PortfolioRunRequest
+      type: object
     PositionNotesUpdate:
       properties:
         notes:
@@ -6886,6 +6914,34 @@ paths:
       - bearerAuth: []
       summary: Run Monte Carlo
       tags:
+      - backtest
+  /api/backtest/portfolio/run:
+    post:
+      description: Run one validated portfolio strategy on shared cached candles, costs ON.
+      operationId: run_portfolio_api_backtest_portfolio_run_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PortfolioRunRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Run a first-class portfolio-level alpha backtest
+      tags:
+      - backtest
       - backtest
   /api/backtest/progress:
     get:

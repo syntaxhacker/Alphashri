@@ -715,6 +715,13 @@ class BacktestRunRequest(BaseModel):
     log_to_journal: bool = False
 
 
+class PortfolioRunRequest(BaseModel):
+    strategy: str = Field(..., description="Validated portfolio strategy id")
+    symbols: List[str] = Field(..., min_length=1, description="Universe symbols")
+    days: int = Field(default=MAX_BACKTEST_DAYS, ge=1, le=MAX_BACKTEST_DAYS)
+    params: Dict[str, Any] = Field(default_factory=dict)
+
+
 class WalkForwardRequest(BaseModel):
     strategy_id: str = 'orb'
     strategy: Optional[str] = None
@@ -1130,6 +1137,35 @@ async def run_backtest(
         )
 
     return await _to_thread(_sanitize_for_json, response)
+
+
+@router.post("/portfolio/run", tags=["backtest"],
+             summary="Run a first-class portfolio-level alpha backtest")
+async def run_portfolio(
+    request: PortfolioRunRequest,
+    current_user=Depends(get_current_user),
+    _slot: None = Depends(_backtest_run_slot),
+):
+    """Run one validated portfolio strategy on shared cached candles, costs ON."""
+    get_upstox_token()
+    from backtest.portfolio import run_portfolio_backtest as _run_portfolio_backtest
+
+    try:
+        result = await _to_thread(
+            _run_portfolio_backtest,
+            request.strategy,
+            request.symbols,
+            request.days,
+            request.params,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception:
+        logger.exception('Portfolio backtest failed (strategy=%s)', request.strategy)
+        raise _execution_failed('portfolio_execution_failed') from None
+    return await _to_thread(_sanitize_for_json, result)
 
 
 @router.post("/walkforward")
