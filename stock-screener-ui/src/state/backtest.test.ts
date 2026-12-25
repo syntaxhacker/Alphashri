@@ -67,7 +67,7 @@ describe("backtest state", () => {
     expect(state.selectedVariation).toBeNull();
     expect(state.selectedStrategy).toBe("orb");
     expect(state.selectedSymbols).toEqual(["NETWEB", "SBILIFE"]);
-    expect(DEFAULT_DAYS).toBe(90);
+    expect(DEFAULT_DAYS).toBe(2190);
     expect(state.days).toBe(DEFAULT_DAYS);
     expect(state.includeCosts).toBe(true);
     expect(state.results).toBeNull();

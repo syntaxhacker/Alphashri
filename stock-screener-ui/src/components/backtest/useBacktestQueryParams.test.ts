@@ -210,8 +210,8 @@ describe("backtest URL payload round-trip", () => {
     expect(typeof asNumber?.params?.timeframe).toBe("number");
   });
 
-  test("DEFAULT_DAYS (90) is stripped from the payload; 180 is now non-default", () => {
-    expect(DEFAULT_DAYS).toBe(90);
+  test("DEFAULT_DAYS (2190) is stripped from the payload; 180 is now non-default", () => {
+    expect(DEFAULT_DAYS).toBe(2190);
     expect(configToPayload(orbInput({ ...ORB_BACKEND_DEFAULTS }))).toEqual({});
     expect(configToPayload({ ...orbInput({ ...ORB_BACKEND_DEFAULTS }), days: 180 }).days).toBe(180);
   });

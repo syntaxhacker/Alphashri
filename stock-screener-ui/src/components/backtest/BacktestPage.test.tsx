@@ -1428,7 +1428,7 @@ describe("BacktestPage URL state", () => {
     );
     mountPage(false);
 
-    await waitFor(() => expect(getBacktestState().days).toBe(3650));
+    await waitFor(() => expect(getBacktestState().days).toBe(2190));
     expect(getBacktestState().selectedStrategy).toBe("trendline_fvg");
     expect(getBacktestState().params.min_touches).toBe(2);
     expect(getBacktestState().params.max_hold_bars).toBe(500);

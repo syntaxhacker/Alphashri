@@ -18,9 +18,10 @@ from .chart_data import build_chart_data_for_symbol
 
 from api.utils import _sanitize_for_json
 
-# Matches the 10-year daily-candle provider window; kept in one place for
-# handler validation and the Pydantic request schema.
-MAX_BACKTEST_DAYS = 3650
+# Standing default and cap: maximum available Upstox history up to 6 years
+# (2190 days); kept in one place for handler validation and the Pydantic
+# request schema.
+MAX_BACKTEST_DAYS = 2190
 
 
 def _nonfinite_number_errors(value: Any, path: str) -> List[str]:
@@ -445,7 +446,7 @@ def save_backtest_result(user_id: int, result: Dict) -> Optional[str]:
             strategy_id=strategy_id,
             strategy_name=strategy_name,
             variation_id=variation_id,
-            parameters=json.dumps({**config.get('params', {}), 'days': config.get('days', 90)}),
+            parameters=json.dumps({**config.get('params', {}), 'days': config.get('days', MAX_BACKTEST_DAYS)}),
             symbols=json.dumps(config.get('symbols', [])),
             total_pnl=totals_eff.get('net_pnl', totals.get('net_pnl', 0.0) if isinstance(totals, dict) else 0.0),
             total_pnl_pct=_net_pnl_pct,
@@ -850,7 +851,7 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
     strategy_id = body.get('strategy', 'orb')
     symbols = body.get('symbols', [])
     params = body.get('params', {})
-    days = body.get('days', 90)
+    days = body.get('days', MAX_BACKTEST_DAYS)
     include_costs = body.get('include_costs', True)
     log_to_journal = body.get('log_to_journal', False)
     save_to_history = bool(body.get('save_to_history', False))

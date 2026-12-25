@@ -18,10 +18,11 @@ import { resolveVariation, shortVariationId } from "../utils/backtestVariationId
 
 export { getStrategyDefaults, strategyParamKeys };
 
-// Backend/OpenAPI canonical default; the single source for state, URL
-// stripping, history fallback and the config empty-input fallback.
-export const DEFAULT_DAYS = 90;
-export const MAX_BACKTEST_DAYS = 3650;
+// Standing default: maximum available Upstox history up to 6 years (2190 days).
+// The single source for state, URL stripping, history fallback and the config
+// empty-input fallback.
+export const DEFAULT_DAYS = 2190;
+export const MAX_BACKTEST_DAYS = 2190;
 
 export interface BacktestState {
   currentView: AppView;

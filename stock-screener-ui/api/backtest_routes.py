@@ -709,7 +709,7 @@ class BacktestRunRequest(BaseModel):
     variation_id: Optional[str] = None
     symbols: List[str]
     params: Dict[str, Any] = {}
-    days: int = Field(default=90, ge=1, le=MAX_BACKTEST_DAYS)
+    days: int = Field(default=MAX_BACKTEST_DAYS, ge=1, le=MAX_BACKTEST_DAYS)
     include_costs: bool = True
     save_to_history: bool = False
     log_to_journal: bool = False
@@ -912,7 +912,7 @@ def execute_queued_run(
         strategy_id=body.get('strategy', 'orb'),
         symbols=body.get('symbols', []),
         params=body.get('params', {}),
-        days=body.get('days', 90),
+        days=body.get('days', MAX_BACKTEST_DAYS),
         variation_id=body.get('variation_id'),
         include_costs=body.get('include_costs', True),
     )
@@ -1030,7 +1030,7 @@ async def run_backtest(
         strategy_id=body.get('strategy', 'orb'),
         symbols=body.get('symbols', []),
         params=body.get('params', {}),
-        days=body.get('days', 90),
+        days=body.get('days', MAX_BACKTEST_DAYS),
         variation_id=body.get('variation_id'),
         include_costs=body.get('include_costs', True),
     )

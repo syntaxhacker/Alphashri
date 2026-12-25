@@ -100,7 +100,7 @@ function defaultProps(overrides: Partial<BacktestConfigProps> = {}): BacktestCon
     selectedVariation: null,
     params: {},
     selectedSymbols: [],
-    days: 90,
+    days: DEFAULT_DAYS,
     includeCosts: false,
     isRunning: false,
     saveToHistory: false,
@@ -453,16 +453,16 @@ describe("BacktestConfig", () => {
     expect(within(screen.getByTestId("days-input")).getByRole("spinbutton")).toHaveValue(60);
   });
 
-  it("empty days input falls back to DEFAULT_DAYS; bounds allow 30..3650", async () => {
-    expect(DEFAULT_DAYS).toBe(90);
-    expect(MAX_BACKTEST_DAYS).toBe(3650);
+  it("empty days input falls back to DEFAULT_DAYS; bounds allow 30..2190", async () => {
+    expect(DEFAULT_DAYS).toBe(2190);
+    expect(MAX_BACKTEST_DAYS).toBe(2190);
     const onDaysChange = vi.fn();
     render(() => <BacktestConfig {...defaultProps({ days: DEFAULT_DAYS, onDaysChange })} />, {
       wrapper: Wrapper,
     });
     const input = within(screen.getByTestId("days-input")).getByRole("spinbutton");
     expect(input).toHaveAttribute("min", "30");
-    expect(input).toHaveAttribute("max", "3650");
+    expect(input).toHaveAttribute("max", "2190");
     await fireEvent.input(input, { target: { value: "730" } });
     expect(onDaysChange).toHaveBeenCalledWith(730);
     await fireEvent.input(input, { target: { value: "" } });

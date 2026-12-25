@@ -9,7 +9,7 @@ from bars <= entry index, and prints a FIT / WATCH / AVOID verdict per symbol.
 Usage:
     python scripts/backtest_auto_judge.py --strategy ema_cross_daily \
         --symbols-file /workspaces/test-rag/.agent-artifacts/pr873-qa/nifty50.json \
-        --days 90 --params '{...}' --csv /workspaces/test-rag/.agent-artifacts/pr873-qa/judge.csv
+        --days 2190 --params '{...}' --csv /workspaces/test-rag/.agent-artifacts/pr873-qa/judge.csv
 """
 from __future__ import annotations
 
@@ -183,7 +183,7 @@ def main() -> int:
     ap.add_argument("--strategy", required=True)
     ap.add_argument("--symbols", default="")
     ap.add_argument("--symbols-file", default="")
-    ap.add_argument("--days", type=int, default=90)
+    ap.add_argument("--days", type=int, default=2190)
     ap.add_argument("--params", default="{}")
     ap.add_argument("--csv", default="")
     args = ap.parse_args()
