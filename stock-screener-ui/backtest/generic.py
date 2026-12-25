@@ -51,6 +51,12 @@ _VALIDATOR_CONTEXT_BY_STRATEGY = {
 
 PreflightHook = Callable[[Optional[CandleData], Dict[str, Any], Optional[int]], Dict[str, Any]]
 ResultExtrasHook = Callable[[Dict[str, Any], Dict[str, Any], Dict[str, Any]], Dict[str, Any]]
+CandlePayloadHook = Callable[[pd.DataFrame, Dict[str, Any], str], Dict[str, Any]]
+ParamsHook = Callable[[Dict[str, Any], Dict[str, Any]], Dict[str, Any]]
+
+_LEGACY_PAYLOAD_IDS = frozenset({"orb", "sr_breakout", "smc"})
+_LEGACY_MINIMAL_RESULT_IDS = frozenset({"orb", "sr_breakout", "smc"})
+_LEGACY_EXITS_RESULT_IDS = frozenset({"orb", "sr_breakout"})
 
 
 @dataclass(frozen=True)
@@ -70,6 +76,9 @@ class StrategySpec:
     candle_index_format: str = "%Y-%m-%dT%H:%M:%S"
     result_extras_hook: Optional[ResultExtrasHook] = None
     preflight_hook: Optional[PreflightHook] = None
+    candle_payload_hook: Optional[CandlePayloadHook] = None
+    params_hook: Optional[ParamsHook] = None
+    client_error_message: str = "Failed to get Upstox client"
     supports_walkforward: bool = True
     # Divergence metadata: data source, dispatch port and wrapper-only quirks.
     data_source: str = "upstox"
@@ -138,6 +147,51 @@ def _core_result_extras(result: Dict[str, Any], stats: Dict[str, Any], trades: L
     result.setdefault("eod_exits", int(exits.get("EOD", 0) + exits.get("WEEK_END", 0)))
     result.setdefault("trail_exits", int(exits.get("TRAIL", 0)))
     return result
+
+
+def _legacy_minimal_result(result: Dict[str, Any], stats: Dict[str, Any], trades: List[Dict],
+                           *, with_exits: bool = False) -> Dict[str, Any]:
+    """Exact minimal result dict built by the pre-generic single-stock wrappers."""
+    pf = round(stats["profit_factor"], 2) if stats["profit_factor"] is not None else None
+    out = {
+        "symbol": result["symbol"],
+        "trades": stats["trades"],
+        "wins": stats["wins"],
+        "losses": stats["losses"],
+        "win_rate": round(stats["win_rate"], 1),
+        "gross_pnl": stats["gross_pnl"],
+        "total_costs": stats["total_costs"],
+        "net_pnl": stats["net_pnl"],
+        "pf": pf,
+        "profit_factor": pf,
+    }
+    if with_exits:
+        exits = stats.get("exits") or {}
+        out["tp_exits"] = int(exits.get("TP", 0))
+        out["sl_exits"] = int(exits.get("SL", 0))
+        out["eod_exits"] = int(exits.get("EOD", 0))
+    return out
+
+
+def _raw_index_candle_payload(raw_frame: pd.DataFrame, extras: Dict[str, Any],
+                              index_format: str) -> Dict[str, Any]:
+    """Chart payload from the un-normalised frame, preserving its original index labels."""
+    return _candle_payload(
+        raw_frame, index_format,
+        entry_window=extras.get("entry_window"),
+        session_dates=extras.get("session_dates"),
+    )
+
+
+def _orb_resolve_params(raw_params: Dict[str, Any], resolved: Dict[str, Any]) -> Dict[str, Any]:
+    from .strategies.orb import resolve_cooldown_bars, resolve_take_profit_pct
+
+    timeframe = _safe_int(resolved.get("timeframe"), 5)
+    resolved["cooldown_bars"] = resolve_cooldown_bars(raw_params, timeframe)
+    tp = resolve_take_profit_pct(raw_params)
+    resolved["take_profit_pct"] = tp
+    resolved["tp_pct"] = tp
+    return resolved
 
 
 def _orb_preflight(candles: Optional[CandleData], params: Dict[str, Any], days: Optional[int]) -> Dict[str, Any]:
@@ -272,7 +326,13 @@ def spec_for(strategy_id: str) -> StrategySpec:
             else "iso" if strategy_id in ("ema_cross", DAILY_EMA_CROSS_ID)
             else "%Y-%m-%dT%H:%M:%S"
         )
-        result_extras = _core_result_extras
+        if strategy_id in _LEGACY_MINIMAL_RESULT_IDS:
+            result_extras = partial(
+                _legacy_minimal_result,
+                with_exits=strategy_id in _LEGACY_EXITS_RESULT_IDS,
+            )
+        else:
+            result_extras = _core_result_extras
         preflight = _PREFLIGHT_HOOKS.get(strategy_id)
         dispatch_method = "run_on_candles"
         lookback_min_bars = 0
@@ -291,6 +351,11 @@ def spec_for(strategy_id: str) -> StrategySpec:
         candle_index_format=index_format,
         result_extras_hook=result_extras,
         preflight_hook=preflight,
+        candle_payload_hook=(
+            _raw_index_candle_payload if strategy_id in _LEGACY_PAYLOAD_IDS else None
+        ),
+        params_hook=_orb_resolve_params if strategy_id == "orb" else None,
+        client_error_message="No API client" if strategy_id == "sr_breakout" else "Failed to get Upstox client",
         supports_walkforward=strategy_id not in _NO_WALKFORWARD_IDS,
         data_source=data_source,
         dispatch_method=dispatch_method,
@@ -305,7 +370,10 @@ def _resolve_params(spec: StrategySpec, cls, params: Dict[str, Any], symbol: str
     defaults = {p.key: p.default for p in cls.get_params()}
     merged = {**defaults, **(params or {})}
     merged["include_costs"] = bool(merged.get("include_costs", True))
-    resolved = resolve_trade_context(resolve_sl_tp_params(merged), symbol)
+    resolved = resolve_sl_tp_params(merged)
+    if spec.params_hook is not None:
+        resolved = spec.params_hook(params or {}, resolved)
+    resolved = resolve_trade_context(resolved, symbol)
     resolved.setdefault(INCLUDE_TRADE_METRICS_FLAG, False)
     return resolved
 
@@ -412,7 +480,7 @@ def _fetch_frame(spec: StrategySpec, symbol: str, days_int: Optional[int],
     else:
         api, error = utils.get_upstox_client_from_db(quiet=True)
     if error or not api:
-        return None, error or "Failed to get Upstox client"
+        return None, error or spec.client_error_message
 
     unit, interval = _effective_fetch(spec, resolved)
     today = datetime.now(IST)
@@ -467,6 +535,7 @@ def run_single_stock_generic(args) -> Dict[str, Any]:
         if error or frame is None or frame.empty:
             return {"symbol": symbol, "success": False, "error": error or "No data"}
 
+        raw_frame = frame
         if "volume" not in frame.columns:
             frame = frame.assign(volume=0.0)
         frame = normalize_ohlcv_utc(frame)
@@ -525,12 +594,17 @@ def run_single_stock_generic(args) -> Dict[str, Any]:
             if trades is None:
                 return {"symbol": symbol, "success": False, "error": "No bars"}
             trades = validate_trades(trades, context=validator_context)
-            candle_frame = extras.get("df_for_backtest", frame)
-            candle_payload = _candle_payload(
-                candle_frame, spec.candle_index_format,
-                entry_window=extras.get("entry_window"),
-                session_dates=extras.get("session_dates"),
-            )
+            if spec.candle_payload_hook is not None:
+                candle_payload = spec.candle_payload_hook(
+                    raw_frame, extras, spec.candle_index_format
+                )
+            else:
+                candle_frame = extras.get("df_for_backtest", frame)
+                candle_payload = _candle_payload(
+                    candle_frame, spec.candle_index_format,
+                    entry_window=extras.get("entry_window"),
+                    session_dates=extras.get("session_dates"),
+                )
             native_extras = {}
 
         if spec.preflight_hook is _52w_preflight and trades:
@@ -563,6 +637,20 @@ def run_single_stock_generic(args) -> Dict[str, Any]:
         return envelope
     except Exception as exc:
         return {"symbol": symbol, "success": False, "error": str(exc)}
+
+
+def legacy_single_stock_envelope(envelope: Dict[str, Any]) -> Dict[str, Any]:
+    """Project a generic envelope onto the original six-key single-stock shape."""
+    if not envelope.get("success"):
+        return envelope
+    return {
+        "symbol": envelope["symbol"],
+        "success": True,
+        "trades": envelope["trades"],
+        "result": envelope["result"],
+        "candles": envelope["candles"],
+        "trade_list": envelope["trade_list"],
+    }
 
 
 class GenericBacktestRunner:
