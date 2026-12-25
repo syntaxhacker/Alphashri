@@ -1,7 +1,7 @@
 import json
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Table, UniqueConstraint
+from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Table, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -124,6 +124,7 @@ class StrategyConfig(Base):
     screener_profiles = Column(String(500), nullable=True)  # JSON array: '["trending", "near_52w_breakout"]'
     custom_watchlist = Column(String(2000), nullable=True)  # JSON array: '["RELIANCE", "HDFCBANK"]'
     scan_interval_secs = Column(Integer, default=5, server_default="5")
+    params_json = Column(Text, nullable=True)
 
     brokerage_pct = Column(Float, default=_canonical_cost_default("BROKERAGE_PCT"))
     min_brokerage = Column(Float, default=_canonical_cost_default("MIN_BROKERAGE"))
@@ -190,6 +191,7 @@ class StrategyConfig(Base):
             "min_market_range_pct": getattr(self, 'min_market_range_pct', 1.0),
             "stock_ma50_filter": getattr(self, 'stock_ma50_filter', False),
             "scan_interval_secs": self.scan_interval_secs,
+            "params_json": json.loads(self.params_json) if self.params_json else {},
             "brokerage_pct": self.brokerage_pct,
             "min_brokerage": self.min_brokerage,
             "stt_pct": self.stt_pct,

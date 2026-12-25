@@ -6,10 +6,13 @@ db/alphashri.db.
 """
 
 import ast
+import json
 import os
 from pathlib import Path
 
 import pytest
+import sqlalchemy as sa
+from sqlalchemy.orm import sessionmaker
 
 SEED_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "seed_qa_data.py"
 
@@ -154,3 +157,64 @@ def test_qa_user_creation_does_not_hardcode_admin():
                     isinstance(keyword.value, ast.Constant)
                     and keyword.value.value is True
                 ), "is_admin must be gated, not hardcoded True"
+
+
+C04_VARIATION_NAME = "EMA 9/21 C04 (1:2)"
+C04_LOCKED_PARAMS = {
+    "risk_reward": "1:2",
+    "min_day_return_pct": 1.0,
+    "exit_on_reverse_cross": False,
+    "trail_arm_pct": 0.2,
+    "trail_giveback_pct": 0.1,
+    "timeframe": 5,
+    "trade_size": 100,
+    "cooldown_bars": 3,
+    "capital": 100000,
+    "locked": True,
+}
+
+
+def test_locked_c04_variation_catalog_entry():
+    strategy = _by_name(_module_list("STRATEGIES"))[C04_VARIATION_NAME]
+    assert strategy["strategy_type"] == "EMA_CROSS"
+    assert strategy["template_name"] == "EMA 9/21 Cross Template"
+    assert "62.45%" in strategy["description"]
+    assert "1.269" in strategy["description"]
+    assert (strategy["ema_fast_period"], strategy["ema_slow_period"]) == (9, 21)
+    assert (strategy["sl_pct"], strategy["tp_pct"]) == (1.0, 2.0)
+    assert strategy["enable_shorts"] is False
+    assert json.loads(strategy["params_json"]) == C04_LOCKED_PARAMS
+
+
+def test_locked_c04_variation_seeded_with_exact_params_and_to_dict(tmp_path, monkeypatch):
+    from db.database import Base
+    from db.models import StrategyConfig
+    from scripts import seed_qa_data
+
+    engine = sa.create_engine(f"sqlite:///{tmp_path / 'c04.db'}")
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(seed_qa_data, "SessionLocal", sessionmaker(bind=engine))
+    db = seed_qa_data.SessionLocal()
+    try:
+        seed_qa_data.create_strategies(db)
+        db.commit()
+
+        row = db.query(StrategyConfig).filter_by(name=C04_VARIATION_NAME).one()
+        assert row.is_template is False
+        assert row.strategy_type == "EMA_CROSS"
+        assert (row.ema_fast_period, row.ema_slow_period) == (9, 21)
+        assert (row.sl_pct, row.tp_pct) == (1.0, 2.0)
+        assert row.enable_shorts is False
+        assert json.loads(row.params_json) == C04_LOCKED_PARAMS
+        assert row.to_dict()["params_json"] == C04_LOCKED_PARAMS
+
+        row.params_json = None
+        db.commit()
+        seed_qa_data.create_strategies(db)
+        db.commit()
+        db.refresh(row)
+        assert json.loads(row.params_json) == C04_LOCKED_PARAMS
+        assert row.to_dict()["params_json"] == C04_LOCKED_PARAMS
+    finally:
+        db.close()
+        engine.dispose()

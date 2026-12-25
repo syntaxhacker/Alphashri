@@ -146,6 +146,36 @@ export interface BacktestResult {
   stats?: BacktestStats;
 }
 
+/** One symbol in the persistent "vs Buy & Hold" benchmark (backtest/api.py). */
+export interface BuyHoldSymbolResult {
+  symbol: string;
+  entry_price: number;
+  exit_price: number;
+  net_pnl: number;
+  /** Net return on that symbol's entry notional, in percent. */
+  pct_return: number;
+}
+
+/**
+ * Fixed-qty Buy & Hold over the exact run symbol set/date window: first
+ * eligible close → last close, trading costs deducted via calculate_trading_costs.
+ * Additive: absent on legacy payloads and when benchmark computation failed.
+ */
+export interface BuyHoldBenchmark {
+  net_pnl: number;
+  /** Aggregate net P&L ÷ summed entry notional, in percent. */
+  pct_return: number;
+  total_costs?: number;
+  positive_symbols: number;
+  /** Symbols with >= 2 eligible closes (the ones actually held). */
+  total_symbols: number;
+  quantity?: number;
+  per_symbol: BuyHoldSymbolResult[];
+  skipped_symbols?: string[];
+  /** Human-readable share/cost basis shown next to the comparison. */
+  capital_basis: string;
+}
+
 export interface BacktestTotals {
   gross_pnl: number;
   total_costs: number;
@@ -199,6 +229,11 @@ export interface BacktestTotals {
    * only totals — can surface partial failures without a store change.
    */
   skipped_stocks?: SkippedStock[];
+  /**
+   * Additive pass-through carrier: route responses whitelist top-level keys,
+   * so the benchmark travels on totals to BacktestSummary (via the FE normaliser).
+   */
+  buy_hold?: BuyHoldBenchmark | null;
 }
 
 export interface BacktestResponse {
@@ -231,6 +266,8 @@ export interface BacktestResponse {
   candles?: Record<string, RawCandlePayload>;
   /** Null unless the run was saved to history. */
   saved_uuid?: string | null;
+  /** Persistent Buy & Hold benchmark over the same symbols/window (additive). */
+  buy_hold?: BuyHoldBenchmark | null;
 }
 
 // Chart data types — canonical shapes in ./shared (re-exported above);

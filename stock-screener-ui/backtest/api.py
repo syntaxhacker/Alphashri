@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler
 from typing import Dict, Any, Optional, List
 
 from .adapters import INTRADAY_ONLY_IDS
-from .costs import get_cost_breakdown
+from .costs import calculate_trading_costs, get_cost_breakdown
 from .chart_data import build_chart_data_for_symbol
 
 from api.utils import _sanitize_for_json
@@ -478,6 +478,135 @@ def _fill_zero_trade_results(result: Dict, requested_symbols: List[str]) -> None
         present_symbols.add(key)
 
 
+DEFAULT_BUY_HOLD_TRADE_SIZE = 100
+
+
+def _buy_hold_closes(frame: Any) -> List[float]:
+    """Finite, positive closes in candle order (DataFrame or array-dict frame)."""
+    if frame is None:
+        return []
+    if hasattr(frame, "columns"):
+        if "close" not in frame.columns:
+            return []
+        raw = frame["close"].tolist()
+    elif isinstance(frame, dict):
+        raw = frame.get("close") or []
+    else:
+        return []
+    closes: List[float] = []
+    for value in raw:
+        try:
+            price = float(value)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if math.isfinite(price) and price > 0:
+            closes.append(price)
+    return closes
+
+
+def _buy_hold_trade_size(params: Dict) -> int:
+    raw = (params or {}).get("trade_size")
+    if raw is None:
+        return DEFAULT_BUY_HOLD_TRADE_SIZE
+    try:
+        size = int(float(raw))
+    except (TypeError, ValueError, OverflowError):
+        return DEFAULT_BUY_HOLD_TRADE_SIZE
+    return size if size > 0 else DEFAULT_BUY_HOLD_TRADE_SIZE
+
+
+def _compute_buy_hold_benchmark(result: Dict, params: Dict, include_costs: bool,
+                                strategy_id: str) -> Optional[Dict]:
+    """Buy at first eligible close, sell at last close of each symbol's run window.
+
+    Fixed-qty basis: ``trade_size`` shares per symbol (default 100, the strategy
+    fixed-size default), matching the strategy trade cost model. Raises on bad
+    frames so the caller can log and omit the benchmark instead of emitting
+    silent zeros.
+    """
+    candles = result.get('candles') or {}
+    config = result.get('config') or {}
+    symbols = config.get('symbols') or list(candles)
+    qty = _buy_hold_trade_size(params)
+    per_symbol: List[Dict] = []
+    skipped_symbols: List[str] = []
+    exact_nets: List[float] = []
+    exact_costs: List[float] = []
+    exact_notionals: List[float] = []
+
+    for symbol in dict.fromkeys(symbols):
+        closes = _buy_hold_closes(candles.get(symbol))
+        if len(closes) < 2:
+            skipped_symbols.append(str(symbol))
+            continue
+        entry, exit_ = closes[0], closes[-1]
+        gross = (exit_ - entry) * qty
+        costs = (
+            calculate_trading_costs(entry, exit_, qty)['total_costs']
+            if include_costs else 0.0
+        )
+        net = gross - costs
+        notional = entry * qty
+        exact_nets.append(net)
+        exact_costs.append(costs)
+        exact_notionals.append(notional)
+        per_symbol.append({
+            'symbol': str(symbol),
+            'entry_price': entry,
+            'exit_price': exit_,
+            'net_pnl': round(net, 2),
+            'pct_return': round((net / notional) * 100, 2) if notional > 0 else 0.0,
+        })
+
+    if not per_symbol:
+        return None
+    total_net = sum(exact_nets)
+    total_notional = sum(exact_notionals)
+    cost_note = (
+        f"costs via calculate_trading_costs ({qty} shares/symbol, "
+        f"params.trade_size, default {DEFAULT_BUY_HOLD_TRADE_SIZE})"
+        if include_costs else f"include_costs=false (no costs deducted, {qty} shares/symbol)"
+    )
+    return {
+        'net_pnl': round(total_net, 2),
+        'pct_return': round((total_net / total_notional) * 100, 2) if total_notional > 0 else 0.0,
+        'total_costs': round(sum(exact_costs), 2),
+        'positive_symbols': sum(1 for net in exact_nets if net > 0),
+        'total_symbols': len(per_symbol),
+        'quantity': qty,
+        'per_symbol': per_symbol,
+        'skipped_symbols': skipped_symbols,
+        'capital_basis': (
+            f"Buy & Hold: fixed {qty} shares per symbol, first to last close "
+            f"in the run window; {cost_note}; strategy={strategy_id}"
+        ),
+    }
+
+
+def _attach_buy_hold_benchmark(result: Dict, params: Dict, include_costs: bool,
+                               strategy_id: str) -> None:
+    try:
+        benchmark = _compute_buy_hold_benchmark(result, params, include_costs, strategy_id)
+    except Exception:
+        import logging
+
+        from api.log_redaction import redact_sensitive
+
+        logging.getLogger(__name__).exception(
+            "Buy & Hold benchmark failed (strategy=%s)",
+            redact_sensitive(strategy_id),
+        )
+        return
+    if benchmark is None:
+        return
+    result['buy_hold'] = benchmark
+    # api/backtest_routes.py:_base_backtest_response whitelists top-level keys;
+    # totals is the additive carrier that reaches /run, /jobs/{id} and the FE
+    # normaliser (src/api/backtest.ts spreads totals into the store).
+    if isinstance(result.get('totals'), dict):
+        result['totals']['buy_hold'] = benchmark
+
+
 def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
     """
     Handle POST /api/backtest/run
@@ -649,6 +778,7 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
         if 'stats' not in result and isinstance(result.get('totals'), dict) and isinstance(result['totals'].get('stats'), dict):
             result['stats'] = result['totals']['stats']
         _fill_zero_trade_results(result, symbols)
+        _attach_buy_hold_benchmark(result, params, include_costs, strategy_id)
 
         # Optionally log trades to journal
         if log_to_journal and result.get('chart_data'):

@@ -14,7 +14,12 @@ import {
 } from "@/ui";
 import { IconPlayerPlay, IconChevronDown, IconRefresh } from "@/components/common/Icons";
 import type { Strategy, StrategyVariation } from "../../types/backtest";
-import { DEFAULT_DAYS, MAX_BACKTEST_DAYS } from "../../state/backtest";
+import {
+  DEFAULT_DAYS,
+  MAX_BACKTEST_DAYS,
+  isLockedVariation,
+  parseVariationParamsJson,
+} from "../../state/backtest";
 import { BACKEND_STRATEGY_PARAM_SCHEMA } from "../../config/backtestDefaults";
 import { patternStrategyToParams } from "../../config/patternStrategy";
 import type { SavedPatternStrategy } from "../../types/patternStrategy";
@@ -312,6 +317,22 @@ export function BacktestConfig(props: BacktestConfigProps) {
   const isPatternTrade = createMemo(
     () => (props.selectedStrategy || "").toLowerCase() === "pattern_trade",
   );
+
+  // Read the lock from the selected variation's params_json so `locked` never
+  // has to travel in the run params.
+  const isLocked = createMemo(() => isLockedVariation(selectedVariationData(), props.params));
+  const lockedSummary = createMemo(() => {
+    const seeded = parseVariationParamsJson(selectedVariationData()?.params_json);
+    const params = { ...props.params, ...seeded };
+    const fast = params.ema_fast_period ?? 9;
+    const slow = params.ema_slow_period ?? 21;
+    const rr = params.risk_reward ?? "1:2";
+    const dayReturn = params.min_day_return_pct ?? 1.0;
+    const arm = params.trail_arm_pct ?? 0.2;
+    const giveback = params.trail_giveback_pct ?? 0.1;
+    const direction = params.enable_shorts === true ? "long + short" : "long-only";
+    return `EMA ${fast}/${slow} · RR ${rr} · ${direction} · day-return ≥${dayReturn}% · trailing ${arm}/${giveback}`;
+  });
 
   const handleApplyPatternStrategy = (strategy: SavedPatternStrategy) => {
     if (props.onApplyPatternStrategy) {
@@ -660,6 +681,22 @@ export function BacktestConfig(props: BacktestConfigProps) {
 
         <Section title="Parameters" testId="config-section-parameters">
       <Show
+        when={!isLocked()}
+        fallback={
+          <Box
+            data-testid="locked-strategy-summary"
+            className="flex min-h-7 flex-col justify-center gap-1"
+          >
+            <Text size="xs" fw={600} className="truncate" title={lockedSummary()}>
+              {lockedSummary()}
+            </Text>
+            <Text size="xs" c="dimmed" data-testid="locked-strategy-note">
+              Locked strategy — select and run
+            </Text>
+          </Box>
+        }
+      >
+      <Show
         when={!isPatternTrade()}
         fallback={
           <Box
@@ -758,6 +795,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
           </Box>
         </Show>
       </Show>
+      </Show>
         </Section>
 
         <Section title="Risk" testId="config-section-risk">
@@ -766,6 +804,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
             inert={props.isRunning || undefined}
             aria-disabled={props.isRunning || undefined}
           >
+            <Show when={!isLocked()}>
             {/* Risk:reward presets replace manual TP entry unless Custom is chosen. */}
             <Show when={!isPatternTrade() && hasSlTp()}>
               <Box className="flex h-7 min-w-0 items-center gap-2" data-param-row="risk_reward">
@@ -860,6 +899,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
                 Qty {tradeSizeDisplay()} shares
               </Text>
             </Field>
+            </Show>
             <Box className="flex h-7 items-center">
               <Chip
                 data-testid="include-costs-checkbox"

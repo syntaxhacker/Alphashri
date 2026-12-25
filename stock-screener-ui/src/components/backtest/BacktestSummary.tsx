@@ -3,13 +3,15 @@ import { Text, Stack } from "@/ui";
 import { FOCUS_RING_INSET } from "@/ui/selection";
 import { IconChevronDown, IconChevronRight } from "@/components/common/Icons";
 import * as palette from "@/ui/palette";
-import type { BacktestTotals, SkippedStock } from "../../types/backtest";
+import type { BacktestTotals, BuyHoldBenchmark, SkippedStock } from "../../types/backtest";
 import { formatCurrencyCompact, formatPnl as formatPnlShared, getPnLTextColor } from "../../utils/ui-helpers";
 
 interface BacktestSummaryProps {
   totals: BacktestTotals | null;
   /** Explicit skipped list; falls back to the normaliser-attached `totals.skipped_stocks`. */
   skippedStocks?: SkippedStock[];
+  /** Additive benchmark; falls back to `totals.buy_hold` carried by the FE normaliser. */
+  buyHold?: BuyHoldBenchmark | null;
 }
 
 /**
@@ -262,6 +264,34 @@ const Metric = (props: {
   </Stack>
 );
 
+export interface BuyHoldComparison {
+  strategyNetPnl: number | null;
+  holdNetPnl: number;
+  holdPctReturn: number | null;
+  delta: number | null;
+  beatHold: boolean;
+  capitalBasis: string;
+}
+
+/** Strategy net P&L minus the fixed-qty hold net P&L over the same window. */
+export function resolveBuyHoldComparison(
+  totals: BacktestTotals | null | undefined,
+  buyHold: BuyHoldBenchmark | null | undefined,
+): BuyHoldComparison | null {
+  const holdNetPnl = finiteNumber(buyHold?.net_pnl);
+  if (holdNetPnl == null) return null;
+  const strategyNetPnl = finiteNumber(totals?.net_pnl);
+  const delta = strategyNetPnl == null ? null : strategyNetPnl - holdNetPnl;
+  return {
+    strategyNetPnl,
+    holdNetPnl,
+    holdPctReturn: finiteNumber(buyHold?.pct_return),
+    delta,
+    beatHold: delta != null && delta > 0,
+    capitalBasis: buyHold?.capital_basis ?? "",
+  };
+}
+
 export function BacktestSummary(props: BacktestSummaryProps) {
   // Rail-UX redesign: the 16-cell grid (~324px) behind internal scroll hid
   // WR/Costs/Gross below the fold at 720p. Primary KPIs + a compact second
@@ -346,6 +376,7 @@ export function BacktestSummary(props: BacktestSummaryProps) {
                 totalLots != null ? `${totalLots} lots` : null,
               ].filter(Boolean).join(" · ")
             : null;
+        const comparison = resolveBuyHoldComparison(t, props.buyHold ?? t.buy_hold);
         const wlbeCounts = [t.wins, t.losses, t.breakeven];
         const wlbe =
           wlbeCounts.every((n) => n == null)
@@ -388,6 +419,73 @@ export function BacktestSummary(props: BacktestSummaryProps) {
                   </span>
                 </Show>
               </div>
+            </Show>
+            <Show when={comparison} keyed>
+              {(cmp) => (
+                <div
+                  data-testid="summary-buy-hold-strip"
+                  data-beat-hold={String(cmp.beatHold)}
+                  role="note"
+                  title={`Strategy vs Buy & Hold — ${cmp.capitalBasis}`}
+                  className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-fin-border bg-fin-surface px-2 py-0.5 text-ui-micro"
+                >
+                  <Text span size="xs" fw={600} c="dimmed">
+                    Strategy vs Buy & Hold
+                  </Text>
+                  <Text span size="xs" fw={700} c={toneFor(cmp.delta) ?? "dimmed"}>
+                    {cmp.delta == null
+                      ? "Buy & Hold comparison"
+                      : cmp.beatHold ? "Beat Buy & Hold" : "Trail Buy & Hold"}
+                  </Text>
+                  <span style={{ color: palette.TEXT_MUTED }}>
+                    Strategy{" "}
+                    <span
+                      class="font-mono tabular-nums"
+                      style={{ color: palette.TEXT }}
+                      data-testid="summary-buy-hold-strategy"
+                    >
+                      {cmp.strategyNetPnl == null ? "—" : formatPnlDisplay(cmp.strategyNetPnl)}
+                    </span>
+                    {" · "}Hold{" "}
+                    <span
+                      class="font-mono tabular-nums"
+                      style={{ color: palette.TEXT }}
+                      data-testid="summary-buy-hold-net-pnl"
+                    >
+                      {formatPnlDisplay(cmp.holdNetPnl)}
+                    </span>
+                    <Show when={cmp.holdPctReturn != null}>
+                      {" "}(<span
+                        class="font-mono tabular-nums"
+                        data-testid="summary-buy-hold-pct"
+                      >{formatSignedPercent(cmp.holdPctReturn!)}</span>)
+                    </Show>
+                  </span>
+                  <span style={{ color: palette.TEXT_MUTED }}>
+                    Δ{" "}
+                    <Text
+                      span
+                      size="xs"
+                      fw={700}
+                      c={toneFor(cmp.delta)}
+                      className="font-mono tabular-nums"
+                      data-testid="summary-buy-hold-delta"
+                    >
+                      {cmp.delta == null ? "—" : formatPnlDisplay(cmp.delta)}
+                    </Text>
+                  </span>
+                  <Text
+                    span
+                    size="xs"
+                    c="dimmed"
+                    className="truncate"
+                    title={cmp.capitalBasis}
+                    data-testid="summary-buy-hold-basis"
+                  >
+                    {cmp.capitalBasis}
+                  </Text>
+                </div>
+              )}
             </Show>
             <div
               className="grid min-w-0 w-full grid-cols-2 gap-1 border-b border-fin-border bg-fin-surface @sm:grid-cols-4"

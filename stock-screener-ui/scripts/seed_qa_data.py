@@ -236,6 +236,18 @@ STRATEGIES = [
         'max_positions': 5,
     },
     {
+        'name': 'EMA 9/21 C04 (1:2)',
+        'strategy_type': 'EMA_CROSS',
+        'template_name': 'EMA 9/21 Cross Template',
+        'description': 'Locked C04 EMA 9/21 1:2 variation: verified 62.45% net win rate / PF 1.269 on 261 trades across all 50 NIFTY50 stocks. Do not tweak params.',
+        'ema_fast_period': 9,
+        'ema_slow_period': 21,
+        'sl_pct': 1.0,
+        'tp_pct': 2.0,
+        'enable_shorts': False,
+        'params_json': '{"risk_reward":"1:2","min_day_return_pct":1.0,"exit_on_reverse_cross":false,"trail_arm_pct":0.2,"trail_giveback_pct":0.1,"timeframe":5,"trade_size":100,"cooldown_bars":3,"capital":100000,"locked":true}',
+    },
+    {
         'name': 'EMA 8/20 Cross',
         'strategy_type': 'EMA_CROSS',
         'template_name': 'EMA 8/20 Cross Template',
@@ -363,6 +375,9 @@ def create_strategies(db) -> Dict[str, StrategyConfig]:
         ).first()
 
         if existing:
+            if s_config.get('params_json') and existing.params_json != s_config['params_json']:
+                existing.params_json = s_config['params_json']
+                console.print(f"    [dim]Updated locked params_json on '{s_config['name']}'[/dim]")
             console.print(f"    [dim]Variation '{s_config['name']}' already exists[/dim]")
             results[s_config['name']] = existing
             continue

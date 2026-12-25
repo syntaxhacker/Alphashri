@@ -164,6 +164,34 @@ export function setSelectedVariationId(variationId: string | null) {
   notify();
 }
 
+/** Variation `params_json` arrives as a dict from the API or a JSON string from legacy rows. */
+export function parseVariationParamsJson(raw: unknown): Record<string, any> {
+  let value = raw;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return {};
+    }
+  }
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, any>)
+    : {};
+}
+
+/** `locked` is a UI contract on the variation, not a backtest run param. */
+export function isLockedVariation(
+  variation: Pick<StrategyVariation, "params_json"> | undefined | null,
+  params?: Record<string, any>,
+): boolean {
+  if (parseVariationParamsJson(variation?.params_json).locked === true) return true;
+  return (
+    params?.risk_reward === "1:2" &&
+    params?.min_day_return_pct != null &&
+    params?.locked === true
+  );
+}
+
 export function setSelectedVariation(variationId: string | null) {
   const variation = resolveVariation(state.variations, variationId);
   if (variation) {
@@ -186,13 +214,20 @@ export function setSelectedVariation(variationId: string | null) {
       if (value !== undefined) cleanParams[key] = value;
     }
 
+    // Seeded variation params (e.g. C04) win over default/DB column values;
+    // `locked` is dropped before the dict is sent to the backtest API.
+    const seededRunParams: Record<string, any> = {};
+    for (const [key, value] of Object.entries(parseVariationParamsJson(variation.params_json))) {
+      if (key !== "locked" && value !== undefined) seededRunParams[key] = value;
+    }
+
     const strategyDefaults = getStrategyDefaults(strategyType);
 
     state = {
       ...state,
       selectedVariation: shortVariationId(variation),
       selectedStrategy: strategyType,
-      params: { ...strategyDefaults, ...cleanParams },
+      params: { ...strategyDefaults, ...cleanParams, ...seededRunParams },
     };
   } else {
     state = { ...state, selectedVariation: variationId };
