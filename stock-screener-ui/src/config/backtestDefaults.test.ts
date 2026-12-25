@@ -16,6 +16,7 @@ describe("strategyParamKeys", () => {
     expect(strategyParamKeys).toHaveProperty("52w_chaser");
     expect(strategyParamKeys).toHaveProperty("52w_target");
     expect(strategyParamKeys).toHaveProperty("ema_cross");
+    expect(strategyParamKeys).toHaveProperty("ema_cross_daily");
     expect(strategyParamKeys).toHaveProperty("smc");
   });
 
@@ -108,6 +109,52 @@ describe("strategyParamKeys", () => {
       expect(fastPeriod).toBeLessThan(slowPeriod);
     }
   });
+
+  it("ema_cross_daily keys are the backend get_params keys (1D long-hold)", () => {
+    expect(strategyParamKeys.ema_cross_daily).toEqual([
+      "ema_fast_period",
+      "ema_slow_period",
+      "stop_loss_pct",
+      "take_profit_pct",
+      "risk_reward",
+      "trail_arm_pct",
+      "trail_giveback_pct",
+      "exit_on_reverse_cross",
+      "cooldown_bars",
+      "max_hold_bars",
+      "enable_shorts",
+      "timeframe",
+      "trade_size",
+      "include_costs",
+    ]);
+  });
+
+  // First-class 1D strategy id (not in INTRADAY_ONLY_IDS), so its own schema
+  // carries the verified long-hold bounds without widening intraday ema_cross.
+  it("ema_cross_daily schema bounds cover the locked 1D long-hold parameters", () => {
+    const byKey = Object.fromEntries(
+      BACKEND_STRATEGY_PARAM_SCHEMA.ema_cross_daily.map((param) => [param.key, param]),
+    );
+    for (const [key, value] of Object.entries({
+      ema_fast_period: 9,
+      ema_slow_period: 21,
+      stop_loss_pct: 3.0,
+      take_profit_pct: 6.0,
+      cooldown_bars: 6,
+      max_hold_bars: 20,
+      trail_arm_pct: 2.0,
+      trail_giveback_pct: 1.0,
+      timeframe: 1440,
+    })) {
+      const param = byKey[key];
+      expect(param).toBeDefined();
+      expect(value).toBeGreaterThanOrEqual(param?.min ?? -Infinity);
+      expect(value).toBeLessThanOrEqual(param?.max ?? Infinity);
+    }
+    expect(byKey.risk_reward.default).toBe("1:2");
+    expect(byKey.exit_on_reverse_cross.default).toBe(true);
+    expect(byKey.enable_shorts.default).toBe(false);
+  });
 });
 
 describe("getStrategyDefaults", () => {
@@ -185,6 +232,25 @@ describe("getStrategyDefaults", () => {
     });
   });
 
+  it("ema_cross_daily returns the locked 1D long-hold defaults", () => {
+    expect(getStrategyDefaults("ema_cross_daily")).toEqual({
+      ema_fast_period: 9,
+      ema_slow_period: 21,
+      stop_loss_pct: 3.0,
+      take_profit_pct: 6.0,
+      risk_reward: "1:2",
+      trail_arm_pct: 2.0,
+      trail_giveback_pct: 1.0,
+      exit_on_reverse_cross: true,
+      cooldown_bars: 6,
+      max_hold_bars: 20,
+      enable_shorts: false,
+      timeframe: 1440,
+      trade_size: 100,
+      include_costs: true,
+    });
+  });
+
   it("returns empty object for unknown strategy", () => {
     expect(getStrategyDefaults("unknown_strategy")).toEqual({});
   });
@@ -209,6 +275,7 @@ describe("getStrategyDefaults", () => {
     expect(getStrategyDefaults("52w_chaser").trade_size).toBeGreaterThan(0);
     expect(getStrategyDefaults("52w_target").trade_size).toBeGreaterThan(0);
     expect(getStrategyDefaults("ema_cross").trade_size).toBeGreaterThan(0);
+    expect(getStrategyDefaults("ema_cross_daily").trade_size).toBeGreaterThan(0);
   });
 
   it("strategies with SL/TP have positive values", () => {

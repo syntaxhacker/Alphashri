@@ -57,6 +57,7 @@ STRATEGIES = {
     '52w_chaser': _LazyStrategy('week52_chaser', 'Week52ChaserStrategy'),
     '52w_target': _LazyStrategy('week52_target', 'Week52TargetStrategy'),
     'ema_cross': _LazyStrategy('ema_cross', 'EMACrossStrategy'),
+    'ema_cross_daily': _LazyStrategy('ema_cross_daily', 'EmaCrossDailyStrategy'),
     'smc': _LazyStrategy('smc', 'SMCStrategy'),
     'pattern_trade': _LazyStrategy('pattern_trade', 'PatternTradeStrategy'),
     'trendline_fvg': _LazyStrategy('trendline_fvg', 'TrendlineFvgStrategy'),

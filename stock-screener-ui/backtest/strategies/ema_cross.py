@@ -26,15 +26,51 @@ IST = config.IST
 import pandas as pd
 
 from .base import BaseStrategy, StrategyParam
-from ..candle_engine import allows_equal_sl_tp
+from ..candle_engine import allows_equal_sl_tp, is_daily_bar_frame
 from ..stats import compute_stats
 from trading.indicators import ema as _calculate_ema
 from trading.indicators import ema_sma_seed as _calculate_ema_sma_seed
 
-from backtest.adapters import get_adapter, get_engine_name, register_adapter, validate_trades
+from backtest.adapters import (
+    DAILY_EMA_CROSS_ID,
+    get_adapter,
+    get_engine_name,
+    register_adapter,
+    validate_trades,
+)
 from backtest.adapters.ema_cross import EmaCrossCandleAdapter, parse_no_entry_after_min
+from backtest.adapters.ema_cross_daily import (
+    DAILY_COOLDOWN_BARS,
+    DAILY_EMA_FAST_PERIOD,
+    DAILY_EMA_SLOW_PERIOD,
+    DAILY_MAX_HOLD_BARS,
+    DAILY_MIN_DAY_RETURN_PCT,
+    DAILY_SL_PCT,
+    DAILY_TP_PCT,
+    DAILY_TRAIL_ARM_PCT,
+    DAILY_TRAIL_GIVEBACK_PCT,
+    EmaCrossDailyCandleAdapter,
+)
 
 register_adapter("ema_cross", EmaCrossCandleAdapter())
+register_adapter(DAILY_EMA_CROSS_ID, EmaCrossDailyCandleAdapter())
+
+_DAILY_TIMEFRAME_TOKENS = frozenset({
+    "1d", "1day", "1440", "1440m", "1440min", "1440minute", "daily", "d",
+})
+
+
+def is_daily_timeframe(raw) -> bool:
+    """True for 1D / >=1440-minute timeframe tokens (never for booleans)."""
+    if raw is None or isinstance(raw, bool):
+        return False
+    token = str(raw).strip().lower()
+    if token in _DAILY_TIMEFRAME_TOKENS:
+        return True
+    try:
+        return float(token) >= 1440
+    except (TypeError, ValueError, OverflowError):
+        return False
 
 
 def calculate_ema(prices: List[float], period: int) -> float:
@@ -183,7 +219,9 @@ def run_single_stock_backtest(args):
         sl_pct = float(params.get('stop_loss_pct', 1.0))
         tp_pct = float(params.get('take_profit_pct', 2.0))
         trade_size = int(params.get('trade_size', 100))
-        timeframe = int(params.get('timeframe', 5))
+        raw_timeframe = params.get('timeframe', 5)
+        daily_timeframe = is_daily_timeframe(raw_timeframe)
+        timeframe = 1440 if daily_timeframe else int(raw_timeframe)
         include_costs = bool(params.get('include_costs', True))
         enable_shorts = bool(params.get('enable_shorts', False))
         cooldown_bars = int(params.get('cooldown_bars', 3))
@@ -227,45 +265,66 @@ def run_single_stock_backtest(args):
         else:
             df_copy.index = df_copy.index.tz_convert('UTC')
 
-        # A session that cannot hold slow+1 eligible bars can never produce a
-        # crossover; without this the run ended as success=True/trades=0 and
-        # the client saw only an empty result with no skip reason.
-        max_session_bars = _max_eligible_bars_per_session(df_copy)
-        if max_session_bars <= ema_slow_period:
-            return {
-                'symbol': symbol,
-                'success': False,
-                'error': (
-                    f"Insufficient bars for EMA crossover: {timeframe}m candles give at most "
-                    f"{max_session_bars} eligible bars per session (09:15-14:45 IST) but the "
-                    f"slow EMA period is {ema_slow_period}; use a smaller timeframe or shorter EMA periods"
-                ),
-            }
-
         from ..candle_engine import CandleData
 
-        trades = get_adapter("ema_cross").run_on_candles(
-            CandleData.from_frame(df_copy),
-            {
-                'ema_fast_period': ema_fast_period,
-                'ema_slow_period': ema_slow_period,
-                'stop_loss_pct': sl_pct,
-                'take_profit_pct': tp_pct,
-                'trade_size': trade_size,
-                'timeframe': timeframe,
-                'enable_shorts': enable_shorts,
-                'cooldown_bars': cooldown_bars,
-                'min_day_return_pct': min_day_return_pct,
-                'exit_on_reverse_cross': exit_on_reverse_cross,
-                'trail_arm_pct': trail_arm_pct,
-                'trail_giveback_pct': trail_giveback_pct,
-                'no_entry_after_min': no_entry_after_min,
-            },
-            symbol,
-        )
-        if trades is None:
-            return {'symbol': symbol, 'success': False, 'error': 'No bars'}
-        trades = validate_trades(trades, context="ema_cross")
+        candles = CandleData.from_frame(df_copy)
+        if daily_timeframe or is_daily_bar_frame(candles):
+            daily_params = {
+                'ema_fast_period': int(params.get('ema_fast_period', DAILY_EMA_FAST_PERIOD)),
+                'ema_slow_period': int(params.get('ema_slow_period', DAILY_EMA_SLOW_PERIOD)),
+                'stop_loss_pct': float(params.get('stop_loss_pct', DAILY_SL_PCT)),
+                'take_profit_pct': float(params.get('take_profit_pct', DAILY_TP_PCT)),
+                'trade_size': int(params.get('trade_size', 100)),
+                'cooldown_bars': int(params.get('cooldown_bars', DAILY_COOLDOWN_BARS)),
+                'min_day_return_pct': float(params.get('min_day_return_pct', DAILY_MIN_DAY_RETURN_PCT)),
+                'exit_on_reverse_cross': bool(params.get('exit_on_reverse_cross', True)),
+                'trail_arm_pct': float(params.get('trail_arm_pct', DAILY_TRAIL_ARM_PCT)),
+                'trail_giveback_pct': float(params.get('trail_giveback_pct', DAILY_TRAIL_GIVEBACK_PCT)),
+                'max_hold_bars': params.get('max_hold_bars', DAILY_MAX_HOLD_BARS),
+                'timeframe': 1440,
+            }
+            trades = get_adapter(DAILY_EMA_CROSS_ID).run_on_candles(candles, daily_params, symbol)
+            if trades is None:
+                return {'symbol': symbol, 'success': False, 'error': 'No bars'}
+            trades = validate_trades(trades, context=DAILY_EMA_CROSS_ID)
+        else:
+            # A session that cannot hold slow+1 eligible bars can never produce
+            # a crossover; without this the run ended as success=True/trades=0
+            # and the client saw only an empty result with no skip reason.
+            max_session_bars = _max_eligible_bars_per_session(df_copy)
+            if max_session_bars <= ema_slow_period:
+                return {
+                    'symbol': symbol,
+                    'success': False,
+                    'error': (
+                        f"Insufficient bars for EMA crossover: {timeframe}m candles give at most "
+                        f"{max_session_bars} eligible bars per session (09:15-14:45 IST) but the "
+                        f"slow EMA period is {ema_slow_period}; use a smaller timeframe or shorter EMA periods"
+                    ),
+                }
+
+            trades = get_adapter("ema_cross").run_on_candles(
+                candles,
+                {
+                    'ema_fast_period': ema_fast_period,
+                    'ema_slow_period': ema_slow_period,
+                    'stop_loss_pct': sl_pct,
+                    'take_profit_pct': tp_pct,
+                    'trade_size': trade_size,
+                    'timeframe': timeframe,
+                    'enable_shorts': enable_shorts,
+                    'cooldown_bars': cooldown_bars,
+                    'min_day_return_pct': min_day_return_pct,
+                    'exit_on_reverse_cross': exit_on_reverse_cross,
+                    'trail_arm_pct': trail_arm_pct,
+                    'trail_giveback_pct': trail_giveback_pct,
+                    'no_entry_after_min': no_entry_after_min,
+                },
+                symbol,
+            )
+            if trades is None:
+                return {'symbol': symbol, 'success': False, 'error': 'No bars'}
+            trades = validate_trades(trades, context="ema_cross")
 
         candle_data = {
             # Keep a tz-aware index's offset: get_visuals needs it to know the
@@ -389,7 +448,7 @@ class EMACrossStrategy(BaseStrategy):
                 type='number',
                 default=2.0,
                 min=0.3,
-                max=5.0,
+                max=10.0,
                 step=0.1,
             ),
             StrategyParam(
@@ -482,8 +541,9 @@ class EMACrossStrategy(BaseStrategy):
         ema_slow = int(params.get('ema_slow_period', 21))
         sl_pct = float(params.get('stop_loss_pct', 1.0))
         tp_pct = float(params.get('take_profit_pct', 2.0))
+        raw_timeframe = params.get('timeframe', 5)
         try:
-            timeframe = int(params.get('timeframe', 5))
+            timeframe = int(raw_timeframe)
         except (TypeError, ValueError):
             timeframe = -1  # fails the range check below instead of raising
         trade_size = int(params.get('trade_size', 100))
@@ -502,11 +562,11 @@ class EMACrossStrategy(BaseStrategy):
             errors.append("Slow EMA Period must be between 10 and 200")
         if sl_pct < 0.1 or sl_pct > 3.0:
             errors.append("Stop Loss % must be between 0.1 and 3.0")
-        if tp_pct < 0.3 or tp_pct > 5.0:
-            errors.append("Take Profit % must be between 0.3 and 5.0")
+        if tp_pct < 0.3 or tp_pct > 10.0:
+            errors.append("Take Profit % must be between 0.3 and 10.0")
         if sl_pct > tp_pct or (sl_pct == tp_pct and not allows_equal_sl_tp(params)):
             errors.append("Stop Loss must be less than Take Profit")
-        if timeframe < 1 or timeframe > 60:
+        if not is_daily_timeframe(raw_timeframe) and (timeframe < 1 or timeframe > 60):
             errors.append("Timeframe must be between 1 and 60 minutes")
         if trade_size < 1 or trade_size > 10000:
             errors.append("Trade Size must be between 1 and 10000")

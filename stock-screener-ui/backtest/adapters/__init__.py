@@ -31,6 +31,7 @@ __all__ = [
     "StrategyPort",
     "_REGISTRY",
     "CORE_STRATEGY_IDS",
+    "DAILY_EMA_CROSS_ID",
     "INTRADAY_ONLY_IDS",
     "WEEK42_STRATEGY_IDS",
     "register_adapter",
@@ -104,9 +105,13 @@ def get_engine_name() -> str:
 # [] is valid; None is not (core dispatchers map candle None to the
 # legacy "No bars" outcome before calling). See INSERTION_HUNKS.md.
 
+# Daily 1D long-hold EMA 9/21 adapter id; registered by both
+# backtest.strategies.ema_cross and backtest.strategies.ema_cross_daily at import.
+DAILY_EMA_CROSS_ID = "ema_cross_daily"
+
 CORE_STRATEGY_IDS = frozenset({
     "orb", "sr_breakout", "ema_cross", "smc", "week52_chaser", "week52_target",
-    "pattern_trade", "trendline_fvg",
+    "pattern_trade", "trendline_fvg", DAILY_EMA_CROSS_ID,
 })
 
 # Session-clock strategies: their entry logic needs several bars inside the
