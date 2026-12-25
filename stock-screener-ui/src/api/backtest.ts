@@ -488,23 +488,42 @@ function hasEntries(value: unknown): boolean {
   return Array.isArray(value) && value.length > 0;
 }
 
+/** Built trade markers wrap the flat trade record in `trade` with an entry/exit `type`. */
+function isChartTradeMarker(trade: unknown): boolean {
+  if (!trade || typeof trade !== "object") return false;
+  const candidate = trade as { type?: unknown; trade?: unknown };
+  return (
+    "trade" in candidate &&
+    (candidate.type === "entry" || candidate.type === "exit")
+  );
+}
+
 /**
- * `/run` sends built SymbolChartData for symbols with chart levels; legacy and
- * history payloads instead carry raw producer entries ({trades, visuals}).
- * Non-empty levels are the discriminator: an empty level array is truthy but
- * carries nothing, so it must fall through to the trade-building branches
- * instead of being seeded as an already-built chart.
+ * `/run` sends built SymbolChartData; legacy and history payloads instead carry
+ * raw producer entries ({trades, visuals}). Non-empty levels are one
+ * discriminator, but strategies without ORB/pivot/52W levels (e.g. daily EMA
+ * 9/21) still send a built payload: formatted candles plus entry/exit marker
+ * envelopes and visuals. Feeding those markers to buildChartData (which expects
+ * flat raw trades) would blank every marker's trade fields and drop
+ * visuals.ema_series, pattern_overlays, rsi and timeframe.
  */
 function isBuiltChartData(
   entry: SymbolChartData | RawChartPayload | undefined,
 ): entry is SymbolChartData {
   if (!entry) return false;
   const candidate = entry as Partial<SymbolChartData>;
-  return (
+  if (
     hasEntries(candidate.pivot_levels) ||
     hasEntries(candidate.orb_zones) ||
     hasEntries(candidate.week52_levels)
-  );
+  ) {
+    return true;
+  }
+  const trades = (entry as { trades?: unknown }).trades;
+  if (Array.isArray(trades) && trades.length > 0 && trades.every(isChartTradeMarker)) {
+    return true;
+  }
+  return Array.isArray((entry as { candles?: unknown }).candles) && Array.isArray(trades);
 }
 
 async function executeSyncRunBacktest(

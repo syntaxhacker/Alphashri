@@ -34,6 +34,7 @@ vi.mock("../../api/backtest", () => ({
   fetchChartData: vi.fn(async () => {}),
   fetchProgress: vi.fn(async () => null),
   getLastBacktestRunCapture: vi.fn(() => null),
+  isBacktestJobPolling: vi.fn(() => false),
 }));
 
 vi.mock("../../state/holidays", () => ({
