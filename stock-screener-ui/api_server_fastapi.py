@@ -452,6 +452,16 @@ async def chart_patterns_bootstrap_task():
     except Exception as e:
         _server_logger.warning("[Patterns] Rehydrate failed: %s", e)
 
+    # Rehydrate queued/running backtest job-queue entries too.
+    try:
+        from backtest import jobs as _bt_jobs
+
+        n = await asyncio.to_thread(_bt_jobs.rehydrate)
+        if n:
+            print(f"[Backtest] Rehydrated {n} active job(s)")
+    except Exception as e:
+        _server_logger.warning("[Backtest] Rehydrate failed: %s", e)
+
     first = True
     while True:
         try:

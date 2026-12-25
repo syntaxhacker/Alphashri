@@ -141,7 +141,6 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
-          format: binary
           title: File
           type: string
       required:
@@ -6754,6 +6753,113 @@ paths:
       summary: Get Backtest Details
       tags:
       - backtest
+  /api/backtest/jobs:
+    get:
+      operationId: list_backtest_jobs_api_backtest_jobs_get
+      parameters:
+      - description: Maximum number of recent jobs
+        in: query
+        name: limit
+        required: false
+        schema:
+          default: 50
+          description: Maximum number of recent jobs
+          maximum: 200
+          minimum: 1
+          title: Limit
+          type: integer
+      - description: Return only queued/running jobs
+        in: query
+        name: active
+        required: false
+        schema:
+          default: false
+          description: Return only queued/running jobs
+          title: Active
+          type: boolean
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: List recent backtest jobs
+      tags:
+      - backtest
+      - backtest
+    post:
+      description: Enqueue a bounded backtest run and return immediately (202).
+      operationId: submit_backtest_job_api_backtest_jobs_post
+      parameters:
+      - description: Include candle/chart data in the completed job result
+        in: query
+        name: include_chart_data
+        required: false
+        schema:
+          default: false
+          description: Include candle/chart data in the completed job result
+          title: Include Chart Data
+          type: boolean
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BacktestRunRequest'
+        required: true
+      responses:
+        '202':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Submit an asynchronous backtest job
+      tags:
+      - backtest
+      - backtest
+  /api/backtest/jobs/{job_id}:
+    get:
+      operationId: get_backtest_job_api_backtest_jobs__job_id__get
+      parameters:
+      - in: path
+        name: job_id
+        required: true
+        schema:
+          title: Job Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Get backtest job status and result
+      tags:
+      - backtest
+      - backtest
   /api/backtest/montecarlo:
     post:
       description: 'Simulate per-trade P&L paths. Pure analytics: no market data needed.'
@@ -6822,6 +6928,15 @@ paths:
           description: 'Include candle/chart data in response (default: False for smaller responses)'
           title: Include Chart Data
           type: boolean
+      - description: Delegate to the bounded job queue and return 202 with a job_id instead of blocking
+        in: query
+        name: async_run
+        required: false
+        schema:
+          default: false
+          description: Delegate to the bounded job queue and return 202 with a job_id instead of blocking
+          title: Async Run
+          type: boolean
       requestBody:
         content:
           application/json:
@@ -6834,6 +6949,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+        '202':
+          description: Run queued asynchronously; poll GET /api/backtest/jobs/{job_id}
         '422':
           content:
             application/json:

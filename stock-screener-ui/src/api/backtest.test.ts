@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("../state/backtest", () => ({
   setStrategies: vi.fn(),
@@ -49,12 +49,26 @@ import {
   fetchBacktestHistory,
   fetchBacktestDetails,
   deleteBacktest,
+  startBacktestJob,
+  fetchBacktestJob,
+  cancelBacktestRun,
+  isBacktestJobPolling,
+  BACKTEST_JOB_POLL_INTERVAL_MS,
 } from "./backtest";
 
 const mockedFetch = vi.mocked(fetchWithAuth);
 
+function jsonResponse(body: unknown, status = 200, ok = true): Response {
+  return { ok, status, json: async () => body } as Response;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+afterEach(() => {
+  cancelBacktestRun();
+  vi.useRealTimers();
 });
 
 describe("runBacktest totals (backend canonical, never recomputed)", () => {
@@ -967,5 +981,302 @@ describe("deleteBacktest", () => {
     const result = await deleteBacktest("abc-123");
 
     expect(result).toBe(false);
+  });
+});
+
+describe("queued backtest jobs", () => {
+  it("startBacktestJob POSTs the run config to /api/backtest/jobs and returns the 202 envelope", async () => {
+    mockedFetch.mockResolvedValue(jsonResponse({ job_id: "job-42", status: "queued" }, 202));
+
+    const job = await startBacktestJob(true);
+
+    expect(mockedFetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/backtest/jobs?include_chart_data=true"),
+      expect.objectContaining({ method: "POST" }),
+    );
+    const [url, init] = mockedFetch.mock.calls[0];
+    expect(url).not.toContain("/api/backtest/run");
+    const body = JSON.parse((init as RequestInit).body as string);
+    expect(body).toEqual({
+      strategy: "orb_breakout",
+      variation_id: 1,
+      symbols: ["TATASTEEL", "INFY"],
+      params: { or_minutes: 45 },
+      days: 30,
+      include_costs: true,
+      save_to_history: true,
+    });
+    expect(job).toEqual({ job_id: "job-42", status: "queued" });
+  });
+
+  it("fetchBacktestJob GETs the encoded job id with the caller's abort signal", async () => {
+    const frame = {
+      status: "running",
+      progress: { current: 1, total: 2, message: "Processing TATASTEEL" },
+    };
+    mockedFetch.mockResolvedValue(jsonResponse(frame));
+    const controller = new AbortController();
+
+    const result = await fetchBacktestJob("job 42", controller.signal);
+
+    expect(result).toEqual(frame);
+    expect(mockedFetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/backtest/jobs/job%2042"),
+      { signal: controller.signal },
+    );
+  });
+
+  it("polls queued -> running -> completed at 1s and applies results, totals and chart_data", async () => {
+    vi.useFakeTimers();
+    const { setResults, setProgress, setChartDataBatch, setError } = await import("../state/backtest");
+    const totals = {
+      trades: 2, gross_pnl: 200, total_costs: 20, net_pnl: 180, win_rate: 100, pf: null,
+    };
+    const chartEntry = { pivot_levels: [{ price: 100 }], trades: [], orb_zones: [], week52_levels: [] };
+    const frames = [
+      { status: "queued", progress: 0, stage: "queued" },
+      { status: "running", progress: 50, stage: "Processing TCS" },
+      {
+        status: "completed",
+        progress: 100,
+        stage: "completed",
+        result: {
+          results: [{ symbol: "TCS" }],
+          totals,
+          chart_data: { TCS: chartEntry },
+          skipped_stocks: [{ symbol: "BAD", error: "No data" }],
+          config: { symbols: ["TCS"], days: 30, params: {} },
+          run_time: "1.23s",
+        },
+      },
+    ];
+    let statusCalls = 0;
+    mockedFetch.mockImplementation(async (url) => {
+      if (String(url).includes("/api/backtest/jobs?") && mockedFetch.mock.calls.length === 1) {
+        return jsonResponse({ job_id: "job-1", status: "queued" }, 202);
+      }
+      return jsonResponse(frames[Math.min(statusCalls++, frames.length - 1)]);
+    });
+
+    const promise = runBacktest();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(statusCalls).toBe(1);
+    expect(setProgress).toHaveBeenCalledWith({ current: 0, total: 100, message: "queued" });
+    expect(isBacktestJobPolling()).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(BACKTEST_JOB_POLL_INTERVAL_MS);
+    expect(statusCalls).toBe(2);
+    expect(setProgress).toHaveBeenCalledWith({ current: 50, total: 100, message: "Processing TCS" });
+
+    await vi.advanceTimersByTimeAsync(BACKTEST_JOB_POLL_INTERVAL_MS);
+    const response = await promise;
+
+    expect(statusCalls).toBe(3);
+    expect(isBacktestJobPolling()).toBe(false);
+    expect(setResults).toHaveBeenCalledWith(
+      [{ symbol: "TCS" }],
+      { ...totals, skipped_stocks: [{ symbol: "BAD", error: "No data" }] },
+    );
+    expect(setChartDataBatch).toHaveBeenCalledWith({ TCS: chartEntry });
+    expect(response?.results).toEqual([{ symbol: "TCS" }]);
+    expect(response?.skipped_stocks).toEqual([{ symbol: "BAD", error: "No data" }]);
+    expect(setError).not.toHaveBeenCalledWith(expect.any(String));
+  });
+
+  it("cancelBacktestRun aborts an in-flight poll and writes no results or error", async () => {
+    vi.useFakeTimers();
+    const { setResults, setError } = await import("../state/backtest");
+    let observedSignal: AbortSignal | undefined;
+    let statusCalls = 0;
+    mockedFetch.mockImplementation(async (url, init) => {
+      if (String(url).includes("/api/backtest/jobs?")) {
+        return jsonResponse({ job_id: "job-cancel", status: "queued" }, 202);
+      }
+      statusCalls += 1;
+      if (statusCalls === 1) {
+        return jsonResponse({ status: "running", progress: 40, stage: "Working" });
+      }
+      observedSignal = (init as RequestInit | undefined)?.signal ?? undefined;
+      return new Promise((_resolve, reject) => {
+        observedSignal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError")),
+        );
+      }) as Promise<Response>;
+    });
+
+    const promise = runBacktest();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(BACKTEST_JOB_POLL_INTERVAL_MS);
+    expect(statusCalls).toBe(2);
+    expect(observedSignal?.aborted).toBe(false);
+
+    cancelBacktestRun();
+    expect(await promise).toBeNull();
+
+    expect(observedSignal?.aborted).toBe(true);
+    expect(isBacktestJobPolling()).toBe(false);
+    expect(setResults).not.toHaveBeenCalled();
+    expect(setError).not.toHaveBeenCalledWith(expect.any(String));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(statusCalls).toBe(2);
+  });
+
+  it("a newer run aborts the stale generation so its late job frame cannot overwrite results", async () => {
+    vi.useFakeTimers();
+    const { setResults } = await import("../state/backtest");
+    let resolveRunA!: (response: Response) => void;
+    let signalA: AbortSignal | undefined;
+    let postCalls = 0;
+    mockedFetch.mockImplementation(async (url, init) => {
+      if (String(url).includes("/api/backtest/jobs?")) {
+        postCalls += 1;
+        if (postCalls === 1) {
+          signalA = (init as RequestInit | undefined)?.signal ?? undefined;
+          return new Promise<Response>((resolve) => { resolveRunA = resolve; });
+        }
+        return jsonResponse({ job_id: "job-B", status: "queued" }, 202);
+      }
+      if (String(url).endsWith("/job-B")) {
+        const result = { results: [{ symbol: "B" }], totals: { trades: 1 }, chart_data: {} };
+        return jsonResponse({ status: "completed", result });
+      }
+      // Late frame for the stale run A, ignoring the abort signal.
+      return jsonResponse({
+        status: "completed",
+        result: { results: [{ symbol: "A" }], totals: { trades: 99 }, chart_data: {} },
+      });
+    });
+
+    const runA = runBacktest();
+    await vi.advanceTimersByTimeAsync(0);
+    const runB = runBacktest();
+    expect(await runB).not.toBeNull();
+    expect(signalA?.aborted).toBe(true);
+
+    resolveRunA(jsonResponse({ job_id: "job-A", status: "queued" }, 202));
+    expect(await runA).toBeNull();
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(setResults).toHaveBeenCalledTimes(1);
+    expect(setResults.mock.calls[0][0]).toEqual([{ symbol: "B" }]);
+  });
+
+  it("propagates a failed job frame and preserves BACKTEST_UPSTOX_ERROR_COPY", async () => {
+    vi.useFakeTimers();
+    const { setError, setResults } = await import("../state/backtest");
+    mockedFetch.mockImplementation(async (url) =>
+      String(url).includes("/api/backtest/jobs?")
+        ? jsonResponse({ job_id: "job-fail", status: "queued" }, 202)
+        : jsonResponse({ status: "failed", error: "Engine crashed while loading candles" }),
+    );
+
+    const promise = runBacktest();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await promise).toBeNull();
+
+    expect(setError).toHaveBeenCalledWith("Engine crashed while loading candles");
+    expect(setResults).not.toHaveBeenCalled();
+    expect(isBacktestJobPolling()).toBe(false);
+  });
+
+  it("maps a credential failure on the job status frame to the actionable Upstox copy", async () => {
+    vi.useFakeTimers();
+    const { setError } = await import("../state/backtest");
+    mockedFetch.mockImplementation(async (url) =>
+      String(url).includes("/api/backtest/jobs?")
+        ? jsonResponse({ job_id: "job-cred", status: "queued" }, 202)
+        : jsonResponse({ status: "failed", error: "Upstox credential not configured" }),
+    );
+
+    const promise = runBacktest();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await promise).toBeNull();
+
+    expect(setError).toHaveBeenCalledWith(BACKTEST_UPSTOX_ERROR_COPY);
+  });
+
+  it("propagates HTTP errors from job submission and status polling", async () => {
+    const { setError } = await import("../state/backtest");
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({ detail: "Upstox API credentials not configured" }),
+    } as Response);
+
+    expect(await runBacktest()).toBeNull();
+    expect(setError).toHaveBeenCalledWith(BACKTEST_UPSTOX_ERROR_COPY);
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+
+    mockedFetch.mockImplementation(async (url) =>
+      String(url).includes("/api/backtest/jobs?")
+        ? jsonResponse({ job_id: "job-http", status: "queued" }, 202)
+        : { ok: false, status: 500, json: async () => ({ detail: "Worker lost" }) } as Response,
+    );
+    vi.useFakeTimers();
+    const promise = runBacktest();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await promise).toBeNull();
+    expect(setError).toHaveBeenCalledWith("Worker lost");
+  });
+
+  it("also accepts object-shaped progress frames from a status endpoint", async () => {
+    vi.useFakeTimers();
+    const { setProgress } = await import("../state/backtest");
+    mockedFetch.mockImplementation(async (url) =>
+      String(url).includes("/api/backtest/jobs?")
+        ? jsonResponse({ job_id: "job-obj", status: "queued" }, 202)
+        : jsonResponse({
+            status: "running",
+            progress: { current: 2, total: 4, message: "Loading SBILIFE" },
+          }),
+    );
+
+    const promise = runBacktest();
+    await vi.advanceTimersByTimeAsync(0);
+    cancelBacktestRun();
+    await promise;
+
+    expect(setProgress).toHaveBeenCalledWith({
+      current: 2,
+      total: 4,
+      message: "Loading SBILIFE",
+    });
+  });
+
+  it("surfaces a 429 queue refusal with its Retry-After wait", async () => {
+    const { setError } = await import("../state/backtest");
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 429,
+      headers: { get: (name: string) => (name === "Retry-After" ? "10" : null) },
+      json: async () => ({
+        detail: "backtest job queue is full",
+        code: "queue_full",
+        queue_size: 4,
+        max_queue: 4,
+      }),
+    } as unknown as Response);
+
+    expect(await runBacktest()).toBeNull();
+    expect(setError).toHaveBeenCalledWith("Backtest job queue is full. Try again in 10s.", 10_000);
+  });
+
+  it("falls back to the sync /run path when the job queue route is unavailable", async () => {
+    const { setResults } = await import("../state/backtest");
+    mockedFetch.mockImplementation(async (url) =>
+      String(url).includes("/api/backtest/jobs")
+        ? jsonResponse({ detail: "Not Found" }, 404, false)
+        : jsonResponse({ results: [{ symbol: "SYNC" }], totals: { trades: 1 } }),
+    );
+
+    const response = await runBacktest();
+
+    expect(mockedFetch.mock.calls[1][0]).toContain("/api/backtest/run?include_chart_data=true");
+    expect(setResults).toHaveBeenCalledWith(
+      [{ symbol: "SYNC" }],
+      expect.objectContaining({ trades: 1 }),
+    );
+    expect(response?.results).toEqual([{ symbol: "SYNC" }]);
   });
 });

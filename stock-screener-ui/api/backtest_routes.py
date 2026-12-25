@@ -10,6 +10,7 @@ import threading
 import time
 
 from fastapi import APIRouter, Query, HTTPException, Depends
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from api.screener import _sanitize_for_json
@@ -17,6 +18,7 @@ from api.auth import get_current_user
 from api.rate_limit import InFlightLimiter
 from api.upstox_token import get_upstox_token
 from common.async_utils import to_thread_guarded as _to_thread
+from backtest import jobs as backtest_jobs
 
 router = APIRouter(prefix="/api/backtest", tags=["backtest"])
 
@@ -678,13 +680,223 @@ async def get_progress(current_user=Depends(get_current_user)):
     return _backtest_handler.progress_state
 
 
-@router.post("/run")
+def _enqueue_backtest(body: dict, user_id, include_chart_data: bool) -> JSONResponse:
+    """Submit one bounded queue job and render its 202 / 429 response."""
+    try:
+        dto = backtest_jobs.submit(
+            dict(body), requested_by=user_id, include_chart_data=include_chart_data
+        )
+    except backtest_jobs.QueueFullError:
+        return JSONResponse(
+            status_code=429,
+            content={
+                "detail": "backtest job queue is full",
+                "code": "queue_full",
+                "queue_size": backtest_jobs.queue_size(),
+                "max_queue": backtest_jobs.BACKTEST_JOB_MAX_QUEUE,
+            },
+            headers={"Retry-After": "10"},
+        )
+    except backtest_jobs.UserQueueLimitError as exc:
+        return JSONResponse(
+            status_code=429,
+            content={
+                "detail": "too many concurrent backtest jobs for this user",
+                "code": "user_job_limit",
+                "in_flight": exc.in_flight,
+                "max_in_flight": exc.limit,
+            },
+            headers={"Retry-After": "10"},
+        )
+    job_id = dto["job_id"]
+    return JSONResponse(
+        status_code=202,
+        content={
+            "job_id": job_id,
+            "status": "queued",
+            "queue_position": dto.get("queue_position"),
+            "queue_size": backtest_jobs.queue_size(),
+        },
+        headers={"Location": f"/api/backtest/jobs/{job_id}"},
+    )
+
+
+def _complete_queued_response(
+    result: dict, *, include_chart_data: bool, save_to_history: bool, user_id,
+    cache_key: str | None = None, cached: dict | None = None,
+) -> dict:
+    """Shared finalization for the queued runner (cache + chart payload + sanitize)."""
+    from cache.redis_client import cache_get, cache_set, is_cache_available
+    from backtest.api import build_backtest_cache_key
+
+    if cached is not None:
+        _backtest_handler.backtest_cache[user_id] = build_backtest_inmem_cache(cached)
+    else:
+        _backtest_handler.apply_result_to_cache(result, user_id)
+        if is_cache_available() and (result.get('totals') or {}).get('trades', 0) > 0:
+            cache_data = _base_backtest_response(result)
+            cache_data['candles'] = result.get('candles', {})
+            cache_data['chart_data'] = result.get('chart_data', {})
+            cache_set(cache_key, cache_data, ttl=86400)
+
+    source = cached if cached is not None else result
+    response = _base_backtest_response(source)
+    if cached is not None:
+        response['from_cache'] = True
+        response['saved_uuid'] = None
+    if save_to_history:
+        saved_uuid = save_backtest_result(user_id, source)
+        response['saved_uuid'] = saved_uuid
+        if saved_uuid:
+            from cache.redis_client import cache_delete_pattern
+            cache_delete_pattern(f"backtest:{user_id}:history:list")
+    if include_chart_data:
+        candles = source.get('candles', {}) or {}
+        chart_data_raw = source.get('chart_data', {}) or {}
+        cfg = source.get('config', {}) or {}
+        params = cfg.get('params') or {}
+        or_minutes = params.get('or_minutes', 45)
+        timeframe = params.get('timeframe')
+        include_52w_line = source.get('strategy') == '52w_chaser'
+        response['candles'] = candles
+        full_chart_data = None
+        if cached is not None:
+            chart_cache_key = (cache_key, or_minutes, include_52w_line, timeframe)
+            full_chart_data = _formatted_chart_cache.get(chart_cache_key)
+        if full_chart_data is None:
+            full_chart_data = _build_full_chart_data(
+                candles, chart_data_raw, or_minutes, include_52w_line, timeframe=timeframe
+            )
+            if cached is not None:
+                _formatted_chart_cache.put(chart_cache_key, full_chart_data)
+        response['chart_data'] = full_chart_data
+    return _sanitize_for_json(response)
+
+
+def execute_queued_run(
+    body: dict,
+    *,
+    include_chart_data: bool = False,
+    progress_callback=None,
+) -> dict:
+    """Synchronous execution path for a worker thread of the bounded job queue.
+
+    Mirrors ``POST /api/backtest/run`` (cache hits, deduped-free single execution,
+    cache write and chart building) while reporting progress to ``progress_callback``.
+    """
+    from cache.redis_client import cache_get, is_cache_available
+    from backtest.api import build_backtest_cache_key
+    from backtest.candle_engine import INCLUDE_TRADE_METRICS_FLAG
+
+    get_upstox_token()
+    body = dict(body or {})
+    user_id = body.get('user_id')
+    body['params'] = _coerce_boolean_params(body.get('strategy', 'orb'), body.get('params'))
+    if not isinstance(body.get('params'), dict):
+        body['params'] = {}
+    body['params'][INCLUDE_TRADE_METRICS_FLAG] = True
+    save_to_history = bool(body.get('save_to_history', False))
+
+    cache_key = build_backtest_cache_key(
+        user_id=user_id,
+        strategy_id=body.get('strategy', 'orb'),
+        symbols=body.get('symbols', []),
+        params=body.get('params', {}),
+        days=body.get('days', 90),
+        variation_id=body.get('variation_id'),
+        include_costs=body.get('include_costs', True),
+    )
+    cached = cache_get(cache_key) if is_cache_available() else None
+    if cached is not None:
+        if progress_callback is not None:
+            progress_callback(len(body.get('symbols') or []), len(body.get('symbols') or []), 'from_cache')
+        return _complete_queued_response(
+            cached, include_chart_data=include_chart_data,
+            save_to_history=save_to_history, user_id=user_id,
+            cache_key=cache_key, cached=cached,
+        )
+
+    progress_state: dict = {'running': True, 'current': 0, 'total': len(body.get('symbols') or []), 'message': 'Starting...'}
+    stop = threading.Event()
+
+    def _report_progress():
+        while not stop.wait(0.4):
+            if progress_callback is None:
+                continue
+            progress_callback(progress_state.get('current', 0), progress_state.get('total', 0), progress_state.get('message'))
+
+    monitor = threading.Thread(target=_report_progress, daemon=True) if progress_callback is not None else None
+    if monitor is not None:
+        monitor.start()
+    try:
+        result = handle_run_backtest(body, progress_state)
+    finally:
+        stop.set()
+        if monitor is not None:
+            monitor.join(timeout=1.0)
+    if progress_callback is not None:
+        progress_callback(progress_state.get('total', 0), progress_state.get('total', 0), 'completed')
+    if not isinstance(result, dict):
+        raise _execution_failed('backtest_execution_failed')
+    if result.get('error'):
+        raise ValueError(_error_detail(result))
+    return _complete_queued_response(
+        result, include_chart_data=include_chart_data,
+        save_to_history=save_to_history, user_id=user_id, cache_key=cache_key,
+    )
+
+
+@router.post("/jobs", status_code=202, tags=["backtest"], summary="Submit an asynchronous backtest job")
+async def submit_backtest_job(
+    request: BacktestRunRequest,
+    include_chart_data: bool = Query(False, description="Include candle/chart data in the completed job result"),
+    current_user=Depends(get_current_user),
+):
+    """Enqueue a bounded backtest run and return immediately (202)."""
+    body = request.model_dump()
+    body['user_id'] = current_user.id
+    body['params'] = _coerce_boolean_params(body.get('strategy', 'orb'), body.get('params'))
+    return await _to_thread(_enqueue_backtest, body, current_user.id, include_chart_data)
+
+
+@router.get("/jobs", tags=["backtest"], summary="List recent backtest jobs")
+async def list_backtest_jobs(
+    limit: int = Query(50, ge=1, le=200, description="Maximum number of recent jobs"),
+    active: bool = Query(False, description="Return only queued/running jobs"),
+    current_user=Depends(get_current_user),
+):
+    return await _to_thread(
+        lambda: {"jobs": backtest_jobs.list_jobs(limit=limit, active_only=active)}
+    )
+
+
+@router.get("/jobs/{job_id}", tags=["backtest"], summary="Get backtest job status and result")
+async def get_backtest_job(job_id: str, current_user=Depends(get_current_user)):
+    dto = await _to_thread(backtest_jobs.get_job, job_id)
+    if not dto:
+        raise HTTPException(status_code=404, detail="backtest job not found")
+    return dto
+
+
+@router.post(
+    "/run",
+    responses={202: {"description": "Run queued asynchronously; poll GET /api/backtest/jobs/{job_id}"}},
+)
 async def run_backtest(
     request: BacktestRunRequest,
     include_chart_data: bool = Query(False, description="Include candle/chart data in response (default: False for smaller responses)"),
+    async_run: bool = Query(False, description="Delegate to the bounded job queue and return 202 with a job_id instead of blocking"),
     current_user=Depends(get_current_user),
     _slot: None = Depends(_backtest_run_slot),
 ):
+    # Direct Python callers bypass FastAPI's default resolution and receive
+    # the Query FieldInfo object (truthy), so match the strict boolean only.
+    if async_run is True:
+        body = request.model_dump()
+        body['user_id'] = current_user.id
+        body['params'] = _coerce_boolean_params(body.get('strategy', 'orb'), body.get('params'))
+        return await _to_thread(_enqueue_backtest, body, current_user.id, include_chart_data)
+
     import config as app_config
     from api.upstox_token import get_upstox_token
 

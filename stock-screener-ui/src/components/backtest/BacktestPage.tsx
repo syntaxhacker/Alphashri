@@ -87,6 +87,7 @@ import {
   fetchChartData,
   fetchProgress,
   getLastBacktestRunCapture,
+  isBacktestJobPolling,
 } from "../../api/backtest";
 import type { BacktestStats, PooledRawTrade } from "../../types/backtest";
 import { chartTradesToTrades } from "../../api/chartBuilder";
@@ -1218,8 +1219,8 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
     return p.total > 1 ? `${p.current}/${p.total} · ${message}` : message;
   });
 
-  // The run is one long request, so the page polls the backend's progress
-  // state while it runs; without this the overlay stays at "0/N Starting…".
+  // Sync runs still need the legacy progress poll; a queued job owns its own
+  // progress frames, so polling /progress alongside it would overwrite them.
   // Track only the running flag: the poll writes progress, and reading it here
   // would tear down and restart the timer on every tick (~2 requests/s).
   createEffect(
@@ -1227,6 +1228,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
       if (!running) return;
       let active = true;
       const poll = async () => {
+        if (isBacktestJobPolling()) return;
         const p = await fetchProgress();
         // Ignore the previous run's final state until this run flips `running`.
         if (!active || !p || !p.running || !getBacktestState().isRunning) return;

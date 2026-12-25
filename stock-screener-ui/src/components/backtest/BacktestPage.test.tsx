@@ -147,6 +147,7 @@ vi.mock("../../api/backtest", () => ({
   fetchChartData: vi.fn(async () => {}),
   fetchProgress: vi.fn(async () => null),
   getLastBacktestRunCapture: vi.fn(() => null),
+  isBacktestJobPolling: vi.fn(() => false),
 }));
 
 vi.mock("../../state/holidays", () => ({
@@ -223,7 +224,15 @@ import {
   setError,
   setVariations,
 } from "../../state/backtest";
-import { fetchChartData, fetchProgress, fetchStrategies, fetchVariations, getLastBacktestRunCapture, runBacktest } from "../../api/backtest";
+import {
+  fetchChartData,
+  fetchProgress,
+  fetchStrategies,
+  fetchVariations,
+  getLastBacktestRunCapture,
+  isBacktestJobPolling,
+  runBacktest,
+} from "../../api/backtest";
 import { loadHolidays } from "../../state/holidays";
 import { compressToEncodedURIComponent } from "lz-string";
 
@@ -367,6 +376,7 @@ beforeEach(() => {
   setUrl("");
   resetBacktestState();
   setTradeHistory([makeTrade()], "TEST");
+  vi.mocked(isBacktestJobPolling).mockReturnValue(false);
 });
 
 afterEach(() => {
@@ -508,6 +518,21 @@ describe("BacktestPage progress polling", () => {
 
     await waitFor(() =>
       expect(screen.getByTestId("progress-overlay")).toHaveTextContent("Fetching candles..."),
+    );
+  });
+
+  it("leaves progress to the queued job poller instead of polling legacy /progress", async () => {
+    vi.mocked(isBacktestJobPolling).mockReturnValue(true);
+    setRunning(true);
+    setProgress({ current: 0, total: 1, message: "Starting..." });
+    mountPage(false);
+
+    await Promise.resolve();
+    expect(fetchProgress).not.toHaveBeenCalled();
+
+    setProgress({ current: 1, total: 1, message: "Processing NETWEB" });
+    await waitFor(() =>
+      expect(screen.getByTestId("progress-overlay")).toHaveTextContent("Processing NETWEB"),
     );
   });
 });

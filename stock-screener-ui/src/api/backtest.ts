@@ -27,7 +27,13 @@ import {
 import { buildChartData } from "./chartBuilder";
 import { fetchWithAuth } from "../state/auth";
 import { API_BASE } from "@/api/config";
-import { apiErrorFromResponse, formatErrorDetail, parseErrorBody } from "./apiError";
+import {
+  ApiError,
+  apiErrorFromResponse,
+  formatErrorDetail,
+  isAbortError,
+  parseErrorBody,
+} from "./apiError";
 
 /** Fixed actionable copy for a 503 Upstox credential outage on a backtest run. */
 export const BACKTEST_UPSTOX_ERROR_COPY =
@@ -58,6 +64,323 @@ function logRunErrorOnce(error: unknown): void {
   if (loggedRunErrors.has(detail)) return;
   loggedRunErrors.add(detail);
   console.error("Failed to run backtest:", error);
+}
+
+/** Accepted job envelope from `POST /api/backtest/jobs`. */
+export interface BacktestJobAccepted {
+  job_id: string;
+  status: string;
+}
+
+/** Status frame from `GET /api/backtest/jobs/{job_id}` (percent + stage from backtest/jobs.py). */
+export interface BacktestJobStatus {
+  status: "queued" | "running" | "completed" | "failed" | (string & {});
+  progress?: number | Partial<BacktestProgress> | null;
+  stage?: string | null;
+  job_id?: string;
+  queue_position?: number | null;
+  result?: BacktestResponse | null;
+  error?: string | null;
+}
+
+export const BACKTEST_JOB_POLL_INTERVAL_MS = 1000;
+export const BACKTEST_JOB_MAX_POLLS = 900;
+export const BACKTEST_JOB_MAX_DURATION_MS = 15 * 60 * 1000;
+
+let activeRunController: AbortController | null = null;
+let activeJobPoll: AbortController | null = null;
+let activeRunGeneration = 0;
+
+/** True while the queued-job poller owns progress, so the legacy poll stays out of its way. */
+export function isBacktestJobPolling(): boolean {
+  return activeJobPoll !== null;
+}
+
+function abortActiveRun(): void {
+  activeRunGeneration += 1;
+  activeRunController?.abort();
+  activeRunController = null;
+  activeJobPoll?.abort();
+  activeJobPoll = null;
+}
+
+/** Cancel an in-flight run or job poll; the aborted request never writes to the store. */
+export function cancelBacktestRun(): void {
+  abortActiveRun();
+  if (getBacktestState().isRunning) setRunning(false);
+}
+
+function waitWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/** Shared HTTP error contract for the sync and queued-job endpoints. */
+async function errorFromRunResponse(response: Response): Promise<ApiError> {
+  if (response.status === 429) {
+    return apiErrorFromResponse(response, `Request failed (${response.status})`);
+  }
+  let msg = `Request failed (${response.status})`;
+  let code: string | null = null;
+  try {
+    const errBody = await response.json();
+    code = parseErrorBody(errBody).code;
+    msg = formatErrorDetail(errBody?.detail) ?? formatErrorDetail(errBody?.error) ?? msg;
+  } catch {}
+  return new ApiError(
+    isCredentialFailure(msg, code) ? BACKTEST_UPSTOX_ERROR_COPY : msg,
+    response.status,
+    null,
+    undefined,
+    code,
+  );
+}
+
+function applyRunError(error: unknown): void {
+  if (isAbortError(error)) return;
+  if (error instanceof ApiError) {
+    if (error.retryAfterMs != null) setError(error.message, error.retryAfterMs);
+    else setError(error.message);
+    return;
+  }
+  logRunErrorOnce(error);
+  const detail = error instanceof Error ? error.message : "Unknown error";
+  const code =
+    error && typeof error === "object" && "code" in error
+      ? (error as { code?: unknown }).code
+      : null;
+  setError(
+    isCredentialFailure(detail, typeof code === "string" ? code : null)
+      ? BACKTEST_UPSTOX_ERROR_COPY
+      : detail,
+  );
+}
+
+/** Apply a canonical backend response (sync or completed job) to the store. */
+function applyBacktestResult(data: BacktestResponse): BacktestResponse | null {
+  if (data.error) {
+    setError(data.error);
+    return null;
+  }
+
+  if (data.results) {
+    // Preserve skipped symbols and the pooled raw trades (captured before
+    // selective chart-store seeding, so level-less symbols still contribute),
+    // plus config/run_time provenance.
+    const skippedStocks: SkippedStock[] = Array.isArray(data.skipped_stocks)
+      ? data.skipped_stocks
+      : [];
+    const pooledTrades = extractPooledTrades(data.chart_data);
+    lastRunCapture = {
+      skipped_stocks: skippedStocks,
+      pooled_trades: pooledTrades,
+      config: data.config,
+      run_time: data.run_time,
+      saved_uuid: data.saved_uuid,
+    };
+    // Totals stay backend-canonical (never recomputed); an absent field is
+    // unknown, not zero, and skipped_stocks rides along for BacktestSummary.
+    const totals: BacktestTotals = {
+      ...UNKNOWN_TOTALS,
+      ...data.totals,
+      skipped_stocks: skippedStocks,
+    };
+    setResults(data.results, totals);
+
+    if (data.chart_data) {
+      const batch: Record<string, SymbolChartData> = {};
+      for (const symbol of Object.keys(data.chart_data)) {
+        const chartEntry = data.chart_data[symbol];
+        if (!chartEntry) continue;
+        const rawTrades = Array.isArray(chartEntry.trades) ? chartEntry.trades : [];
+        const rawCandles = data.candles?.[symbol];
+
+        if (isBuiltChartData(chartEntry)) {
+          batch[symbol] = chartEntry;
+        } else if (rawCandles) {
+          batch[symbol] = buildChartData(
+            symbol,
+            rawCandles,
+            rawTrades as Parameters<typeof buildChartData>[2],
+            undefined,
+          );
+        } else if (rawTrades.length > 0) {
+          batch[symbol] = chartEntry as unknown as SymbolChartData;
+        }
+      }
+      if (Object.keys(batch).length > 0) setChartDataBatch(batch);
+    }
+
+    return {
+      ...data,
+      totals,
+      skipped_stocks: skippedStocks,
+      pooled_trades: pooledTrades,
+    };
+  }
+
+  const msg = data.error || "Backtest returned no results";
+  setError(msg);
+  return null;
+}
+
+type JobSubmitResult =
+  | { kind: "queued"; job: BacktestJobAccepted }
+  | { kind: "unsupported" };
+
+function backtestJobBody(saveToHistory: boolean) {
+  const state = getBacktestState();
+  return JSON.stringify({
+    strategy: state.selectedStrategy,
+    variation_id: state.selectedVariation,
+    symbols: state.selectedSymbols,
+    params: state.params,
+    days: state.days,
+    include_costs: state.includeCosts,
+    save_to_history: saveToHistory,
+  });
+}
+
+async function submitBacktestJob(
+  saveToHistory: boolean,
+  signal?: AbortSignal,
+): Promise<JobSubmitResult> {
+  const response = await fetchWithAuth(`${API_BASE}/api/backtest/jobs?include_chart_data=true`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: backtestJobBody(saveToHistory),
+    ...(signal ? { signal } : {}),
+  });
+  if (response.status === 404 || response.status === 405 || response.status === 501) {
+    return { kind: "unsupported" };
+  }
+  if (!response.ok) throw await errorFromRunResponse(response);
+
+  const data = await response.json();
+  if (data && typeof data.job_id === "string" && data.job_id) {
+    return {
+      kind: "queued",
+      job: {
+        job_id: data.job_id,
+        status: typeof data.status === "string" ? data.status : "queued",
+      },
+    };
+  }
+  // A backend without the job queue answers 404/405/501 (or a 200 without a
+  // job_id); let the caller use the sync /run path unchanged.
+  return { kind: "unsupported" };
+}
+
+/** POST /api/backtest/jobs; returns the 202 job envelope, or null if unsupported. */
+export async function startBacktestJob(
+  saveToHistory = false,
+  signal?: AbortSignal,
+): Promise<BacktestJobAccepted | null> {
+  const submitted = await submitBacktestJob(saveToHistory, signal);
+  return submitted.kind === "queued" ? submitted.job : null;
+}
+
+/** GET /api/backtest/jobs/{jobId}; throws on non-ok responses so the caller surfaces the error. */
+export async function fetchBacktestJob(
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<BacktestJobStatus> {
+  const response = await fetchWithAuth(
+    `${API_BASE}/api/backtest/jobs/${encodeURIComponent(jobId)}`,
+    signal ? { signal } : undefined,
+  );
+  if (!response.ok) throw await errorFromRunResponse(response);
+  const data = await response.json();
+  if (!data || typeof data !== "object") {
+    throw new Error("Backtest job status returned an invalid payload");
+  }
+  return data as BacktestJobStatus;
+}
+
+async function waitForBacktestJob(
+  jobId: string,
+  signal: AbortSignal,
+  generation: number,
+): Promise<BacktestResponse | null> {
+  const poll = new AbortController();
+  const onAbort = () => poll.abort();
+  signal.addEventListener("abort", onAbort, { once: true });
+  activeJobPoll = poll;
+  const deadline = Date.now() + BACKTEST_JOB_MAX_DURATION_MS;
+
+  try {
+    for (let count = 0; ; count += 1) {
+      if (signal.aborted || generation !== activeRunGeneration) return null;
+      if (count >= BACKTEST_JOB_MAX_POLLS || Date.now() > deadline) {
+        throw new Error("Backtest job did not finish in time");
+      }
+      let frame: BacktestJobStatus;
+      try {
+        frame = await fetchBacktestJob(jobId, poll.signal);
+      } catch (error) {
+        if (signal.aborted || poll.signal.aborted || generation !== activeRunGeneration) return null;
+        throw error;
+      }
+      if (signal.aborted || generation !== activeRunGeneration) return null;
+
+      const stage = typeof frame.stage === "string" ? frame.stage : undefined;
+      const progress = frame.progress;
+      if (typeof progress === "number" && Number.isFinite(progress)) {
+        // The queue reports percent completion and a text stage; show it as
+        // current/100 so the existing progress bar and chip stay truthful.
+        setProgress({
+          current: progress,
+          total: 100,
+          ...(stage ? { message: stage } : {}),
+        });
+      } else if (progress && typeof progress === "object") {
+        const message =
+          stage ?? (typeof progress.message === "string" ? progress.message : undefined);
+        setProgress({
+          ...(typeof progress.current === "number" ? { current: progress.current } : {}),
+          ...(typeof progress.total === "number" ? { total: progress.total } : {}),
+          ...(message ? { message } : {}),
+        });
+      } else if (stage) {
+        setProgress({ message: stage });
+      }
+
+      const message =
+        typeof frame.error === "string" && frame.error.trim()
+          ? frame.error
+          : `Backtest job ${frame.status}`;
+      if (frame.status === "failed" || frame.status === "cancelled" || frame.error) {
+        throw new ApiError(
+          isCredentialFailure(message, null) ? BACKTEST_UPSTOX_ERROR_COPY : message,
+          null,
+          null,
+          undefined,
+          frame.status === "failed" ? "backtest_job_failed" : null,
+        );
+      }
+      if (frame.status === "completed") {
+        if (!frame.result) throw new Error("Backtest job completed without results");
+        return applyBacktestResult(frame.result);
+      }
+      await waitWithAbort(BACKTEST_JOB_POLL_INTERVAL_MS, poll.signal);
+    }
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+    if (activeJobPoll === poll) activeJobPoll = null;
+  }
 }
 
 /**
@@ -184,8 +507,33 @@ function isBuiltChartData(
   );
 }
 
+async function executeSyncRunBacktest(
+  saveToHistory: boolean,
+  signal: AbortSignal,
+  generation: number,
+): Promise<BacktestResponse | null> {
+  const state = getBacktestState();
+  const response = await fetchWithAuth(`${API_BASE}/api/backtest/run?include_chart_data=true`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: backtestJobBody(saveToHistory),
+    signal,
+  });
+  if (generation !== activeRunGeneration || signal.aborted) return null;
+  if (!response.ok) throw await errorFromRunResponse(response);
+  const data: BacktestResponse = await response.json();
+  if (generation !== activeRunGeneration || signal.aborted) return null;
+  return applyBacktestResult(data);
+}
+
 export async function runBacktest(saveToHistory = false): Promise<BacktestResponse | null> {
   const state = getBacktestState();
+  // A newer run (or explicit cancel) aborts the older request/poll so a late
+  // frame from the stale generation cannot write results or progress.
+  abortActiveRun();
+  const controller = new AbortController();
+  activeRunController = controller;
+  const generation = activeRunGeneration;
 
   setError(null);
   // A failed/no-results run must not leave the previous run's provenance readable.
@@ -194,133 +542,24 @@ export async function runBacktest(saveToHistory = false): Promise<BacktestRespon
   setProgress({ current: 0, total: state.selectedSymbols.length, message: "Starting..." });
 
   try {
-    const response = await fetchWithAuth(`${API_BASE}/api/backtest/run?include_chart_data=true`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        strategy: state.selectedStrategy,
-        variation_id: state.selectedVariation,
-        symbols: state.selectedSymbols,
-        params: state.params,
-        days: state.days,
-        include_costs: state.includeCosts,
-        save_to_history: saveToHistory,
-      }),
-    });
-
-    if (!response.ok) {
-      if (response.status === 429) {
-        // Capacity refusals carry Retry-After and structured metadata; the
-        // shared reader turns them into calm, specific copy.
-        const apiError = await apiErrorFromResponse(response, `Request failed (${response.status})`);
-        setError(apiError.message, apiError.retryAfterMs);
-        return null;
-      }
-      let msg = `Request failed (${response.status})`;
-      let code: string | null = null;
-      try {
-        const errBody = await response.json();
-        code = parseErrorBody(errBody).code;
-        msg = formatErrorDetail(errBody?.detail) ?? formatErrorDetail(errBody?.error) ?? msg;
-      } catch {}
-      setError(isCredentialFailure(msg, code) ? BACKTEST_UPSTOX_ERROR_COPY : msg);
-      return null;
+    const submitted = await submitBacktestJob(saveToHistory, controller.signal);
+    if (generation !== activeRunGeneration || controller.signal.aborted) return null;
+    if (submitted.kind === "queued") {
+      return await waitForBacktestJob(submitted.job.job_id, controller.signal, generation);
     }
-
-    const data: BacktestResponse = await response.json();
-
-    if (data.error) {
-      setError(data.error);
-      return null;
-    }
-
-    if (data.results) {
-      // Preserve what the old normaliser dropped: skipped symbols, the pooled
-      // raw trades (captured before selective chart-store seeding below, so
-      // level-less symbols are included), and config/run_time passthrough.
-      const skippedStocks: SkippedStock[] = Array.isArray(data.skipped_stocks)
-        ? data.skipped_stocks
-        : [];
-      const pooledTrades = extractPooledTrades(data.chart_data);
-      lastRunCapture = {
-        skipped_stocks: skippedStocks,
-        pooled_trades: pooledTrades,
-        config: data.config,
-        run_time: data.run_time,
-        saved_uuid: data.saved_uuid,
-      };
-      // Totals values stay backend-canonical (never recomputed); skipped_stocks
-      // rides along so BacktestSummary (totals-only prop) can surface it. The
-      // spread is identical for a missing and a partial totals object, so a
-      // field is unknown either way instead of zero-filled only when null.
-      const totals: BacktestTotals = {
-        ...UNKNOWN_TOTALS,
-        ...data.totals,
-        skipped_stocks: skippedStocks,
-      };
-      setResults(data.results, totals);
-
-      if (data.chart_data) {
-        const batch: Record<string, SymbolChartData> = {};
-        for (const symbol of Object.keys(data.chart_data)) {
-          const chartEntry = data.chart_data[symbol];
-          if (!chartEntry) continue;
-          const rawTrades = Array.isArray(chartEntry.trades) ? chartEntry.trades : [];
-          const rawCandles = data.candles?.[symbol];
-
-          if (isBuiltChartData(chartEntry)) {
-            batch[symbol] = chartEntry;
-          } else if (rawCandles) {
-            // Legacy: API returned raw trades, build chart data on frontend.
-            // ORB zones come from the backend payload only — never recomputed here.
-            batch[symbol] = buildChartData(
-              symbol,
-              rawCandles,
-              rawTrades as Parameters<typeof buildChartData>[2],
-              undefined,
-            );
-          } else if (rawTrades.length > 0) {
-            // Trade-only symbol (no levels, no candle payload): seed the raw
-            // entry rather than dropping it; setChartDataBatch converts raw
-            // payloads when they enter the store.
-            batch[symbol] = chartEntry as unknown as SymbolChartData;
-          }
-        }
-        if (Object.keys(batch).length > 0) setChartDataBatch(batch);
-      }
-
-      const normalized: BacktestResponse = {
-        ...data,
-        totals,
-        skipped_stocks: skippedStocks,
-        pooled_trades: pooledTrades,
-      };
-      return normalized;
-    }
-
-    // 200 with no results and no error (e.g. unsupported strategy) — surface it
-    // instead of leaving the UI stuck in the running state.
-    const msg = data.error || "Backtest returned no results";
-    setError(msg);
-    return null;
+    // Backend predates the job queue: keep the sync /run path working.
+    return await executeSyncRunBacktest(saveToHistory, controller.signal, generation);
   } catch (error) {
-    logRunErrorOnce(error);
-    const detail = error instanceof Error ? error.message : "Unknown error";
-    const code =
-      error && typeof error === "object" && "code" in error
-        ? (error as { code?: unknown }).code
-        : null;
-    setError(
-      isCredentialFailure(detail, typeof code === "string" ? code : null)
-        ? BACKTEST_UPSTOX_ERROR_COPY
-        : detail,
-    );
+    if (generation !== activeRunGeneration || controller.signal.aborted || isAbortError(error)) {
+      return null;
+    }
+    applyRunError(error);
     return null;
   } finally {
-    // setResults() clears running on success; guarantee we never stay stuck.
-    if (getBacktestState().isRunning) setRunning(false);
+    if (activeRunController === controller) activeRunController = null;
+    // setResults()/setError() clear running on terminal outcomes; guarantee we
+    // never stay stuck, without flipping running for a superseded run.
+    if (generation === activeRunGeneration && getBacktestState().isRunning) setRunning(false);
   }
 }
 
