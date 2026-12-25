@@ -57,6 +57,15 @@ function emaSmaSeed(
   }
 }
 
+/** Continuous SMA-seeded EMA over the supplied closes (daily/date-only frames). */
+export function continuousEmaValues(bars: PerTradeBar[], period: number): (number | null)[] {
+  const closes = bars.map((b) => (Number.isFinite(b.close) ? b.close : Number.NaN));
+  const out: (number | null)[] = Array.from({ length: bars.length }, () => null);
+  if (bars.length === 0 || period < 1) return out;
+  emaSmaSeed(closes.map((_, i) => i), closes, period, out);
+  return out;
+}
+
 /**
  * Session-aware EMA values mirroring backtest/strategies/ema_cross.py:_session_ema_values:
  * history resets on every consecutive IST-date run and only 09:15–14:45 bars
@@ -91,24 +100,100 @@ export function sessionEmaValues(bars: PerTradeBar[], period: number): (number |
     }
     runStart = runEnd;
   }
-  if (!anyEligible) {
-    emaSmaSeed(closes.map((_, i) => i), closes, period, out);
-  }
-  return out;
+  return anyEligible ? out : continuousEmaValues(bars, period);
 }
 
-/** EMA fast/slow overlays for `ema_cross` trade cards; `[]` for all other strategies. */
+/** Canonical EMA strategy family; other families opt in via backend `visuals.ema_series`. */
+export const EMA_STRATEGIES = new Set([
+  "ema_cross",
+  "ema_cross_daily",
+  "ema_stack",
+  "ema_stack_nogate",
+]);
+
+export interface BackendEmaSeries {
+  label: string;
+  color?: string;
+  data: (number | null | undefined)[];
+}
+
+export type EmaVisualsInput =
+  | { ema_series?: BackendEmaSeries[] | null }
+  | BackendEmaSeries[]
+  | null
+  | undefined;
+
+export interface PerTradeEmaOptions {
+  /** Backend `chart_data.visuals` (or its `ema_series`), index-aligned to `candles` when lengths match. */
+  emaSeries?: EmaVisualsInput;
+  /** Daily bars: continuous EMA over daily closes, no intraday session filter. */
+  daily?: boolean;
+}
+
+function emaSeriesOf(input: EmaVisualsInput): BackendEmaSeries[] | null {
+  return Array.isArray(input) ? input : (input?.ema_series ?? null);
+}
+
+export function hasBackendEmaSeries(input: EmaVisualsInput): boolean {
+  const series = emaSeriesOf(input);
+  return (
+    Array.isArray(series) &&
+    series.some((s) => Array.isArray(s?.data) && s.data.length > 0)
+  );
+}
+
+/** EMA indicator availability: backend visuals win, canonical family is the fallback. */
+export function isEmaStrategy(strategyType?: string, visuals?: EmaVisualsInput): boolean {
+  return hasBackendEmaSeries(visuals) || EMA_STRATEGIES.has((strategyType ?? "").toLowerCase());
+}
+
+function labelPeriod(label: string | undefined): number | null {
+  const m = /ema\s*(\d+)/i.exec(label ?? "");
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isInteger(n) && n >= 1 ? n : null;
+}
+
+/**
+ * EMA fast/slow overlays for trade cards. Reuses backend `ema_series` verbatim
+ * when index-aligned to bars (exact parity with the all-trades chart), otherwise
+ * recomputes from full-history closes with daily or intraday-session semantics.
+ */
 export function perTradeEmas(
   bars: PerTradeBar[],
   params: Record<string, unknown> = {},
   strategyType?: string,
+  options: PerTradeEmaOptions = {},
 ): PerTradeEmaLine[] {
-  if ((strategyType ?? "").toLowerCase() !== "ema_cross" || bars.length === 0) return [];
-  const fast = parsePeriod(params?.ema_fast_period, DEFAULT_FAST_PERIOD);
-  const slow = parsePeriod(params?.ema_slow_period, DEFAULT_SLOW_PERIOD);
+  if (bars.length === 0) return [];
+  const backend = emaSeriesOf(options.emaSeries);
+  if (!isEmaStrategy(strategyType, backend)) return [];
+
+  if (
+    Array.isArray(backend) &&
+    backend.length > 0 &&
+    backend.every((s) => Array.isArray(s?.data) && s.data.length === bars.length)
+  ) {
+    return backend.map((s, i) => ({
+      label: s.label,
+      color: s.color ?? (i === 0 ? palette.VIZ_UP : palette.VIZ_DOWN),
+      data: s.data.map((v) => (typeof v === "number" && Number.isFinite(v) ? v : null)),
+    }));
+  }
+
+  const fast = parsePeriod(
+    params?.ema_fast_period,
+    labelPeriod(backend?.[0]?.label) ?? DEFAULT_FAST_PERIOD,
+  );
+  const slow = parsePeriod(
+    params?.ema_slow_period,
+    labelPeriod(backend?.[1]?.label) ?? DEFAULT_SLOW_PERIOD,
+  );
+  const values = (period: number) =>
+    options.daily ? continuousEmaValues(bars, period) : sessionEmaValues(bars, period);
   return [
-    { label: `EMA ${fast}`, color: palette.VIZ_UP, data: sessionEmaValues(bars, fast) },
-    { label: `EMA ${slow}`, color: palette.VIZ_DOWN, data: sessionEmaValues(bars, slow) },
+    { label: `EMA ${fast}`, color: palette.VIZ_UP, data: values(fast) },
+    { label: `EMA ${slow}`, color: palette.VIZ_DOWN, data: values(slow) },
   ];
 }
 

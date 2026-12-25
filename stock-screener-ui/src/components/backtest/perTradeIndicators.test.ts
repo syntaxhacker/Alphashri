@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import * as palette from "@/ui/palette";
 import {
+  isEmaStrategy,
   perTradeEmas,
   sessionEmaValues,
   tradeDisplayMetrics,
@@ -55,6 +56,46 @@ describe("perTradeEmas", () => {
     expect(lines[1]!.data.slice(0, 4)).toEqual([null, null, null, null]);
     expect(lines[1]!.data[4]).toBeCloseTo(slowSeed, 10);
     expect(lines[1]!.data[5]).toBeCloseTo(106.987 * (2 / 6) + slowSeed * (4 / 6), 10);
+  });
+
+  test("supports the canonical EMA strategy family (daily + week42 stack) and data-driven visuals", () => {
+    const bars = barsOn("2026-05-07", ["09:15", "09:20", "09:25"], [10, 11, 12]);
+    for (const strategy of ["ema_cross", "ema_cross_daily", "ema_stack", "ema_stack_nogate"]) {
+      expect(isEmaStrategy(strategy)).toBe(true);
+      expect(perTradeEmas(bars, {}, strategy).map((l) => l.label)).toEqual(["EMA 9", "EMA 21"]);
+    }
+    expect(isEmaStrategy("ORB")).toBe(false);
+    expect(isEmaStrategy("orb", { ema_series: [{ label: "EMA 9", color: "#10ac84", data: [10] }] })).toBe(true);
+    expect(perTradeEmas(bars, {}, "ORB", {
+      emaSeries: [{ label: "EMA 3", color: "#10ac84", data: [null, null, 11] }],
+    }).map((l) => l.label)).toEqual(["EMA 3"]);
+  });
+
+  test("daily bars use one continuous EMA (no intraday session reset or eligibility filter)", () => {
+    const bars: PerTradeBar[] = [
+      { time: "2026-05-07T09:15:00", close: 10 },
+      { time: "2026-05-08T09:15:00", close: 20 },
+      { time: "2026-05-09T09:15:00", close: 30 },
+    ];
+    const lines = perTradeEmas(bars, { ema_fast_period: 2 }, "ema_cross_daily", { daily: true });
+    expect(lines[0]!.data).toEqual([null, 15, 25]);
+    expect(lines[1]!.data).toEqual([null, null, null]);
+  });
+
+  test("reuses backend ema_series verbatim when aligned by candle count, deriving periods from labels", () => {
+    const bars = barsOn("2026-05-07", ["09:15", "09:20", "09:25"], [100, 101, 102]);
+    const emaSeries = [
+      { label: "EMA 3", color: "#10ac84", data: [null, null, 101] },
+      { label: "EMA 5", color: "#ee5253", data: [null, null, null] },
+    ];
+    const lines = perTradeEmas(bars, { ema_fast_period: 9, ema_slow_period: 21 }, "ema_cross_daily", {
+      emaSeries,
+      daily: true,
+    });
+    expect(lines).toEqual([
+      { label: "EMA 3", color: "#10ac84", data: [null, null, 101] },
+      { label: "EMA 5", color: "#ee5253", data: [null, null, null] },
+    ]);
   });
 });
 

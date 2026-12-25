@@ -1031,4 +1031,90 @@ describe("BacktestTradeCharts", () => {
     expect(overlaysOf(charts[1]).map((line) => line.label)).toEqual(["pattern:double_bottom:0"]);
     cleanup();
   });
+
+  function makeDailyEmaChartData(withVisuals = true): SymbolChartData {
+    const start = Date.UTC(2026, 0, 1);
+    const closes = Array.from({ length: 40 }, (_, i) => 100 + i * 0.5);
+    const candles = closes.map((close, i) => {
+      const day = new Date(start + i * 86400000).toISOString().slice(0, 10);
+      return {
+        time: `${day}T09:15:00`, date: day, time_str: "09:15",
+        open: close - 0.25, high: close + 0.5, low: close - 0.5, close, volume: 100000,
+      };
+    });
+    const ema = (period: number): (number | null)[] => {
+      const k = 2 / (period + 1);
+      let e = closes.slice(0, period).reduce((a, b) => a + b, 0) / period;
+      const out: (number | null)[] = Array.from({ length: period - 1 }, () => null);
+      out.push(e);
+      for (let i = period; i < closes.length; i++) e = closes[i]! * k + e * (1 - k), out.push(e);
+      return out;
+    };
+    const entryDay = candles[30].date;
+    const mk = (type: "entry" | "exit") => ({
+      trade_id: 1, type,
+      time: type === "entry" ? `${entryDay}T09:15:00` : `${entryDay}T15:30:00`,
+      date: entryDay, candle_idx: 30, price: 115,
+      marker: { symbol: "triangle", color: "#00f", size: 10 },
+      trade: {
+        entry_time: `${entryDay}T09:15:00`, exit_time: `${entryDay}T15:30:00`,
+        entry_price: 115, exit_price: 116, quantity: 10, gross_pnl: 10, trading_costs: 2,
+        net_pnl: 8, net_pnl_pct: 0.7, exit_reason: "EOD" as const, hold_duration_minutes: 375,
+        sl_price: 110, tp_price: 120,
+      },
+    });
+    const emaSeries = [
+      { label: "EMA 9", color: "#10ac84", data: ema(9) },
+      { label: "EMA 21", color: "#ee5253", data: ema(21) },
+    ];
+    return {
+      symbol: "NETWEB",
+      candles,
+      orb_zones: [],
+      pivot_levels: [],
+      week52_levels: [],
+      trades: [mk("entry"), mk("exit")],
+      visuals: withVisuals ? { overlays: [], ema_series: emaSeries } : undefined,
+      date_range: { start: candles[0].date, end: candles[candles.length - 1].date },
+      total_candles: candles.length,
+      total_trades: 1,
+    } as unknown as SymbolChartData;
+  }
+
+  test("ema_cross_daily per-trade card shows the EMA toggle and backend EMA 9/21 line data", async () => {
+    const data = makeDailyEmaChartData();
+    render(() => <BacktestTradeCharts chartData={data} strategyType="ema_cross_daily" />, { wrapper: UIProvider });
+    const toggle = screen.getByTestId("trade-indicator-toggle-ema");
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    const chart = screen.getByTestId("tv");
+    const lines = overlaysOf(chart);
+    expect(lines.map((l) => l.label)).toEqual(["EMA 9", "EMA 21"]);
+    const start = Math.max(0, 30 - 15);
+    expect(lines[0]!.data).toEqual(data.visuals!.ema_series![0]!.data.slice(start, 40));
+    expect(lines[1]!.data).toEqual(data.visuals!.ema_series![1]!.data.slice(start, 40));
+    expect(lines.every((l) => l.data.some((v) => v != null))).toBe(true);
+
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(overlaysOf(chart)).toEqual([]);
+    cleanup();
+  });
+
+  test("ema_stack fallback (no visuals) derives continuous daily EMA lines and the EMA toggle", () => {
+    const data = makeDailyEmaChartData(false);
+    render(() => <BacktestTradeCharts chartData={data} strategyType="ema_stack_nogate" />, { wrapper: UIProvider });
+    expect(screen.getByTestId("trade-indicator-toggle-ema")).toBeInTheDocument();
+    const lines = overlaysOf(screen.getByTestId("tv"));
+    expect(lines.map((l) => l.label)).toEqual(["EMA 9", "EMA 21"]);
+    expect(lines.every((l) => l.data.some((v) => v != null))).toBe(true);
+    cleanup();
+  });
+
+  test("orb with no EMA visuals keeps no EMA toggle and no EMA lines", () => {
+    const data = makeDailyEmaChartData(false);
+    render(() => <BacktestTradeCharts chartData={data} strategyType="orb" />, { wrapper: UIProvider });
+    expect(screen.queryByTestId("trade-indicator-toggle-ema")).toBeNull();
+    expect(overlaysOf(screen.getByTestId("tv"))).toEqual([]);
+    cleanup();
+  });
 });

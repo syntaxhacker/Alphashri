@@ -37,6 +37,7 @@ import {
   type PatternChartLine,
 } from "./patternOverlays";
 import {
+  isEmaStrategy,
   perTradeEmas,
   tradeDisplayMetrics,
   type PerTradeEmaLine,
@@ -306,6 +307,8 @@ function TradeChartRow(props: {
   daily: boolean;
   symbol: string;
   rsi?: { period: number; data: (number | null)[] };
+  /** EMA toggle + line gate derived from chart visuals or canonical EMA family. */
+  emaEnabled: boolean;
   /** Full-history EMA overlays for the strategy; sliced to the row's window below. */
   emaLines: PerTradeEmaLine[];
   chartBudget: TradeChartBudget;
@@ -315,7 +318,6 @@ function TradeChartRow(props: {
   const [inView, setInView] = createSignal(false);
   const [showEma, setShowEma] = createSignal(true);
   const [showPattern, setShowPattern] = createSignal(true);
-  const isEmaStrategy = () => (props.strategyType ?? "").toLowerCase() === "ema_cross";
 
   const fmt = (s: string | undefined) => {
     const ts = toSec(s);
@@ -367,7 +369,7 @@ function TradeChartRow(props: {
       range?.end ?? "",
       props.daily ? "D" : "I",
       rsi?.period ?? "",
-      props.emaLines.map((line) => line.label).join(","),
+      props.emaLines.map((line) => `${line.label}:${line.data.length}`).join(","),
     ].join("|");
     return props.tradeWindowFor(bars, key, () => {
       if (barSecs.length === 0) return { bars, rsiData: rsi, emaData: props.emaLines };
@@ -455,7 +457,7 @@ function TradeChartRow(props: {
   // Distinct labels keep EMA curves (EMA 9 / EMA 21) separate from pattern
   // trendlines (pattern:*) in TradingViewChart's line-overlay slot.
   const indicatorLines = createMemo(() => [
-    ...(showEma() && isEmaStrategy() ? tradeWindow().emaData ?? [] : []),
+    ...(showEma() && props.emaEnabled ? tradeWindow().emaData ?? [] : []),
     ...(showPattern() ? patternLines() : []),
   ]);
 
@@ -584,7 +586,7 @@ function TradeChartRow(props: {
           </Show>
         </span>
         <div class="flex-1" />
-        <Show when={isEmaStrategy()}>
+        <Show when={props.emaEnabled}>
           <button
             type="button"
             data-testid="trade-indicator-toggle-ema"
@@ -717,7 +719,14 @@ export function BacktestTradeCharts(props: {
 
   // One date-string pass per bars array (was one per row inside tradeWindow).
   const barDates = createMemo(() => bars().map((b) => (b.time || "").slice(0, 10)));
-  const emaLines = createMemo(() => perTradeEmas(bars(), props.params ?? {}, props.strategyType));
+  const emaVisuals = () => props.chartData?.visuals;
+  const emaEnabled = () => isEmaStrategy(props.strategyType, emaVisuals());
+  const emaLines = createMemo(() =>
+    perTradeEmas(bars(), props.params ?? {}, props.strategyType, {
+      emaSeries: emaVisuals(),
+      daily: daily(),
+    }),
+  );
 
   // Scroll window: mount only rows around the viewport. The chart budget below
   // is the second gate, so even a tall viewport never mounts more than ~8 charts.
@@ -900,6 +909,7 @@ export function BacktestTradeCharts(props: {
                 strategyType={props.strategyType}
                 daily={daily()}
                 rsi={rsi()}
+                emaEnabled={emaEnabled()}
                 emaLines={emaLines()}
                 chartBudget={chartBudget}
                 tradeWindowFor={tradeWindowFor}
