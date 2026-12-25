@@ -1355,9 +1355,12 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
     return changed.join(", ");
   });
 
+  // Chart overlays describe the displayed results, so they follow the
+  // submitted run's strategy rather than the currently edited selector.
   const strategyType = createMemo(() => {
-    const v = resolveVariation(variations(), selectedVariation());
-    return v?.strategy_type ?? selectedStrategy();
+    const snap = actions.submittedSnapshot();
+    const v = resolveVariation(variations(), snap ? snap.variationId : selectedVariation());
+    return v?.strategy_type ?? (snap ? snap.strategyId : selectedStrategy());
   });
 
   const activeChartData = createMemo(() => {

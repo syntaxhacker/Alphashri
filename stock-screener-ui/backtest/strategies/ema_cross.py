@@ -18,6 +18,7 @@ IST = config.IST
 import pandas as pd
 
 from .base import BaseStrategy, StrategyParam
+from ..candle_engine import allows_equal_sl_tp
 from ..stats import compute_stats
 from trading.indicators import ema as _calculate_ema
 from trading.indicators import ema_sma_seed as _calculate_ema_sma_seed
@@ -434,7 +435,7 @@ class EMACrossStrategy(BaseStrategy):
             errors.append("Stop Loss % must be between 0.1 and 3.0")
         if tp_pct < 0.3 or tp_pct > 5.0:
             errors.append("Take Profit % must be between 0.3 and 5.0")
-        if sl_pct >= tp_pct:
+        if sl_pct > tp_pct or (sl_pct == tp_pct and not allows_equal_sl_tp(params)):
             errors.append("Stop Loss must be less than Take Profit")
         if timeframe < 1 or timeframe > 60:
             errors.append("Timeframe must be between 1 and 60 minutes")

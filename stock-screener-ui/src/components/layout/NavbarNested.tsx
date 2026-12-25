@@ -21,6 +21,7 @@ import { Box, Group, ScrollArea, Stack, ActionIcon, Divider, useColorScheme } fr
 import { NavbarLinksGroup } from "./NavbarLinksGroup";
 import { UserButton } from "./UserButton";
 import { useAuth } from "../auth/AuthProvider";
+import { resetBacktestForHomeNav } from "../../state/backtest";
 
 interface NavbarNestedProps {
   activePath: string;
@@ -54,7 +55,21 @@ export function NavbarNested(props: NavbarNestedProps) {
   const auth = useAuth();
 
   const visibleNavItems = createMemo(() =>
-    navItems.filter((item) => item.label !== "Admin" || auth.user?.is_admin),
+    navItems
+      .filter((item) => item.label !== "Admin" || auth.user?.is_admin)
+      .map((item) =>
+        item.link === "/backtest"
+          ? {
+              ...item,
+              onNavigate: () => {
+                props.onMobileNavigate?.();
+                // Pinned explicit ?p= configs are kept; unpinned session edits
+                // reset to the default home (also when already on /backtest).
+                resetBacktestForHomeNav();
+              },
+            }
+          : { ...item, onNavigate: props.onMobileNavigate },
+      ),
   );
 
   // `/screener/<tab>` is the same rail entry: tab paths share the screener link.
@@ -75,7 +90,7 @@ export function NavbarNested(props: NavbarNestedProps) {
                   link={item.link}
                   active={isActive(item.link)}
                   collapsed={props.collapsed}
-                  onNavigate={props.onMobileNavigate}
+                  onNavigate={item.onNavigate}
                 />
               )}
             </For>

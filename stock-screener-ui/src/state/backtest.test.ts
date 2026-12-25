@@ -29,6 +29,12 @@ import {
   setTradeHistory,
   resetBacktestState,
   triggerRerender,
+  backtestConfigSignature,
+  DEFAULT_BACKTEST_CONFIG_SIGNATURE,
+  isBacktestUrlConfigPinned,
+  pinBacktestUrlConfig,
+  unpinBacktestUrlConfigIfEdited,
+  resetBacktestForHomeNav,
 } from "./backtest";
 import type {
   BacktestResult,
@@ -716,5 +722,41 @@ describe("getBacktestState", () => {
 
   it("returns same state as getState", () => {
     expect(getBacktestState()).toBe(getState());
+  });
+});
+
+describe("backtest URL config pin", () => {
+  beforeEach(() => {
+    resetBacktestState();
+  });
+
+  it("resets unpinned session state on home nav and keeps pinned state", () => {
+    setSelectedStrategy("ema_cross");
+    setSelectedSymbols(["CUPID"]);
+    resetBacktestForHomeNav();
+    expect(getState().selectedStrategy).toBe("orb");
+    expect(getState().selectedSymbols).toEqual(["NETWEB", "SBILIFE"]);
+
+    setSelectedStrategy("ema_cross");
+    setSelectedSymbols(["CUPID"]);
+    pinBacktestUrlConfig(backtestConfigSignature(getState()));
+    expect(isBacktestUrlConfigPinned()).toBe(true);
+    resetBacktestForHomeNav();
+    expect(getState().selectedStrategy).toBe("ema_cross");
+
+    unpinBacktestUrlConfigIfEdited(backtestConfigSignature(getState()));
+    expect(isBacktestUrlConfigPinned()).toBe(true);
+    setSelectedSymbols(["TCS"]);
+    unpinBacktestUrlConfigIfEdited(backtestConfigSignature(getState()));
+    expect(isBacktestUrlConfigPinned()).toBe(false);
+    resetBacktestForHomeNav();
+    expect(getState().selectedStrategy).toBe("orb");
+    expect(backtestConfigSignature(getState())).toBe(DEFAULT_BACKTEST_CONFIG_SIGNATURE);
+  });
+
+  it("unpins on resetBacktestState", () => {
+    pinBacktestUrlConfig(backtestConfigSignature(getState()));
+    resetBacktestState();
+    expect(isBacktestUrlConfigPinned()).toBe(false);
   });
 });

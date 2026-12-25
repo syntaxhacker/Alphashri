@@ -4,10 +4,35 @@
  * chart can still format prices without loading lightweight-charts.
  */
 
+import * as palette from "@/ui/palette";
+
 /** Buy unless explicitly a short/sell side. Accepts BUY/SELL and LONG/SHORT. */
 export function isBuyTradeSide(side?: string): boolean {
   const value = (side || "BUY").toUpperCase();
   return value !== "SELL" && value !== "SHORT";
+}
+
+/** Entry marker ink: cyan for LONG/BUY, lavender for SHORT/SELL. */
+export function entrySideColor(side?: string): string {
+  return isBuyTradeSide(side) ? palette.TV_ENTRY_LONG : palette.TV_ENTRY_SHORT;
+}
+
+/** TP / SL / neutral tone of an exit reason, shared by engine markers and overlay pills. */
+export function classifyExitReason(reason: string | null | undefined): "tp" | "sl" | "other" {
+  const r = (reason ?? "").trim().toUpperCase();
+  if (r.startsWith("TP") || r.startsWith("TARGET")) return "tp";
+  if (r.startsWith("SL") || r.startsWith("TRAIL") || r.includes("STOP")) return "sl";
+  return "other";
+}
+
+/** Exit marker ink by reason: emerald profit, coral loss, sand for EOD/time/other. */
+export function exitReasonColor(reason: string | null | undefined): string {
+  const tone = classifyExitReason(reason);
+  return tone === "tp"
+    ? palette.TV_EXIT_PROFIT
+    : tone === "sl"
+      ? palette.TV_EXIT_LOSS
+      : palette.TV_EXIT_NEUTRAL;
 }
 
 /** Canonical LONG/SHORT word for execution annotations. */

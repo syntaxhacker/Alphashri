@@ -194,6 +194,32 @@ describe("ParamInput", () => {
       expect(screen.getByTestId("param-test_param")).not.toBeChecked();
     });
 
+    it("does not treat string 'false' / '0' values as checked", () => {
+      const param = mockParam({ type: "boolean", default: false });
+      render(() => <ParamInput param={param} value={"false"} onChange={mockOnChange} />, {
+        wrapper: Wrapper,
+      });
+      expect(screen.getByTestId("param-test_param")).not.toBeChecked();
+      cleanup();
+      render(() => <ParamInput param={param} value={"0"} onChange={mockOnChange} />, {
+        wrapper: Wrapper,
+      });
+      expect(screen.getByTestId("param-test_param")).not.toBeChecked();
+    });
+
+    it("treats string 'true' / '1' values as checked", () => {
+      const param = mockParam({ type: "boolean", default: false });
+      render(() => <ParamInput param={param} value={"true"} onChange={mockOnChange} />, {
+        wrapper: Wrapper,
+      });
+      expect(screen.getByTestId("param-test_param")).toBeChecked();
+      cleanup();
+      render(() => <ParamInput param={param} value={"1"} onChange={mockOnChange} />, {
+        wrapper: Wrapper,
+      });
+      expect(screen.getByTestId("param-test_param")).toBeChecked();
+    });
+
     it("calls onChange with boolean when clicked", () => {
       const param = mockParam({ type: "boolean" });
       render(() => <ParamInput param={param} value={false} onChange={mockOnChange} />, {

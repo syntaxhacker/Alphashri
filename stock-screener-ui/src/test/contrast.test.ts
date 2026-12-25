@@ -9,7 +9,9 @@ import {
   CHART_GRID,
   CHART_LABEL,
   CHART_MUTED,
+  CHART_OVERLAY,
   CHART_PRIMARY,
+  CHART_TV_BG,
   CHART_SCALE_DIVERGING,
   CHART_SECONDARY,
   CHART_SERIES,
@@ -42,6 +44,18 @@ import {
   TEXT_HOVER,
   TEXT_MUTED,
   TEXT_SELECTED,
+  TV_ENTRY_LONG,
+  TV_ENTRY_LONG_TINT,
+  TV_ENTRY_SELL,
+  TV_ENTRY_SHORT,
+  TV_ENTRY_SHORT_TINT,
+  TV_EXIT_LOSS,
+  TV_EXIT_LOSS_TINT,
+  TV_EXIT_NEUTRAL,
+  TV_EXIT_NEUTRAL_TINT,
+  TV_EXIT_PROFIT,
+  TV_EXIT_PROFIT_TINT,
+  TV_TRADE_MARKER_COLORS,
   VIZ_BG,
   VIZ_DOWN,
   VIZ_MUTED,
@@ -1064,5 +1078,62 @@ describe("contrast — backtest rail state cues", () => {
     expect(contrastRatio(TEXT_MUTED, NEGATIVE)).toBeLessThan(AA_TEXT); // 1.22:1 old hint
     expect(pickTextColor(NEGATIVE)).toBe(BG);
     expect(contrastRatio(pickTextColor(NEGATIVE), NEGATIVE)).toBeGreaterThanOrEqual(AA_TEXT);
+  });
+});
+
+describe("contrast — TradingView trade marker semantics", () => {
+  // Entry side (LONG/SHORT) and exit outcome (profit/loss/neutral) are five
+  // distinct ink roles; each is marker text on the pitch-black NT chart or on
+  // the translucent pill/capsule chrome over it, so both pairs need 4.5:1.
+  const MARKER_SURFACES = [
+    ["CHART_TV_BG", CHART_TV_BG],
+    ["CHART_OVERLAY", compositeOver(CHART_OVERLAY, CHART_TV_BG, 0.95)],
+  ] as const;
+  const MARKER_CASES: ContrastCase[] = Object.entries(TV_TRADE_MARKER_COLORS).flatMap(
+    ([name, ink]) =>
+      MARKER_SURFACES.map(([bgName, bg]) => ({
+        label: `${name} (${ink}) as marker/pill ink on ${bgName}`,
+        fg: ink,
+        bg,
+        min: AA_TEXT,
+      })),
+  );
+
+  it.each(MARKER_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(
+      min,
+    );
+  });
+
+  it("separates all five roles by hue, not just luminance", () => {
+    const inks = Object.values(TV_TRADE_MARKER_COLORS);
+    expect(new Set(inks).size).toBe(5);
+    const hue = (color: string): number => {
+      const { r, g, b } = parseColor(color);
+      const rn = r / 255, gn = g / 255, bn = b / 255;
+      const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn), d = max - min;
+      if (d === 0) return 0;
+      let h = max === rn ? ((gn - bn) / d) % 6 : max === gn ? (bn - rn) / d + 2 : (rn - gn) / d + 4;
+      return (h * 60 + 360) % 360;
+    };
+    const hues = inks.map(hue).sort((a, b) => a - b);
+    for (let i = 1; i < hues.length; i++) {
+      expect(hues[i]! - hues[i - 1]!, "adjacent marker hues must separate").toBeGreaterThanOrEqual(35);
+    }
+    expect(360 - hues[hues.length - 1]! + hues[0]!).toBeGreaterThanOrEqual(35);
+  });
+
+  it("aliases legacy TV_* tokens to the new semantic roles and derives their tints", () => {
+    expect(TV_ENTRY_LONG).toBe(palette.TV_ENTRY_BUY);
+    expect(TV_ENTRY_SHORT).toBe(TV_ENTRY_SELL);
+    expect(TV_EXIT_PROFIT).toBe(palette.TV_EXIT_TP);
+    expect(TV_EXIT_LOSS).toBe(palette.TV_EXIT_SL);
+    expect(TV_EXIT_NEUTRAL).toBe(palette.TV_EXIT_OTHER);
+    expect(TV_ENTRY_LONG_TINT).toBe(palette.alpha(TV_ENTRY_LONG, 0.12));
+    expect(TV_ENTRY_SHORT_TINT).toBe(palette.alpha(TV_ENTRY_SHORT, 0.12));
+    expect(TV_EXIT_PROFIT_TINT).toBe(palette.alpha(TV_EXIT_PROFIT, 0.12));
+    expect(TV_EXIT_LOSS_TINT).toBe(palette.alpha(TV_EXIT_LOSS, 0.12));
+    expect(TV_EXIT_NEUTRAL_TINT).toBe(palette.alpha(TV_EXIT_NEUTRAL, 0.12));
   });
 });

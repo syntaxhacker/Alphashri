@@ -28,7 +28,7 @@ from backtest.api import (
 )
 from backtest.walkforward_api import (
     handle_run_walkforward, build_walkforward_cache_key, build_walkforward_inmem_cache,
-    resolve_warmup_for_cache,
+    resolve_warmup_for_cache, _canonical_strategy_id,
 )
 from backtest.monte_carlo import simulate_monte_carlo
 
@@ -136,6 +136,37 @@ def _backtest_run_slot(user=Depends(get_current_user)) -> None:
         yield
     finally:
         _backtest_in_flight.release(key)
+
+
+_BOOL_PARAM_TOKENS = {'true': True, 'false': False, '1': True, '0': False}
+
+
+def _coerce_boolean_params(strategy_id: str, params: dict) -> dict:
+    """Normalise declared boolean params before cache key and engine dispatch.
+
+    Strategies/adapters use ``bool(params.get(...))``, which treats ``"false"``
+    as True; walk-forward validation accepts those string tokens as booleans.
+    """
+    if not isinstance(params, dict) or not params:
+        return params
+    from backtest.strategies import get_strategy
+
+    strategy_cls = get_strategy(strategy_id)
+    if strategy_cls is None:
+        return params
+    boolean_keys = {p.key for p in strategy_cls.get_params() if p.type == 'boolean'}
+    if not boolean_keys:
+        return params
+    out = dict(params)
+    for key in boolean_keys.intersection(out):
+        value = out[key]
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, int) and value in (0, 1):
+            out[key] = bool(value)
+        elif isinstance(value, str) and value.strip().lower() in _BOOL_PARAM_TOKENS:
+            out[key] = _BOOL_PARAM_TOKENS[value.strip().lower()]
+    return out
 
 
 def _base_backtest_response(data: dict) -> dict:
@@ -665,6 +696,11 @@ async def run_backtest(
 
     body = request.model_dump()
     user_id = body['user_id'] = current_user.id
+    body['params'] = _coerce_boolean_params(body.get('strategy', 'orb'), body.get('params'))
+    from backtest.candle_engine import INCLUDE_TRADE_METRICS_FLAG
+    if not isinstance(body.get('params'), dict):
+        body['params'] = {}
+    body['params'][INCLUDE_TRADE_METRICS_FLAG] = True
     save_to_history = bool(body.get('save_to_history', False))
 
     cache_key = build_backtest_cache_key(
@@ -797,6 +833,13 @@ async def run_walkforward(
     if "score_preset" in fields_set and "score" not in fields_set and request.score_preset is not None:
         body['score'] = request.score_preset
     user_id = body['user_id'] = current_user.id
+    canonical_strategy = _canonical_strategy_id(
+        body.get('strategy_id') or body.get('strategy') or 'orb')
+    body['params'] = _coerce_boolean_params(canonical_strategy, body.get('params'))
+    body['param_grid'] = [
+        _coerce_boolean_params(canonical_strategy, entry)
+        for entry in (body.get('param_grid') or [])
+    ]
     # The handler deliberately rejects these flags, but the cache key below
     # excludes both — a repeat request must not leak a cached 200 past the
     # rejection, so mirror the handler check (same flag order/message)

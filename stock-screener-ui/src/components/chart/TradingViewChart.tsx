@@ -32,6 +32,8 @@ import { isTickLabelAtPaneEdge, tvTimeFormatter } from "@/utils/tvTimeFormat";
 import { formatISTTick } from "@/utils/istChartTime";
 import { toEpochSeconds } from "@/utils/chart/time";
 import {
+  entrySideColor,
+  exitReasonColor,
   formatTradeEntryLabel,
   formatTradeExitLabel,
   isBuyTradeSide,
@@ -58,6 +60,8 @@ export interface TradingViewChartProps {
     width?: number;
     /** Optional dashed stroke (default solid). */
     dashed?: boolean;
+    /** Hover text shown when the crosshair is near this line (pattern details). */
+    tooltip?: string;
   }[];
   /** Amber dot markers pinned to a price (e.g. candle closes at max pain).
    *  Rendered as a line-less scatter series so the dot sits on the price. */
@@ -169,6 +173,36 @@ export const PILL_GUTTER_ZONE_W = 96;
 /** Max individual pills per placed side whose rect lands in the gutter zone. */
 export const PILL_GUTTER_ZONE_BUDGET = 3;
 
+/** Vertical hit band (px) around a labelled overlay line for hover details. */
+export const PATTERN_TOOLTIP_HIT_PX = 14;
+
+/** Nearest labelled EMA/pattern line under the crosshair, if any. */
+export function findHoveredPatternTooltip(
+  lines: NonNullable<TradingViewChartProps["emaData"]>,
+  series: ISeriesApi<"Line">[],
+  seriesData: Map<unknown, unknown>,
+  point: { x: number; y: number },
+  hitPx = PATTERN_TOOLTIP_HIT_PX,
+): { tooltip: string; color: string; x: number; y: number } | null {
+  let best: { tooltip: string; color: string; x: number; y: number } | null = null;
+  let bestDist = hitPx;
+  for (let i = 0; i < series.length; i++) {
+    const line = lines[i];
+    const s = series[i];
+    if (!line?.tooltip || !s) continue;
+    const raw = seriesData.get(s as unknown) as { value?: number } | undefined;
+    if (raw == null || typeof raw.value !== "number" || !Number.isFinite(raw.value)) continue;
+    const y = s.priceToCoordinate(raw.value);
+    if (y == null || !Number.isFinite(y)) continue;
+    const dist = Math.abs(y - point.y);
+    if (dist <= bestDist) {
+      bestDist = dist;
+      best = { tooltip: line.tooltip, color: line.color, x: point.x, y };
+    }
+  }
+  return best;
+}
+
 /** Monospace stack shared by every canvas label. */
 const CANVAS_MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 /** Chrome fill behind pane titles, edge badges and pill labels. */
@@ -196,7 +230,7 @@ const CANDLE_DOWN_EDGE = palette.SCALE_BLUE[4] ?? palette.NEGATIVE;
  * Candles are white/blue now, but these marks still carry a sign, so red/green
  * stays: RSI 70/30 are overbought/oversold thresholds, SL/TP are risk levels,
  * and TP/SL exit markers are outcomes. They all paint the ONE vivid pair that
- * `palette.RSI_OVERBOUGHT`/`RSI_OVERSOLD` and `palette.TV_EXIT_SL`/`TV_EXIT_TP`
+ * `palette.RSI_OVERBOUGHT`/`RSI_OVERSOLD` and `palette.TV_EXIT_LOSS`/`TV_EXIT_PROFIT`
  * resolve to (the same red/green anchors in palette.ts), so the chart never
  * shows two different reds for "stop":
  *   - RSI guides      → RSI_OVERBOUGHT / RSI_OVERSOLD (both themes; the NT
@@ -884,20 +918,6 @@ export function formatAxisTick(time: Time, granularity: TvAxisTickGranularity): 
   }
 }
 
-/** TP / SL / other tone of an exit reason, shared by the engine marker and the
- *  overlay pill so "TP1", "TARGET" and "TRAILING_STOP" cannot disagree. */
-function classifyExitReason(reason: string | null | undefined): "tp" | "sl" | "other" {
-  const r = (reason ?? "").trim().toUpperCase();
-  if (r.startsWith("TP") || r.startsWith("TARGET")) return "tp";
-  if (r.startsWith("SL") || r.startsWith("TRAIL") || r.includes("STOP")) return "sl";
-  return "other";
-}
-
-function exitReasonColor(reason: string | null | undefined): string {
-  const tone = classifyExitReason(reason);
-  return tone === "tp" ? palette.TV_EXIT_TP : tone === "sl" ? palette.TV_EXIT_SL : palette.TV_EXIT_OTHER;
-}
-
 /** Sorted epoch-second bar times (invalid timestamps dropped). */
 function candleBarTimes(candles: ReplayCandle[]): number[] {
   return candles
@@ -1272,6 +1292,8 @@ export function TradingViewChart(props: TradingViewChartProps) {
   /** OHLC crosshair legend host + its directly-updated text slot. */
   let legendRef: HTMLDivElement | undefined;
   let legendReadoutRef: HTMLSpanElement | undefined;
+  /** Pattern-line hover tooltip host (direct textContent updates on crosshair). */
+  let patternTooltipRef: HTMLDivElement | undefined;
   /** Axis tick currently yielding to the last-value tag (null = none). */
   let tickSuppression: TickLabelSuppression | null = null;
   /** Signature of the applied suppression; identical state is inert. */
@@ -1464,6 +1486,29 @@ export function TradingViewChart(props: TradingViewChartProps) {
     // Crosshair OHLC legend: direct textContent updates (no Solid re-render)
     // on every move, hidden as soon as the crosshair leaves the data.
     const handleCrosshairMove: MouseEventHandler<Time> = (param) => {
+      const tooltipEl = patternTooltipRef;
+      const point = param.point;
+      if (tooltipEl) {
+        const hit =
+          tooltipEl && point && param.time != null
+            ? findHoveredPatternTooltip(
+                emaData(),
+                emaSeries,
+                param.seriesData as Map<unknown, unknown>,
+                point,
+              )
+            : null;
+        if (hit) {
+          tooltipEl.textContent = hit.tooltip;
+          const maxLeft = Math.max(4, (containerRef?.clientWidth ?? 800) - 260);
+          tooltipEl.style.left = `${Math.max(4, Math.min(hit.x + 12, maxLeft))}px`;
+          tooltipEl.style.top = `${Math.max(4, hit.y - 26)}px`;
+          tooltipEl.style.borderColor = hit.color;
+          tooltipEl.hidden = false;
+        } else {
+          tooltipEl.hidden = true;
+        }
+      }
       const legend = legendRef;
       const readout = legendReadoutRef;
       if (!legend || !readout) return;
@@ -1560,6 +1605,10 @@ export function TradingViewChart(props: TradingViewChartProps) {
       if (legendRef) {
         legendRef.hidden = true;
         if (legendReadoutRef) legendReadoutRef.textContent = "";
+      }
+      if (patternTooltipRef) {
+        patternTooltipRef.hidden = true;
+        patternTooltipRef.textContent = "";
       }
       try {
         created.remove();
@@ -1822,10 +1871,10 @@ export function TradingViewChart(props: TradingViewChartProps) {
     if (livePosition) {
       add(livePosition.entry_price, palette.PRIMARY, 1, LineStyle.Solid, `Entry ${livePosition.entry_price}`);
       if (livePosition.stop_loss && livePosition.stop_loss > 0) {
-        add(livePosition.stop_loss, palette.TV_EXIT_SL, 1, LineStyle.Dashed, `SL ${livePosition.stop_loss}`);
+        add(livePosition.stop_loss, palette.TV_EXIT_LOSS, 1, LineStyle.Dashed, `SL ${livePosition.stop_loss}`);
       }
       if (livePosition.take_profit && livePosition.take_profit > 0) {
-        add(livePosition.take_profit, palette.TV_EXIT_TP, 1, LineStyle.Dashed, `TP ${livePosition.take_profit}`);
+        add(livePosition.take_profit, palette.TV_EXIT_PROFIT, 1, LineStyle.Dashed, `TP ${livePosition.take_profit}`);
       }
     }
   });
@@ -1914,7 +1963,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
             lineStyle: ema.dashed ? LineStyle.Dashed : LineStyle.Solid,
             priceLineVisible: false,
             lastValueVisible: false,
-            crosshairMarkerVisible: false,
+            crosshairMarkerVisible: Boolean(ema.tooltip),
           }),
         );
       }
@@ -1963,7 +2012,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
         return [{
           time,
           position: isBuy ? ("belowBar" as const) : ("aboveBar" as const),
-          color: isBuy ? palette.TV_ENTRY_BUY : palette.TV_ENTRY_SELL,
+          color: entrySideColor(t.side),
           shape: isBuy ? ("arrowUp" as const) : ("arrowDown" as const),
           text: hideMarkerText() ? "" : (isHighlighted ? `★ ${t.side} ${t.entry_price}` : `${t.side}`),
           size: isHighlighted ? 2 : compactMarkers() ? 1.35 : 1,
@@ -2360,7 +2409,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
       if (t.entry_time) {
         const c = coordFor(t.entry_time, isBuy, t.entry_price, false);
         if (c) {
-          const color = isBuy ? palette.TV_ENTRY_BUY : palette.TV_ENTRY_SELL;
+          const color = entrySideColor(t.side);
           if (detailed) {
             const label = formatTradeEntryLabel(t);
             const detail = label.slice("ENTRY ".length);
@@ -2555,6 +2604,19 @@ export function TradingViewChart(props: TradingViewChartProps) {
           style={{ color: palette.TEXT }}
         />
       </div>
+      <div
+        ref={(el) => (patternTooltipRef = el)}
+        data-testid="tradingview-pattern-tooltip"
+        aria-hidden="true"
+        hidden
+        className="absolute z-[5] pointer-events-none select-none whitespace-nowrap rounded-sm px-1.5 py-0.5 font-mono"
+        style={{
+          background: palette.TOOLTIP_BG,
+          border: `1px solid ${palette.BORDER_CONTROL}`,
+          color: palette.TOOLTIP_TEXT,
+          ...typeStyle("micro"),
+        }}
+      />
     </div>
   );
 }

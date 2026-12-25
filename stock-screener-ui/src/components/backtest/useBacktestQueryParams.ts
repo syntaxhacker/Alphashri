@@ -6,6 +6,11 @@ import {
   subscribe,
   DEFAULT_DAYS,
   MAX_BACKTEST_DAYS,
+  DEFAULT_BACKTEST_CONFIG_SIGNATURE,
+  backtestConfigSignature,
+  pinBacktestUrlConfig,
+  unpinBacktestUrlConfig,
+  unpinBacktestUrlConfigIfEdited,
   setSelectedStrategy,
   setSelectedVariation,
   setSelectedSymbols,
@@ -616,6 +621,9 @@ export function useBacktestQueryParams(): BacktestQueryParams {
   let pending: BacktestConfigPayload | null = null;
   let pendingSearch: URLSearchParams | null = null;
   let syncTimer: ReturnType<typeof setTimeout> | undefined;
+  let hadExplicitUrlConfig = false;
+  let baselineSignature: string | null = null;
+  let mirrorEnabled = false;
 
   const report = (messages: string[]) => {
     if (messages.length > 0) setIssues((prev) => [...prev, ...messages]);
@@ -627,6 +635,7 @@ export function useBacktestQueryParams(): BacktestQueryParams {
     const parsed = parseBacktestQuery(pendingSearch);
     setIssues(parsed.issues);
     pending = parsed.payload;
+    hadExplicitUrlConfig = parsed.payload !== null;
     if (!parsed.payload) setHydrated(true);
   });
 
@@ -640,7 +649,11 @@ export function useBacktestQueryParams(): BacktestQueryParams {
       variationIds: knownVariationIds(snapshot.variations),
     });
     setIssues(parsed.issues);
-    if (parsed.payload) applyPayload(parsed.payload, snapshot, report);
+    hadExplicitUrlConfig = parsed.payload !== null;
+    if (parsed.payload) {
+      applyPayload(parsed.payload, snapshot, report);
+      pinBacktestUrlConfig(backtestConfigSignature(getBacktestState()));
+    }
     pending = null;
     pendingSearch = null;
     setHydrated(true);
@@ -659,8 +672,19 @@ export function useBacktestQueryParams(): BacktestQueryParams {
     void snapshot.includeCosts;
     void snapshot.params;
     if (!hydrated()) return;
+    const sig = backtestConfigSignature(snapshot);
+    if (baselineSignature === null) {
+      baselineSignature = sig;
+      mirrorEnabled = hadExplicitUrlConfig;
+    } else if (sig !== baselineSignature) {
+      baselineSignature = sig;
+      unpinBacktestUrlConfigIfEdited(sig);
+      // A plain /backtest home cannot be dirtied by resetting to defaults.
+      mirrorEnabled = !(sig === DEFAULT_BACKTEST_CONFIG_SIGNATURE && !window.location.search);
+    }
     const id = setTimeout(() => {
       syncTimer = undefined;
+      if (!mirrorEnabled) return;
       const currentState = getBacktestState();
       const payload = configToPayload(currentState, currentState.variations);
       const qs = payloadToUrl(payload);
@@ -682,6 +706,7 @@ export function useBacktestQueryParams(): BacktestQueryParams {
       // Cancel a queued sync write so clearing is not undone 50 ms later.
       if (syncTimer !== undefined) clearTimeout(syncTimer);
       syncTimer = undefined;
+      unpinBacktestUrlConfig();
       window.history.replaceState(null, "", window.location.pathname);
       setIssues([]);
       setDismissed(true);

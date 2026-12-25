@@ -18,6 +18,12 @@ import {
   MAX_BACKTEST_DAYS,
   getBacktestState,
   resetBacktestState,
+  resetBacktestForHomeNav,
+  isBacktestUrlConfigPinned,
+  setDays,
+  setParams,
+  setSelectedStrategy,
+  setSelectedSymbols,
   setSelectedVariation,
   setVariations,
 } from "../../state/backtest";
@@ -452,5 +458,78 @@ describe("short backtest variation ids in shared links", () => {
       const encoded = new URLSearchParams(window.location.search).get("p");
       expect(decodeConfig(encoded ?? "")?.variation).toBe("9");
     });
+  });
+});
+
+describe("clean Backtest home vs explicit URL config", () => {
+  const reportedShared = encodedPayload({ y: ["CUPID"], r: { stop_loss_pct: 1 }, s: "ema_cross" });
+
+  afterEach(() => {
+    cleanup();
+    resetBacktestState();
+    window.history.replaceState(null, "", "/backtest");
+  });
+
+  test("plain /backtest nav resets an unpinned edited session and keeps URL clean", async () => {
+    setVariations(VARIATIONS as never);
+    window.history.replaceState(null, "", "/backtest");
+    const first = renderHook(() => useBacktestQueryParams());
+    setSelectedStrategy("ema_cross");
+    setSelectedSymbols(["CUPID"]);
+    setParams({ ...getStrategyDefaults("ema_cross"), stop_loss_pct: 1 });
+    setDays(30);
+
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("p")).toBeTruthy());
+    first.cleanup();
+
+    // Sidebar Backtest link navigates to plain /backtest and resets the unpinned session.
+    window.history.replaceState(null, "", "/backtest");
+    resetBacktestForHomeNav();
+    renderHook(() => useBacktestQueryParams());
+    await waitFor(() => expect(getBacktestState().selectedStrategy).toBe("orb"));
+    expect(getBacktestState().selectedSymbols).toEqual(["NETWEB", "SBILIFE"]);
+    expect(getBacktestState().days).toBe(DEFAULT_DAYS);
+    expect(getBacktestState().params.stop_loss_pct).toBeUndefined();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(window.location.search).toBe("");
+  });
+
+  test("reported ?p= link hydrates exactly and stays pinned across in-tab nav back", async () => {
+    setVariations(VARIATIONS as never);
+    window.history.replaceState(null, "", `/backtest${reportedShared}`);
+    const first = renderHook(() => useBacktestQueryParams());
+    await waitFor(() => expect(getBacktestState().selectedStrategy).toBe("ema_cross"));
+    expect(getBacktestState().selectedSymbols).toEqual(["CUPID"]);
+    expect(getBacktestState().params.stop_loss_pct).toBe(1);
+    first.cleanup();
+
+    window.history.replaceState(null, "", "/backtest");
+    renderHook(() => useBacktestQueryParams());
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(getBacktestState().selectedStrategy).toBe("ema_cross");
+    expect(getBacktestState().selectedSymbols).toEqual(["CUPID"]);
+    expect(window.location.search).toBe("");
+  });
+
+  test("editing after an explicit ?p= load unpins so home nav resets to defaults", async () => {
+    setVariations(VARIATIONS as never);
+    window.history.replaceState(null, "", `/backtest${reportedShared}`);
+    const first = renderHook(() => useBacktestQueryParams());
+    await waitFor(() => expect(getBacktestState().selectedSymbols).toEqual(["CUPID"]));
+
+    setSelectedSymbols(["TATASTEEL"]);
+    await waitFor(() => {
+      expect(decodeConfig(new URLSearchParams(window.location.search).get("p") ?? "")?.symbols).toEqual(
+        ["TATASTEEL"],
+      );
+    });
+    expect(isBacktestUrlConfigPinned()).toBe(false);
+    first.cleanup();
+
+    window.history.replaceState(null, "", "/backtest");
+    resetBacktestForHomeNav();
+    renderHook(() => useBacktestQueryParams());
+    await waitFor(() => expect(getBacktestState().selectedStrategy).toBe("orb"));
+    expect(getBacktestState().selectedSymbols).toEqual(["NETWEB", "SBILIFE"]);
   });
 });

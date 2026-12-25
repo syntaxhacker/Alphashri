@@ -569,11 +569,42 @@ export const TRADING_RED = NEGATIVE_COLOR;
 // vivid than the candle bodies so labels stay legible at a glance.
 const TV_HUE_RED = "#FF5252";
 const TV_HUE_GREEN = "#00E676";
-export const TV_ENTRY_BUY = "#38BDF8";
-export const TV_ENTRY_SELL = "#FF9F43";
-export const TV_EXIT_TP = TV_HUE_GREEN;
-export const TV_EXIT_SL = TV_HUE_RED;
-export const TV_EXIT_OTHER = "#FFD166";
+const TV_HUE_CYAN = "#38BDF8";
+
+// Five distinct execution-marker semantics: side (LONG/SHORT entry) is a
+// different concept from outcome (profit/loss/neutral exit), so entries use
+// cyan/lavender and exits emerald/coral/sand. Every token aliases an existing
+// ramp or anchor in this file (no new raw hue) and clears 4.5:1 as marker text
+// on CHART_TV_BG and CHART_OVERLAY — asserted in src/test/contrast.test.ts.
+export const TV_ENTRY_LONG = TV_HUE_CYAN;
+export const TV_ENTRY_SHORT = SCALE_VIOLET[3]!;
+export const TV_EXIT_PROFIT = TV_HUE_GREEN;
+export const TV_EXIT_LOSS = TV_HUE_RED;
+export const TV_EXIT_NEUTRAL = SCALE_YELLOW[2]!;
+
+/** Single lookup for trade marker semantics (entry side + exit outcome). */
+export const TV_TRADE_MARKER_COLORS = {
+  entryLong: TV_ENTRY_LONG,
+  entryShort: TV_ENTRY_SHORT,
+  exitProfit: TV_EXIT_PROFIT,
+  exitLoss: TV_EXIT_LOSS,
+  exitNeutral: TV_EXIT_NEUTRAL,
+} as const;
+
+/** Low-alpha tints derived from the marker inks for fills/halos/leader lines. */
+export const TV_ENTRY_LONG_TINT = alpha(TV_ENTRY_LONG, 0.12);
+export const TV_ENTRY_SHORT_TINT = alpha(TV_ENTRY_SHORT, 0.12);
+export const TV_EXIT_PROFIT_TINT = alpha(TV_EXIT_PROFIT, 0.12);
+export const TV_EXIT_LOSS_TINT = alpha(TV_EXIT_LOSS, 0.12);
+export const TV_EXIT_NEUTRAL_TINT = alpha(TV_EXIT_NEUTRAL, 0.12);
+
+// Backward-compatible aliases: existing consumers keep their contract while
+// resolving to the new semantic tokens.
+export const TV_ENTRY_BUY = TV_ENTRY_LONG;
+export const TV_ENTRY_SELL = TV_ENTRY_SHORT;
+export const TV_EXIT_TP = TV_EXIT_PROFIT;
+export const TV_EXIT_SL = TV_EXIT_LOSS;
+export const TV_EXIT_OTHER = TV_EXIT_NEUTRAL;
 export const TV_SERIES_TEXT = "#E5E7EB";
 export const RSI_OVERBOUGHT = TV_HUE_RED;
 export const RSI_OVERSOLD = TV_HUE_GREEN;

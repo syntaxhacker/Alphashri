@@ -29,6 +29,12 @@ import {
   patternOverlayDateRange,
   type PatternChartLine,
 } from "./patternOverlays";
+import {
+  perTradeEmas,
+  tradeDisplayMetrics,
+  type PerTradeEmaLine,
+  type TradeMetricInput,
+} from "./perTradeIndicators";
 // Times are naive IST strings; parse them explicitly as +05:30 so the browser's
 // local timezone never shifts them.
 const toSec = (s: string | undefined): number => {
@@ -45,9 +51,18 @@ const fmtSignedInr0 = (v: number): string => {
   const sign = v < 0 ? "-" : v > 0 ? "+" : "";
   return `${sign}₹${inr0.format(Math.abs(v))}`;
 };
+const fmtSignedNum = (v: number, minDecimals: number, maxDecimals: number): string => {
+  const sign = v < 0 ? "-" : v > 0 ? "+" : "";
+  return `${sign}${Math.abs(v).toLocaleString("en-IN", {
+    minimumFractionDigits: minDecimals,
+    maximumFractionDigits: maxDecimals,
+  })}`;
+};
 
-type BackendSLTPTrade = ReplayTrade & { sl_price?: number | null; tp_price?: number | null };
-type BackendSLTPEntry = ChartTrade["trade"] & { sl_price?: number | null; tp_price?: number | null };
+type BackendSLTPTrade = ReplayTrade &
+  TradeMetricInput & { sl_price?: number | null; tp_price?: number | null };
+type BackendSLTPEntry = ChartTrade["trade"] &
+  TradeMetricInput & { sl_price?: number | null; tp_price?: number | null };
 
 // Backend chart_data backfills the session's opening range (or_high/or_low) on
 // every trade regardless of strategy, so OR-H/OR-L must be gated to ORB.
@@ -160,7 +175,11 @@ const EMPTY_LEVELS: MarkLineData[] = [];
 const EMPTY_PATTERN_LINES: PatternChartLine[] = [];
 
 type Bar = { time: string; open: number; high: number; low: number; close: number; volume: number };
-type TradeWindow = { bars: Bar[]; rsiData?: { period: number; data: (number | null)[] } };
+type TradeWindow = {
+  bars: Bar[];
+  rsiData?: { period: number; data: (number | null)[] };
+  emaData?: PerTradeEmaLine[];
+};
 
 // A card is a 340px chart plus its header; the same figure the row already
 // declares as contain-intrinsic-size, so spacer maths and the rendered row agree.
@@ -231,11 +250,16 @@ function TradeChartRow(props: {
   daily: boolean;
   symbol: string;
   rsi?: { period: number; data: (number | null)[] };
+  /** Full-history EMA overlays for the strategy; sliced to the row's window below. */
+  emaLines: PerTradeEmaLine[];
   chartBudget: TradeChartBudget;
   tradeWindowFor: TradeWindowFor;
 }) {
   let containerRef: HTMLDivElement | undefined;
   const [inView, setInView] = createSignal(false);
+  const [showEma, setShowEma] = createSignal(true);
+  const [showPattern, setShowPattern] = createSignal(true);
+  const isEmaStrategy = () => (props.strategyType ?? "").toLowerCase() === "ema_cross";
 
   const fmt = (s: string | undefined) => {
     const ts = toSec(s);
@@ -287,9 +311,10 @@ function TradeChartRow(props: {
       range?.end ?? "",
       props.daily ? "D" : "I",
       rsi?.period ?? "",
+      props.emaLines.map((line) => line.label).join(","),
     ].join("|");
     return props.tradeWindowFor(bars, key, () => {
-      if (barSecs.length === 0) return { bars, rsiData: rsi };
+      if (barSecs.length === 0) return { bars, rsiData: rsi, emaData: props.emaLines };
       const total = barSecs.length;
       const entryIdxRaw = findIdx(barSecs, toSec(trade.entry_time));
       const entryIdx = entryIdxRaw < 0 ? 0 : entryIdxRaw;
@@ -327,6 +352,12 @@ function TradeChartRow(props: {
       return {
         bars: bars.slice(start, end + 1),
         rsiData: rsi ? { period: rsi.period, data: rsi.data.slice(start, end + 1) } : undefined,
+        // EMA is computed on the full symbol history (session warm-up + resets)
+        // before clipping, so the visible curves match the all-trades chart.
+        emaData: props.emaLines.map((line) => ({
+          ...line,
+          data: line.data.slice(start, end + 1),
+        })),
       };
     });
   });
@@ -347,8 +378,32 @@ function TradeChartRow(props: {
       ? buildPatternChartLines(props.overlay?.patterns ?? [], tradeWindow().bars)
       : EMPTY_PATTERN_LINES,
   );
+  const hasPatternGeometry = createMemo(() =>
+    (props.overlay?.patterns ?? []).some((p) => (p.trendlines?.length ?? 0) > 0),
+  );
+  // Distinct labels keep EMA curves (EMA 9 / EMA 21) separate from pattern
+  // trendlines (pattern:*) in TradingViewChart's line-overlay slot.
+  const indicatorLines = createMemo(() => [
+    ...(showEma() && isEmaStrategy() ? tradeWindow().emaData ?? [] : []),
+    ...(showPattern() ? patternLines() : []),
+  ]);
 
   const pnlTone = (): "success" | "error" => (props.trade.pnl >= 0 ? "success" : "error");
+  const metrics = createMemo(() => {
+    const t = props.entry?.trade as BackendSLTPEntry | undefined;
+    const r = props.trade as BackendSLTPTrade;
+    return tradeDisplayMetrics({
+      symbol: props.symbol,
+      entry_price: r.entry_price,
+      exit_price: r.exit_price,
+      quantity: t?.quantity ?? r.quantity,
+      lots: t?.lots ?? r.lots,
+      capital: t?.capital ?? r.capital,
+      price_points: t?.price_points ?? r.price_points,
+      ticks: t?.ticks ?? r.ticks,
+      instrument_kind: t?.instrument_kind ?? r.instrument_kind,
+    });
+  });
   const patternText = () => tradePatternLabel(props.entry?.trade as Parameters<typeof tradePatternLabel>[0]);
 
   return (
@@ -416,8 +471,80 @@ function TradeChartRow(props: {
           <span style={{ color: palette.TEXT, "font-weight": 700 }}>
             {formatTradePrice(props.trade.exit_price)}
           </span>
+          <Show when={metrics().sizeValue != null}>
+            <span data-testid={`trade-size-${props.index}`} style={{ "white-space": "nowrap" }}>
+              <span style={{ color: palette.TEXT_MUTED }}> · {metrics().sizeLabel} </span>
+              <span style={{ color: palette.TEXT, "font-weight": 700 }}>
+                {inr0.format(metrics().sizeValue!)}
+              </span>
+            </span>
+          </Show>
+          <Show when={metrics().capital != null}>
+            <span data-testid={`trade-capital-${props.index}`} style={{ "white-space": "nowrap" }}>
+              <span style={{ color: palette.TEXT_MUTED }}> · Capital </span>
+              <span style={{ color: palette.TEXT, "font-weight": 700 }}>
+                ₹{inr0.format(metrics().capital!)}
+              </span>
+            </span>
+          </Show>
+          <Show when={metrics().isIndex && metrics().points != null}>
+            <span data-testid={`trade-points-${props.index}`} style={{ "white-space": "nowrap" }}>
+              <span style={{ color: palette.TEXT_MUTED }}> · </span>
+              <span
+                style={{
+                  color: metrics().points! >= 0 ? palette.POSITIVE : palette.NEGATIVE,
+                  "font-weight": 700,
+                }}
+              >
+                {fmtSignedNum(metrics().points!, 2, 2)} pts
+              </span>
+              <Show when={metrics().ticks != null}>
+                <span style={{ color: palette.TEXT_MUTED }}> / </span>
+                <span
+                  style={{
+                    color: metrics().points! >= 0 ? palette.POSITIVE : palette.NEGATIVE,
+                    "font-weight": 700,
+                  }}
+                >
+                  {fmtSignedNum(metrics().ticks!, 0, 1)} ticks
+                </span>
+              </Show>
+            </span>
+          </Show>
         </span>
         <div class="flex-1" />
+        <Show when={isEmaStrategy()}>
+          <button
+            type="button"
+            data-testid="trade-indicator-toggle-ema"
+            aria-pressed={showEma() ? "true" : "false"}
+            onClick={() => setShowEma((v) => !v)}
+            className={`inline-flex flex-none items-center rounded-[4px] border px-1.5 py-0.5 font-mono text-ui-micro leading-none ${FOCUS_RING_INSET}`}
+            style={{
+              color: showEma() ? palette.TEXT : palette.TEXT_MUTED,
+              "background-color": showEma() ? palette.SURFACE_ALT : "transparent",
+              "border-color": showEma() ? palette.BORDER_CONTROL : palette.BORDER_SUBTLE,
+            }}
+          >
+            EMA
+          </button>
+        </Show>
+        <Show when={hasPatternGeometry()}>
+          <button
+            type="button"
+            data-testid="trade-indicator-toggle-pattern"
+            aria-pressed={showPattern() ? "true" : "false"}
+            onClick={() => setShowPattern((v) => !v)}
+            className={`inline-flex flex-none items-center rounded-[4px] border px-1.5 py-0.5 font-mono text-ui-micro leading-none ${FOCUS_RING_INSET}`}
+            style={{
+              color: showPattern() ? palette.TEXT : palette.TEXT_MUTED,
+              "background-color": showPattern() ? palette.SURFACE_ALT : "transparent",
+              "border-color": showPattern() ? palette.BORDER_CONTROL : palette.BORDER_SUBTLE,
+            }}
+          >
+            Pattern
+          </button>
+        </Show>
         <Text size="xs" c="dimmed">{props.trade.exit_reason}</Text>
         <Text size="xs" fw={700} c={pnlTone()} className="font-mono tabular-nums">
           {fmtSignedInr0(props.trade.pnl ?? 0)}
@@ -440,7 +567,7 @@ function TradeChartRow(props: {
             showAllTrades
             fitMarkLines
             markLines={levels()}
-            emaData={patternLines()}
+            emaData={indicatorLines()}
           />
         </Show>
       </div>
@@ -507,6 +634,7 @@ export function BacktestTradeCharts(props: {
 
   // One date-string pass per bars array (was one per row inside tradeWindow).
   const barDates = createMemo(() => bars().map((b) => (b.time || "").slice(0, 10)));
+  const emaLines = createMemo(() => perTradeEmas(bars(), props.params ?? {}, props.strategyType));
 
   // Scroll window: mount only rows around the viewport. The chart budget below
   // is the second gate, so even a tall viewport never mounts more than ~8 charts.
@@ -688,6 +816,7 @@ export function BacktestTradeCharts(props: {
                 strategyType={props.strategyType}
                 daily={daily()}
                 rsi={rsi()}
+                emaLines={emaLines()}
                 chartBudget={chartBudget}
                 tradeWindowFor={tradeWindowFor}
               />

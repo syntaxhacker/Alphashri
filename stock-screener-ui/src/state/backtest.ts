@@ -333,7 +333,66 @@ export function setError(error: string | null, errorRetryAfterMs: number | null 
 }
 
 export function resetBacktestState() {
+  unpinBacktestUrlConfig();
   state = { ...initialBacktestState, currentView: state.currentView };
+  notify();
+}
+
+type BacktestConfigFields = Pick<
+  BacktestState,
+  "selectedStrategy" | "selectedVariation" | "selectedSymbols" | "days" | "includeCosts" | "params"
+>;
+
+export function backtestConfigSignature(s: BacktestConfigFields = state): string {
+  const params = Object.fromEntries(Object.entries(s.params).sort(([a], [b]) => a.localeCompare(b)));
+  return JSON.stringify([
+    s.selectedStrategy,
+    s.selectedVariation,
+    s.selectedSymbols,
+    s.days,
+    s.includeCosts,
+    params,
+  ]);
+}
+
+export const DEFAULT_BACKTEST_CONFIG_SIGNATURE = backtestConfigSignature(initialBacktestState);
+
+// A config hydrated from an explicit URL is pinned across in-tab navigation
+// back to /backtest; any edit afterwards unpins it so the sidebar home resets
+// session-shaped state instead of resurrecting it into ?p=.
+let pinnedUrlConfig = false;
+let pinnedConfigSignature: string | null = null;
+
+export function pinBacktestUrlConfig(signature: string) {
+  pinnedUrlConfig = true;
+  pinnedConfigSignature = signature;
+}
+
+export function unpinBacktestUrlConfig() {
+  pinnedUrlConfig = false;
+  pinnedConfigSignature = null;
+}
+
+export function unpinBacktestUrlConfigIfEdited(signature: string) {
+  if (pinnedUrlConfig && signature !== pinnedConfigSignature) unpinBacktestUrlConfig();
+}
+
+export function isBacktestUrlConfigPinned() {
+  return pinnedUrlConfig;
+}
+
+export function resetBacktestForHomeNav() {
+  if (pinnedUrlConfig) return;
+  unpinBacktestUrlConfig();
+  state = {
+    ...state,
+    selectedStrategy: initialBacktestState.selectedStrategy,
+    selectedVariation: initialBacktestState.selectedVariation,
+    selectedSymbols: [...initialBacktestState.selectedSymbols],
+    params: { ...initialBacktestState.params },
+    days: initialBacktestState.days,
+    includeCosts: initialBacktestState.includeCosts,
+  };
   notify();
 }
 

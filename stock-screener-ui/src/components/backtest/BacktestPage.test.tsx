@@ -1225,6 +1225,14 @@ describe("BacktestPage RSI gate wiring", () => {
     });
 
     setSelectedStrategy("rsi_thrust");
+    // No new run: the displayed results still come from the ema_cross snapshot.
+    await waitFor(() => {
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-strategy", "ema_cross");
+    });
+    vi.mocked(runBacktest).mockResolvedValue({} as never);
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() => expect(vi.mocked(runBacktest)).toHaveBeenCalled());
+    openStage("chart");
     await waitFor(() => {
       expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-strategy", "rsi_thrust");
     });
@@ -1547,15 +1555,110 @@ describe("BacktestPage URL state", () => {
     expect(emaLabels).toContain("SL 98.00");
     expect(emaLabels).toContain("TP 104.00");
 
-    // Same chart_data with ORB selected must show OR-H/OR-L — proving the
-    // levels exist in the fixture and the markLines mock is wired live.
+    // Switching the selector without a new run must not redraw displayed
+    // EMA-cross trades with ORB levels.
     setSelectedVariationId(null);
     setSelectedStrategy("orb");
+    openStage("chart");
+    fireEvent.click(screen.getByTestId("chart-mode-all"));
     await waitFor(() => {
-      const orbLabels = labelsOf(screen.getAllByTestId("tv"));
-      expect(orbLabels).toContain("OR-H 105.00");
-      expect(orbLabels).toContain("OR-L 95.00");
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-strategy", "EMA_CROSS");
     });
+    fireEvent.click(screen.getByTestId("chart-mode-trades"));
+    expect(await screen.findByTestId("trade-charts")).toBeInTheDocument();
+    expect(labelsOf(screen.getAllByTestId("tv")).some((l) => l.startsWith("OR-H") || l.startsWith("OR-L"))).toBe(false);
+  });
+
+  it("keeps OR-H/OR-L off EMA-cross per-trade charts when the selector switches to ORB after a run", async () => {
+    const strategies = [
+      { id: "orb", name: "Opening Range Breakout", description: "", params: [] },
+      { id: "ema_cross", name: "EMA Crossover", description: "", params: [] },
+    ];
+    const variations = [
+      {
+        id: "810a61e5-60ee-4ae4-ac7b-320863b108dc",
+        internal_id: 9,
+        name: "EMA 9/21 Cross Template",
+        strategy_type: "EMA_CROSS",
+        description: "",
+        is_template: true,
+        is_default: false,
+        ema_fast_period: 9,
+        ema_slow_period: 21,
+      },
+    ];
+    const candles = Array.from({ length: 6 }, (_, i) => ({
+      time: `2025-06-15T09:${String(30 + i).padStart(2, "0")}:00`,
+      date: "2025-06-15",
+      open: 100 + i,
+      high: 106 + i,
+      low: 94 + i,
+      close: 100 + i,
+      volume: 1000,
+    }));
+    const trade = {
+      side: "LONG", entry_price: 100, exit_price: 104, quantity: 1,
+      gross_pnl: 4, gross_pnl_pct: 4, trading_costs: 1, net_pnl: 3,
+      net_pnl_pct: 3, exit_reason: "TP", hold_duration_minutes: 30,
+      entry_time: "2025-06-15T09:30:00", exit_time: "2025-06-15T10:00:00",
+      sl_price: 98, tp_price: 104, or_high: 105, or_low: 95,
+      ema_fast_period: 9, ema_slow_period: 21,
+    };
+    const emaChartData = {
+      symbol: "HDFCBANK",
+      timeframe: 1440,
+      candles,
+      trades: [{ type: "entry", trade_id: 1, time: trade.entry_time, date: "2025-06-15", price: 100, trade }],
+      orb_zones: [],
+      pivot_levels: [],
+      week52_levels: [],
+      date_range: { start: "2025-06-15", end: "2025-06-15" },
+      total_candles: candles.length,
+      total_trades: 1,
+    };
+
+    setStrategies(strategies as never);
+    setVariations(variations as never);
+    setSelectedVariationId("9");
+    setSelectedStrategy("ema_cross");
+    setSelectedSymbols(["HDFCBANK"]);
+    setResults(
+      [{ symbol: "HDFCBANK", net_pnl: 3, trades: 1, win_rate: 100, pf: 1 }] as never,
+      { net_pnl: 3, total_costs: 1, win_rate: 100, trades: 1, gross_pnl: 4 } as never,
+    );
+    setChartDataBatch({ HDFCBANK: emaChartData } as never);
+    vi.mocked(runBacktest).mockResolvedValue({} as never);
+    mountPage(false);
+
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() => expect(vi.mocked(runBacktest)).toHaveBeenCalled());
+    openStage("chart");
+    fireEvent.click(screen.getByTestId("chart-mode-trades"));
+    expect(await screen.findByTestId("trade-charts")).toBeInTheDocument();
+
+    const labelsOf = (charts: HTMLElement[]) =>
+      charts.flatMap((chart) =>
+        (JSON.parse(chart.getAttribute("data-marklines") ?? "[]") as Array<{
+          label: { formatter: string };
+        }>).map((line) => line.label.formatter),
+      );
+    await waitFor(() => expect(screen.getAllByTestId("tv").length).toBeGreaterThan(0));
+
+    // Editing the selector after the run must not redraw the displayed
+    // EMA-cross trades with ORB levels.
+    setSelectedVariationId(null);
+    setSelectedStrategy("orb");
+    openStage("chart");
+    fireEvent.click(screen.getByTestId("chart-mode-all"));
+    await waitFor(() => {
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-strategy", "ema_cross");
+    });
+    fireEvent.click(screen.getByTestId("chart-mode-trades"));
+    expect(await screen.findByTestId("trade-charts")).toBeInTheDocument();
+    const labels = labelsOf(screen.getAllByTestId("tv"));
+    expect(labels.some((l) => l.startsWith("OR-H") || l.startsWith("OR-L"))).toBe(false);
+    expect(labels).toContain("SL 98.00");
+    expect(labels).toContain("TP 104.00");
   });
 });
 

@@ -307,10 +307,10 @@ const PIVOT_LEVEL_LABEL = /^(?:PP|R[12]|S[12])\b/;
  * Highlighted-trade level lines only belong to strategies that trade off OR or
  * pivot levels. Backend chart_data attaches derived OR/pivot fields to every
  * trade payload regardless of strategy, so an unguarded highlight draws ORB
- * lines on EMA_CROSS (and other) runs. Absent id preserves legacy callers.
+ * lines on EMA_CROSS (and other) runs. Absent id hides both families.
  */
 function highlightedLevelFamilies(strategyId?: string | null): { orb: boolean; pivots: boolean } {
-  if (!strategyId) return { orb: true, pivots: true };
+  if (!strategyId) return { orb: false, pivots: false };
   const id = strategyId.toLowerCase();
   return { orb: id === "orb", pivots: id === "sr_breakout" };
 }

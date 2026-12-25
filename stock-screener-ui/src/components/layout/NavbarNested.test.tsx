@@ -6,6 +6,14 @@ import { Route, Router } from "@solidjs/router";
 import { NavbarNested } from "./NavbarNested";
 import { AuthContext } from "../auth/AuthProvider";
 import * as hooks from "@/ui/hooks";
+import {
+  DEFAULT_DAYS,
+  getBacktestState,
+  resetBacktestState,
+  setDays,
+  setSelectedStrategy,
+  setSelectedSymbols,
+} from "../../state/backtest";
 
 const mockAdminAuth: any = {
   user: { id: 1, email: "qa@test.com", is_admin: true },
@@ -362,5 +370,39 @@ describe("NavbarNested structure", () => {
     renderNavbar();
     expect(screen.getByTestId("navbar-footer")).toBeInTheDocument();
     expect(screen.getByTestId("user-menu-trigger")).toBeInTheDocument();
+  });
+});
+
+describe("NavbarNested Backtest home", () => {
+  afterEach(() => {
+    resetBacktestState();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("resets an unpinned edited session and keeps the URL at plain /backtest", async () => {
+    setSelectedStrategy("ema_cross");
+    setSelectedSymbols(["CUPID"]);
+    setDays(30);
+    window.history.replaceState(null, "", "/screener");
+    render(() => (
+      <Router
+        root={(route) => (
+          <AuthContext.Provider value={mockAdminAuth}>
+            <NavbarNested activePath="/screener" />
+            {route.children}
+          </AuthContext.Provider>
+        )}
+      >
+        <Route path="/backtest" component={() => <div data-testid="backtest-route-landed" />} />
+      </Router>
+    ));
+
+    await fireEvent.click(screen.getByTestId("nav-backtest"));
+    expect(await screen.findByTestId("backtest-route-landed")).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/backtest");
+    expect(window.location.search).toBe("");
+    expect(getBacktestState().selectedStrategy).toBe("orb");
+    expect(getBacktestState().selectedSymbols).toEqual(["NETWEB", "SBILIFE"]);
+    expect(getBacktestState().days).toBe(DEFAULT_DAYS);
   });
 });
