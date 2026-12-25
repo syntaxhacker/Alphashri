@@ -514,6 +514,7 @@ describe("auto-scan on empty universe|timeframe", () => {
       patterns: 0,
       in_view: 0,
       confirmed: 0,
+      forming: 0,
       bullish: 0,
       bearish: 0,
       data_through: null,

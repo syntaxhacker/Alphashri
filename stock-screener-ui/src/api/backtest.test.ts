@@ -1178,7 +1178,7 @@ describe("queued backtest jobs", () => {
     await vi.advanceTimersByTimeAsync(3000);
 
     expect(setResults).toHaveBeenCalledTimes(1);
-    expect(setResults.mock.calls[0][0]).toEqual([{ symbol: "B" }]);
+    expect(vi.mocked(setResults).mock.calls[0][0]).toEqual([{ symbol: "B" }]);
   });
 
   it("propagates a failed job frame and preserves BACKTEST_UPSTOX_ERROR_COPY", async () => {
@@ -1359,7 +1359,7 @@ describe("runPortfolioBacktest", () => {
     expect(result?.results).toEqual(payload.results);
     expect(result?.totals.net_pnl).toBe(19238955);
     expect(result?.stats).toEqual(payload.stats);
-    expect(result?.buy_hold.net_pnl).toBe(15096347);
+    expect(result?.buy_hold?.net_pnl).toBe(15096347);
     expect(result?.equity_curve).toEqual(payload.equity_curve);
     expect(result?.portfolio_trades).toEqual(payload.portfolio_trades);
     expect(result?.per_symbol).toEqual(payload.per_symbol);
@@ -1428,7 +1428,13 @@ describe("runPortfolioBacktest", () => {
     expect(result?.per_symbol[0].net_pnl).toBe(1200000);
     expect(result?.equity_curve[0].benchmark_equity).toBe(1000000);
     const storedTotals = vi.mocked(setResults).mock.calls[0][1];
-    expect(storedTotals.portfolio_detail?.stats?.sharpe_ratio).toBe(2.09);
-    expect(storedTotals.buy_hold?.net_pnl).toBe(15096347);
+    expect(storedTotals).toEqual(
+      expect.objectContaining({
+        portfolio_detail: expect.objectContaining({
+          stats: expect.objectContaining({ sharpe_ratio: 2.09 }),
+        }),
+        buy_hold: expect.objectContaining({ net_pnl: 15096347 }),
+      }),
+    );
   });
 });

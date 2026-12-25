@@ -94,7 +94,7 @@ export interface BacktestNormalizeInput {
       levels?: Array<{ date?: string; value: number }>;
       value?: number;
     }>;
-    ema_series?: Array<{ label: string; color: string; data: number[] }>;
+    ema_series?: Array<{ label: string; color: string; data: (number | null)[] }>;
   };
   rsi?: { period: number; data: (number | null)[] };
 }
@@ -203,7 +203,7 @@ export function normalizeBacktest(
   const emaData = data.visuals?.ema_series?.map((e) => ({
     label: e.label,
     color: e.color,
-    data: e.data as (number | null)[],
+    data: e.data,
   }));
 
   if (emaData && emaData.length > 0) {

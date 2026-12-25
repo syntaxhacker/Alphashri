@@ -180,7 +180,7 @@ export interface BaseChartData {
     ema_series?: Array<{
       label: string;
       color: string;
-      data: number[];
+      data: (number | null)[];
     }>;
   };
   date_range: {
