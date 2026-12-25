@@ -184,7 +184,8 @@ def _cross_frame():
             rows.append((base + pd.Timedelta(minutes=9 * 60 + 5 * j), price))
         for i, close in enumerate(closes):
             rows.append((base + pd.Timedelta(minutes=9 * 60 + 15 + 5 * i), close))
-        rows.append((base + pd.Timedelta(minutes=14 * 60 + 45), closes[-1]))
+        # C04 EOD exit is at 15:25; bars 14:45..15:20 are outside EMA eligibility.
+        rows.append((base + pd.Timedelta(minutes=15 * 60 + 25), closes[-1]))
     index_ist = pd.DatetimeIndex([ts for ts, _ in rows])
     closes = [c for _, c in rows]
     frame = pd.DataFrame(
@@ -211,6 +212,8 @@ def test_visual_emas_match_adapter_signal_emas_on_cross_frame():
         "trade_size": 10,
         "enable_shorts": True,
         "cooldown_bars": 0,
+        "min_day_return_pct": 0.0,
+        "trail_arm_pct": 0.0,
     }
     trades = EmaCrossCandleAdapter().run_on_candles(
         CandleData.from_frame(frame), adapter_params, "SYNTH"
@@ -251,7 +254,8 @@ def test_visual_emas_do_not_round_away_near_tie_signal_cross():
         pd.Timestamp("2026-01-05 09:15", tz="Asia/Kolkata") + pd.Timedelta(minutes=5 * i)
         for i in range(len(closes) - 1)
     ]
-    stamps.append(pd.Timestamp("2026-01-05 14:45", tz="Asia/Kolkata"))
+    # C04 EOD exit is at 15:25; this bar is outside EMA eligibility.
+    stamps.append(pd.Timestamp("2026-01-05 15:25", tz="Asia/Kolkata"))
     index_ist = pd.DatetimeIndex(stamps)
     frame = pd.DataFrame(
         {
@@ -271,6 +275,8 @@ def test_visual_emas_do_not_round_away_near_tie_signal_cross():
         "trade_size": 10,
         "enable_shorts": False,
         "cooldown_bars": 0,
+        "min_day_return_pct": 0.0,
+        "trail_arm_pct": 0.0,
     }
     trades = EmaCrossCandleAdapter().run_on_candles(
         CandleData.from_frame(frame), params, "SYNTH"

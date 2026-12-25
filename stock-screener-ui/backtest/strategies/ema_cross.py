@@ -1,12 +1,17 @@
 """
-EMA Crossover Strategy using NautilusTrader
+EMA Crossover Strategy (candle engine, C04 rule set).
 
 Backtest behavior:
-- Calculate fast and slow EMA from close prices
-- Enter long when fast EMA crosses above slow EMA
-- Enter short when fast EMA crosses below slow EMA (if enabled)
-- Manage with fixed SL/TP
-- Exit at EOD; force flat when the IST date changes (EMA history resets there)
+- Fast/slow EMA on session-reset eligible closes (09:15 <= IST time < 14:45);
+  bars 14:45..15:20 neither enter EMA history nor manage a position; the first
+  bar >= 15:25 exits any open position at EOD (exact C04 harness contract)
+- Long-only by default; shorts require explicit ``enable_shorts=True`` (no edge guarantee)
+- Bullish-cross entry requires close >= ``min_day_return_pct`` above the
+  session's first eligible close (default 1.0%)
+- Fixed SL/TP (default 1.0% / 2.0%, RR 1:2), causal trailing stop
+  (arm +0.2%, giveback 0.1%), reverse-cross exit off by default
+  (``exit_on_reverse_cross`` opts back in)
+- Force flat when the IST date changes (EMA history resets there)
 """
 
 from datetime import datetime, timedelta
@@ -42,8 +47,8 @@ def _max_eligible_bars_per_session(df: pd.DataFrame) -> int:
     EMA history resets on every IST date, so a crossover can only be
     evaluated once a single session supplies at least ``ema_slow_period + 1``
     eligible bars. 60m NSE candles, for example, give 6 eligible bars per
-    session (7 bars, the 15:15 one is past the EOD cutoff), which makes the
-    slow period's minimum of 10 impossible to reach.
+    session (the 15:15 bar is past the 14:45 EMA cutoff), which makes the slow
+    period's minimum of 10 impossible to reach.
     """
     if df is None or len(df) == 0:
         return 0
@@ -172,13 +177,17 @@ def run_single_stock_backtest(args):
 
         ema_fast_period = int(params.get('ema_fast_period', 9))
         ema_slow_period = int(params.get('ema_slow_period', 21))
-        sl_pct = float(params.get('stop_loss_pct', 0.5))
-        tp_pct = float(params.get('take_profit_pct', 1.5))
+        sl_pct = float(params.get('stop_loss_pct', 1.0))
+        tp_pct = float(params.get('take_profit_pct', 2.0))
         trade_size = int(params.get('trade_size', 100))
         timeframe = int(params.get('timeframe', 5))
         include_costs = bool(params.get('include_costs', True))
         enable_shorts = bool(params.get('enable_shorts', False))
         cooldown_bars = int(params.get('cooldown_bars', 3))
+        min_day_return_pct = float(params.get('min_day_return_pct', 1.0))
+        exit_on_reverse_cross = bool(params.get('exit_on_reverse_cross', False))
+        trail_arm_pct = float(params.get('trail_arm_pct', 0.2))
+        trail_giveback_pct = float(params.get('trail_giveback_pct', 0.1))
 
         today = datetime.now(IST)
         to_date = today.strftime('%Y-%m-%d')
@@ -242,6 +251,10 @@ def run_single_stock_backtest(args):
                 'timeframe': timeframe,
                 'enable_shorts': enable_shorts,
                 'cooldown_bars': cooldown_bars,
+                'min_day_return_pct': min_day_return_pct,
+                'exit_on_reverse_cross': exit_on_reverse_cross,
+                'trail_arm_pct': trail_arm_pct,
+                'trail_giveback_pct': trail_giveback_pct,
             },
             symbol,
         )
@@ -306,6 +319,7 @@ def run_single_stock_backtest(args):
             'tp_exits': s['exits'].get('TP', 0),
             'sl_exits': s['exits'].get('SL', 0),
             'eod_exits': s['exits'].get('EOD', 0),
+            'trail_exits': s['exits'].get('TRAIL', 0),
         }
 
         return {
@@ -329,7 +343,10 @@ class EMACrossStrategy(BaseStrategy):
 
     @classmethod
     def get_description(cls) -> str:
-        return "EMA Crossover strategy. Long when fast EMA crosses above slow EMA, short when fast crosses below."
+        return (
+            "EMA 9/21 crossover (C04): long-only, >=1% day return gate, RR 1:2 SL/TP, "
+            "15:25 EOD, causal trailing stop; reverse-cross exit and shorts opt-in only."
+        )
 
     @classmethod
     def get_params(cls) -> List[StrategyParam]:
@@ -356,7 +373,7 @@ class EMACrossStrategy(BaseStrategy):
                 key='stop_loss_pct',
                 label='Stop Loss %',
                 type='number',
-                default=0.5,
+                default=1.0,
                 min=0.1,
                 max=3.0,
                 step=0.1,
@@ -365,7 +382,7 @@ class EMACrossStrategy(BaseStrategy):
                 key='take_profit_pct',
                 label='Take Profit %',
                 type='number',
-                default=1.5,
+                default=2.0,
                 min=0.3,
                 max=5.0,
                 step=0.1,
@@ -409,6 +426,39 @@ class EMACrossStrategy(BaseStrategy):
                 type='boolean',
                 default=True,
             ),
+            StrategyParam(
+                key='min_day_return_pct',
+                label='Min Day Return %',
+                type='number',
+                default=1.0,
+                min=0.0,
+                max=10.0,
+                step=0.1,
+            ),
+            StrategyParam(
+                key='exit_on_reverse_cross',
+                label='Exit on Reverse Cross',
+                type='boolean',
+                default=False,
+            ),
+            StrategyParam(
+                key='trail_arm_pct',
+                label='Trailing Arm %',
+                type='number',
+                default=0.2,
+                min=0.0,
+                max=10.0,
+                step=0.1,
+            ),
+            StrategyParam(
+                key='trail_giveback_pct',
+                label='Trailing Giveback %',
+                type='number',
+                default=0.1,
+                min=0.0,
+                max=10.0,
+                step=0.1,
+            ),
         ]
 
     def validate_params(self, params: Dict) -> List[str]:
@@ -416,14 +466,17 @@ class EMACrossStrategy(BaseStrategy):
 
         ema_fast = int(params.get('ema_fast_period', 9))
         ema_slow = int(params.get('ema_slow_period', 21))
-        sl_pct = float(params.get('stop_loss_pct', 0.5))
-        tp_pct = float(params.get('take_profit_pct', 1.5))
+        sl_pct = float(params.get('stop_loss_pct', 1.0))
+        tp_pct = float(params.get('take_profit_pct', 2.0))
         try:
             timeframe = int(params.get('timeframe', 5))
         except (TypeError, ValueError):
             timeframe = -1  # fails the range check below instead of raising
         trade_size = int(params.get('trade_size', 100))
         cooldown_bars = int(params.get('cooldown_bars', 3))
+        min_day_return_pct = float(params.get('min_day_return_pct', 1.0))
+        trail_arm_pct = float(params.get('trail_arm_pct', 0.2))
+        trail_giveback_pct = float(params.get('trail_giveback_pct', 0.1))
 
         if ema_fast >= ema_slow:
             errors.append("Fast EMA Period must be less than Slow EMA Period")
@@ -443,6 +496,12 @@ class EMACrossStrategy(BaseStrategy):
             errors.append("Trade Size must be between 1 and 10000")
         if cooldown_bars < 1 or cooldown_bars > 20:
             errors.append("Cooldown Bars must be between 1 and 20")
+        if min_day_return_pct < 0.0 or min_day_return_pct > 10.0:
+            errors.append("Min Day Return % must be between 0.0 and 10.0")
+        if trail_arm_pct < 0.0 or trail_arm_pct > 10.0:
+            errors.append("Trailing Arm % must be between 0.0 and 10.0")
+        if trail_giveback_pct < 0.0 or trail_giveback_pct > 10.0:
+            errors.append("Trailing Giveback % must be between 0.0 and 10.0")
 
         return errors
 

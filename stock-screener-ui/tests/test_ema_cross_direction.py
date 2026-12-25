@@ -1,11 +1,16 @@
-"""Direction and long-only regression tests for the EMA Cross candle adapter.
+"""Direction, long-only and C04 rule regression tests for the EMA Cross adapter.
 
 The user report is that a long-only EMA 9/21 cross takes a LONG when the EMAs
 cross the opposite way. These tests pin the direction contract directly on
 ``run_on_candles`` with deterministic synthetic candles: LONG only on a fast-
 over-slow (bullish) cross, no trades on a bearish cross when shorts are off,
 SHORT only on a bearish cross when shorts are on, and an open position is
-invalidated on the opposite cross bar (REVERSE_CROSS) before TP/SL/EOD.
+invalidated on the opposite cross bar (REVERSE_CROSS) before TP/SL/EOD when
+``exit_on_reverse_cross`` is opted in.
+
+BASE_PARAMS pins the pre-C04 entry/exit switches (gate off, reverse-cross on,
+trail off) so the direction assertions stay sharp; separate tests pin each C04
+default (long-only, >=1% day return gate, no reverse-cross, trailing stop).
 """
 
 import pandas as pd
@@ -28,6 +33,9 @@ BASE_PARAMS = {
     "take_profit_pct": 50.0,
     "trade_size": 10,
     "cooldown_bars": 0,
+    "min_day_return_pct": 0.0,
+    "exit_on_reverse_cross": True,
+    "trail_arm_pct": 0.0,
 }
 
 
@@ -49,7 +57,7 @@ def _candle_data(sessions, *, pre_open=None, eod=True):
         for i, close in enumerate(closes):
             rows.append((base + pd.Timedelta(minutes=9 * 60 + 15 + 5 * i), float(close)))
         if eod:
-            rows.append((base + pd.Timedelta(minutes=14 * 60 + 45), float(closes[-1])))
+            rows.append((base + pd.Timedelta(minutes=15 * 60 + 25), float(closes[-1])))
     index = pd.DatetimeIndex([ts for ts, _ in rows]).tz_convert("UTC")
     close = [c for _, c in rows]
     frame = pd.DataFrame(
@@ -273,3 +281,123 @@ def test_reverse_cross_exit_honors_cooldown():
         ("LONG", _ist_time(bullish[0]), "REVERSE_CROSS", _ist_time(bearish[0]))
     ]
     assert cooled[1:] == []
+
+
+def _c04_params(**overrides):
+    """Adapter params with only C04 defaults left active (no opt-in switches)."""
+    return {
+        "ema_fast_period": FAST,
+        "ema_slow_period": SLOW,
+        "stop_loss_pct": 1.0,
+        "take_profit_pct": 2.0,
+        "trade_size": 10,
+        "cooldown_bars": 3,
+        **overrides,
+    }
+
+
+def test_c04_day_return_gate_uses_causal_session_first_close():
+    weak = _flat(30) + _ramp(100.0, 0.05, 30)
+    strong = _flat(30) + _ramp(100.0, 1.2, 30)
+    assert _crosses(weak) == ([30], []) and _crosses(strong) == ([30], [])
+    assert (weak[30] - weak[0]) / weak[0] * 100 < 1.0
+    assert (strong[30] - strong[0]) / strong[0] * 100 >= 1.0
+
+    weak_trades = validate_trades(
+        ADAPTER.run_on_candles(_candle_data([("2026-01-05", weak)]), _c04_params(), "SYNTH"),
+        context="ema_cross",
+    )
+    assert weak_trades == []
+
+    strong_trades = validate_trades(
+        ADAPTER.run_on_candles(_candle_data([("2026-01-05", strong)]), _c04_params(), "SYNTH"),
+        context="ema_cross",
+    )
+    assert len(strong_trades) == 1
+    assert strong_trades[0]["side"] == "LONG"
+    assert strong_trades[0]["entry_price"] == strong[30]
+
+    # Day 2's first close is 200.0: +0.25% at the cross fails the 1% gate even
+    # though it is +100% above day 1's first close (proves session reset).
+    day2_weak = _flat(30, 200.0) + _ramp(200.0, 0.5, 30)
+    assert _crosses(day2_weak) == ([30], [])
+    two_days = validate_trades(
+        ADAPTER.run_on_candles(
+            _candle_data([("2026-01-05", strong), ("2026-01-06", day2_weak)]),
+            _c04_params(),
+            "SYNTH",
+        ),
+        context="ema_cross",
+    )
+    assert [(t["date"], t["side"]) for t in two_days] == [("2026-01-05", "LONG")]
+
+
+def test_c04_defaults_have_no_reverse_cross_exit_and_arm_trailing_stop():
+    closes = _flat(30) + _ramp(100.0, 0.5, 14) + _ramp(107.0, -0.5, 22)
+    assert _crosses(closes) == ([30], [53])
+
+    c04 = validate_trades(
+        ADAPTER.run_on_candles(
+            _candle_data([("2026-01-05", closes)]),
+            _c04_params(min_day_return_pct=0.0),
+            "SYNTH",
+        ),
+        context="ema_cross",
+    )
+    assert [(t["side"], t["exit_reason"], t["exit_time"], t["exit_price"]) for t in c04] == [
+        ("LONG", "TP", "2026-01-05T12:10", 103.0),
+    ]
+    assert all(t["exit_reason"] != "REVERSE_CROSS" for t in c04)
+
+    # Wide SL/TP isolates the causal trailing stop: arm at +0.2% peak, exit
+    # at close after a 0.1% giveback, before the bearish cross at bar 53.
+    trailed = validate_trades(
+        ADAPTER.run_on_candles(
+            _candle_data([("2026-01-05", closes)]),
+            _c04_params(min_day_return_pct=0.0, stop_loss_pct=50.0, take_profit_pct=50.0),
+            "SYNTH",
+        ),
+        context="ema_cross",
+    )
+    assert [(t["side"], t["exit_reason"], t["exit_time"], t["exit_price"]) for t in trailed] == [
+        ("LONG", "TRAIL", "2026-01-05T12:55", 106.5),
+    ]
+
+    opted_in = validate_trades(
+        ADAPTER.run_on_candles(
+            _candle_data([("2026-01-05", closes)]),
+            _c04_params(
+                min_day_return_pct=0.0,
+                exit_on_reverse_cross=True,
+                trail_arm_pct=0.0,
+                stop_loss_pct=50.0,
+                take_profit_pct=50.0,
+            ),
+            "SYNTH",
+        ),
+        context="ema_cross",
+    )
+    assert opted_in[0]["exit_reason"] == "REVERSE_CROSS"
+    assert opted_in[0]["exit_time"] == _ist_time(53)
+
+
+def test_c04_strategy_params_and_validation():
+    from backtest.strategies.ema_cross import EMACrossStrategy
+
+    defaults = {p.key: p.default for p in EMACrossStrategy().get_params()}
+    assert defaults["enable_shorts"] is False
+    assert defaults["exit_on_reverse_cross"] is False
+    assert defaults["min_day_return_pct"] == 1.0
+    assert defaults["trail_arm_pct"] == 0.2
+    assert defaults["trail_giveback_pct"] == 0.1
+    assert defaults["stop_loss_pct"] == 1.0 and defaults["take_profit_pct"] == 2.0
+    assert EMACrossStrategy().validate_params(defaults) == []
+    assert EMACrossStrategy().validate_params(dict(defaults, min_day_return_pct=-0.1)) == [
+        "Min Day Return % must be between 0.0 and 10.0"
+    ]
+    assert EMACrossStrategy().validate_params(dict(defaults, trail_arm_pct=11.0)) == [
+        "Trailing Arm % must be between 0.0 and 10.0"
+    ]
+    assert EMACrossStrategy().validate_params(dict(defaults, trail_giveback_pct=-1.0)) == [
+        "Trailing Giveback % must be between 0.0 and 10.0"
+    ]

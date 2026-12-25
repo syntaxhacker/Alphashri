@@ -71,7 +71,7 @@ describe("strategyParamKeys", () => {
     ]);
   });
 
-  it("ema_cross keys are the backend get_params keys incl include_costs", () => {
+  it("ema_cross keys are the backend get_params keys incl C04 rules", () => {
     expect(strategyParamKeys.ema_cross).toEqual([
       "ema_fast_period",
       "ema_slow_period",
@@ -82,6 +82,10 @@ describe("strategyParamKeys", () => {
       "enable_shorts",
       "cooldown_bars",
       "include_costs",
+      "min_day_return_pct",
+      "exit_on_reverse_cross",
+      "trail_arm_pct",
+      "trail_giveback_pct",
     ]);
   });
 
@@ -161,17 +165,21 @@ describe("getStrategyDefaults", () => {
     });
   });
 
-  it("ema_cross returns backend get_params defaults", () => {
+  it("ema_cross returns backend get_params defaults (C04 RR 1:2 rule set)", () => {
     expect(getStrategyDefaults("ema_cross")).toEqual({
       ema_fast_period: 9,
       ema_slow_period: 21,
-      stop_loss_pct: 0.5,
-      take_profit_pct: 1.5,
+      stop_loss_pct: 1.0,
+      take_profit_pct: 2.0,
       timeframe: 5,
       trade_size: 100,
       enable_shorts: false,
       cooldown_bars: 3,
       include_costs: true,
+      min_day_return_pct: 1.0,
+      exit_on_reverse_cross: false,
+      trail_arm_pct: 0.2,
+      trail_giveback_pct: 0.1,
     });
   });
 
