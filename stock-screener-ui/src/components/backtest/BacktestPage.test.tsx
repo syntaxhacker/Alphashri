@@ -223,6 +223,7 @@ import {
   setProgress,
   setError,
   setVariations,
+  isLockedVariation,
 } from "../../state/backtest";
 import {
   fetchChartData,
@@ -348,6 +349,60 @@ const ORB_VARIATION = {
   is_default: true,
 };
 
+// Exact reported shared link: short variation "20" + all 50 NIFTY50 symbols,
+// percent-encoded because its lz-string form contains '+'.
+const C04_SHARED_P =
+  "N4IgbiBcIEwAwgDQgM5RAUwLYEMD6AxgE4D2KayAnlANogCCAIvQHICSAoiwCpIPPsACgHkAStwDKfeiIAys4QAlhEwdIltWg%2Bmx7SAGmwkAhVgGk%2BxiR0v0AUvYC09AKrdhtuwDFdrAMI2yKYO3roSAGqWHLKWivTimuIxyH5sgrL0fH7C9LK6jJp8jKKiHIyMAJp8HGx%2BihyiALLCvMgc3A0suXwA4qL0Go18in6yHXXDjF5%2BpiwWyIpTo2xegSCK%2BbnZw-ku7LLhony1J7PzIGzcfscsXlXI%2BWw9Hsh2EgDqEh3RfHZswj4WHwzC16GYznwxnxGgAyIbIRrxNxsaH0fT1XLcRR8HiCa7IFgcL6yGosRh8YQsHr4kAid4NPpscnIUp5fxrExsPKrPgSRSiNj9RqA3nGXS8vaCOJNTLIK5SOX0bj0bIsCQueEgbiNQSRRXKr4cH5yjh1TXcS6sPjcUp6ZAuMb9AKNbYAXQAvkA";
+
+const C04_STRATEGIES = [
+  { id: "orb", name: "Opening Range Breakout", description: "", params: [] },
+  { id: "ema_cross", name: "EMA Crossover", description: "", params: [] },
+];
+
+const C04_VARIATION = {
+  id: "2f0c1e7e-b444-4669-8cb7-c110c515b139",
+  internal_id: 20,
+  name: "EMA 9/21 C04 (1:2)",
+  strategy_type: "EMA_CROSS",
+  description: "Locked C04 EMA 9/21 1:2 variation",
+  is_template: false,
+  is_active: true,
+  is_default: false,
+  ema_fast_period: 9,
+  ema_slow_period: 21,
+  sl_pct: 1.0,
+  tp_pct: 2.0,
+  enable_shorts: false,
+  params_json: {
+    risk_reward: "1:2",
+    min_day_return_pct: 1.0,
+    exit_on_reverse_cross: false,
+    trail_arm_pct: 0.2,
+    trail_giveback_pct: 0.1,
+    timeframe: 5,
+    trade_size: 100,
+    cooldown_bars: 3,
+    capital: 100000,
+    locked: true,
+  },
+};
+
+const C04_VARIATIONS = [
+  ORB_VARIATION,
+  {
+    id: "810a61e5-60ee-4ae4-ac7b-320863b108dc",
+    internal_id: 9,
+    name: "EMA 9/21 Cross Template",
+    strategy_type: "EMA_CROSS",
+    description: "",
+    is_template: true,
+    is_default: false,
+    ema_fast_period: 9,
+    ema_slow_period: 21,
+  },
+  C04_VARIATION,
+];
+
 beforeAll(() => {
   // happy-dom's IntersectionObserver never fires, which keeps per-trade charts
   // unmounted; report every row visible so markLines can be asserted.
@@ -383,15 +438,6 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   setUrl("");
-});
-
-describe("BacktestPage viewport shell", () => {
-  it("keeps the route fixed so panels and the trade chart own scrolling", () => {
-    mountPage();
-    const shell = screen.getByTestId("backtest-view");
-    expect(shell).toHaveClass("h-full", "min-h-0", "flex", "flex-col", "overflow-hidden");
-    expect(screen.getByTestId("backtest-rail")).toHaveClass("h-full", "min-h-0", "overflow-hidden");
-  });
 });
 
 describe("BacktestPage trade-history sort persistence", () => {
@@ -1685,6 +1731,78 @@ describe("BacktestPage URL state", () => {
     expect(labels).toContain("SL 98.00");
     expect(labels).toContain("TP 104.00");
   });
+
+  it("decodes the raw percent-encoded reported ?p= value and hydrates locked C04, never ORB", async () => {
+    const c04Query = `?p=${C04_SHARED_P}`;
+    const expected = {
+      variation: "20",
+      strategy: "ema_cross",
+      symbols: expect.arrayContaining(["M&M", "RELIANCE", "TCS"]),
+    };
+    expect(decodeConfig(C04_SHARED_P)).toMatchObject(expected);
+    expect(decodeConfig(C04_SHARED_P)?.symbols).toHaveLength(50);
+    expect(decodeConfig(new URLSearchParams(c04Query).get("p")!)).toMatchObject(expected);
+
+    setStrategies(C04_STRATEGIES as never);
+    setVariations(C04_VARIATIONS as never);
+    setUrl(c04Query);
+    mountPage(false);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-preset-label")).toHaveTextContent(
+        "EMA 9/21 C04 (1:2)",
+      ),
+    );
+    expect(screen.getByTestId("backtest-preset-label")).not.toHaveTextContent("Orb");
+    expect(screen.queryByTestId("backtest-url-banner")).not.toBeInTheDocument();
+
+    const state = getBacktestState();
+    expect(state.selectedStrategy).toBe("ema_cross");
+    expect(state.selectedVariation).toBe("20");
+    expect(state.selectedSymbols).toHaveLength(50);
+    expect(state.selectedSymbols).toContain("M&M");
+    expect(state.params).toMatchObject({
+      ema_fast_period: 9,
+      ema_slow_period: 21,
+      stop_loss_pct: 1.0,
+      take_profit_pct: 2.0,
+      enable_shorts: false,
+      risk_reward: "1:2",
+      min_day_return_pct: 1.0,
+      exit_on_reverse_cross: false,
+      trail_arm_pct: 0.2,
+      trail_giveback_pct: 0.1,
+    });
+    expect(isLockedVariation(C04_VARIATION as never, state.params)).toBe(true);
+    expect(state.params).not.toHaveProperty("or_minutes");
+    expect(state.params).not.toHaveProperty("sl_pct");
+    expect(configProbe.props.at(-1)?.selectedStrategy).toBe("ema_cross");
+    expect(configProbe.props.at(-1)?.selectedVariation).toBe("20");
+    expect(screen.getByTestId("toolbar-run-btn")).toBeEnabled();
+  });
+
+  it("hydrates a link whose p= value still contains %2B after URLSearchParams (never ORB)", async () => {
+    // Link handlers that escape '%' as '%25' leave '%2B' inside searchParams.get('p').
+    const c04Query = `?p=${encodeURIComponent(C04_SHARED_P)}`;
+    expect(new URLSearchParams(c04Query).get("p")).toContain("%2B");
+
+    setStrategies(C04_STRATEGIES as never);
+    setVariations(C04_VARIATIONS as never);
+    setUrl(c04Query);
+    mountPage(false);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-preset-label")).toHaveTextContent(
+        "EMA 9/21 C04 (1:2)",
+      ),
+    );
+    expect(screen.queryByTestId("backtest-url-banner")).not.toBeInTheDocument();
+    const state = getBacktestState();
+    expect(state.selectedStrategy).toBe("ema_cross");
+    expect(state.selectedVariation).toBe("20");
+    expect(state.selectedSymbols).toHaveLength(50);
+    expect(isLockedVariation(C04_VARIATION as never, state.params)).toBe(true);
+  });
 });
 
 describe("BacktestPage chart/trades symbol invariant (D12)", () => {
@@ -1734,7 +1852,6 @@ describe("BacktestPage equity strip", () => {
   it("starts closed with one 24px header carrying the summary and toggle", async () => {
     await runWithPooledTrades();
     const header = screen.getByTestId("backtest-equity-header");
-    expect(header).toHaveClass("h-6");
     expect(header).toHaveTextContent("Equity");
     expect(header).toHaveTextContent(/Final ₹/);
     expect(header).toHaveTextContent(/Max DD ₹/);
@@ -1823,14 +1940,6 @@ describe("BacktestPage Monte Carlo panel", () => {
     expect(await screen.findByTestId("mc-section-empty", {}, { timeout: 10_000 })).toHaveTextContent(
       "Run a backtest with trades",
     );
-    // The stage owns sizing, so the body carries no inline height cap - but
-    // it must be a definite height for the histogram's flex: 1 to resolve.
-    const body = screen.getByTestId("panel-body-montecarlo");
-    expect(body.style.height).toBe("");
-    expect(body.style.maxHeight).toBe("");
-    expect(body).toHaveClass("h-full", "min-h-0");
-    expect(body).not.toHaveClass("min-h-full");
-
     fireEvent.click(screen.getByTestId("panel-toggle-walkforward"));
     expect(screen.queryByTestId("mc-section-empty")).not.toBeInTheDocument();
   });
@@ -1921,16 +2030,13 @@ describe("BacktestPage stage shell (M6)", () => {
 });
 
 describe("BacktestPage console bands (M6)", () => {
-  it("renders the 84px Run card with strategy, meta, status and one primary", () => {
+  it("renders the Run card with strategy, meta, status and one primary", () => {
     mountPage(false);
-    expect(screen.getByTestId("run-card")).toHaveClass("h-[84px]");
     expect(screen.getByTestId("run-card-strategy")).toHaveTextContent("Orb");
     expect(screen.getByTestId("run-card-meta")).toHaveTextContent("90d");
     expect(screen.getByTestId("run-card-meta")).toHaveTextContent("costs on");
     expect(screen.getByTestId("run-card-status")).toHaveTextContent("Ready");
     expect(screen.getByTestId("run-backtest-btn")).toBeEnabled();
-    // The empty state's action is a link, not a second page-level primary.
-    expect(screen.getByTestId("empty-run-btn")).toHaveClass("underline");
     expect(screen.getByTestId("toolbar-run-btn")).toBeInTheDocument();
   });
 

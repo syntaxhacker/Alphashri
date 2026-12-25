@@ -30,6 +30,24 @@ import {
 import { getStrategyDefaults } from "../../config/backtestDefaults";
 import { shortVariationId } from "../../utils/backtestVariationId";
 
+// Exact reported shared link: ?p= value for short variation "20" + all 50 NIFTY50 symbols.
+// Its lz-string form contains '+', so payloadToUrl percent-encodes it as '%2B'.
+const C04_SHARED_P =
+  "N4IgbiBcIEwAwgDQgM5RAUwLYEMD6AxgE4D2KayAnlANogCCAIvQHICSAoiwCpIPPsACgHkAStwDKfeiIAys4QAlhEwdIltWg%2Bmx7SAGmwkAhVgGk%2BxiR0v0AUvYC09AKrdhtuwDFdrAMI2yKYO3roSAGqWHLKWivTimuIxyH5sgrL0fH7C9LK6jJp8jKKiHIyMAJp8HGx%2BihyiALLCvMgc3A0suXwA4qL0Go18in6yHXXDjF5%2BpiwWyIpTo2xegSCK%2BbnZw-ku7LLhony1J7PzIGzcfscsXlXI%2BWw9Hsh2EgDqEh3RfHZswj4WHwzC16GYznwxnxGgAyIbIRrxNxsaH0fT1XLcRR8HiCa7IFgcL6yGosRh8YQsHr4kAid4NPpscnIUp5fxrExsPKrPgSRSiNj9RqA3nGXS8vaCOJNTLIK5SOX0bj0bIsCQueEgbiNQSRRXKr4cH5yjh1TXcS6sPjcUp6ZAuMb9AKNbYAXQAvkA";
+
+const NIFTY50_SYMBOLS = [
+  "ADANIENT", "ADANIPORTS", "APOLLOHOSP", "ASIANPAINT", "AXISBANK",
+  "BSE", "BAJAJ-AUTO", "BAJFINANCE", "BAJAJFINSV", "BEL",
+  "BHARTIARTL", "CIPLA", "COALINDIA", "DRREDDY", "EICHERMOT",
+  "ETERNAL", "GRASIM", "HCLTECH", "HDFCBANK", "HDFCLIFE",
+  "HINDALCO", "HINDUNILVR", "ICICIBANK", "ITC", "INFY",
+  "INDIGO", "JSWSTEEL", "JIOFIN", "KOTAKBANK", "LT",
+  "M&M", "MARUTI", "MAXHEALTH", "NTPC", "NESTLEIND",
+  "ONGC", "POWERGRID", "RELIANCE", "SBILIFE", "SHRIRAMFIN",
+  "SBIN", "SUNPHARMA", "TCS", "TATACONSUM", "TMPV",
+  "TATASTEEL", "TECHM", "TITAN", "TRENT", "ULTRACEMCO",
+];
+
 // Backend orb get_params defaults (orb.py) — the values URL stripping must
 // treat as defaults now that backtestDefaults is generated from the backend.
 const ORB_BACKEND_DEFAULTS: BacktestConfigInput["params"] = {
@@ -121,6 +139,41 @@ describe("backtest URL payload round-trip", () => {
       symbols: ["WAAREEENER"],
       days: 365,
     });
+  });
+
+  test("encodeConfig/decodeConfig round-trip payloads whose compressed form contains '+' (%2B)", () => {
+    const payload = {
+      variation: "20",
+      strategy: "ema_cross",
+      symbols: NIFTY50_SYMBOLS,
+    };
+    const compressed = encodeConfig(payload);
+    expect(compressed).toContain("+");
+    const url = payloadToUrl(payload)!;
+    expect(url).toContain("%2B");
+    expect(decodeConfig(new URLSearchParams(url).get("p")!)).toEqual(payload);
+    expect(urlToPayload(new URLSearchParams(url))).toEqual(payload);
+  });
+
+  test("decodes the reported 50-symbol %2B shared link without falling back to ORB", () => {
+    const search = new URLSearchParams(`?p=${C04_SHARED_P}`);
+    expect(decodeConfig(C04_SHARED_P)).toEqual({
+      variation: "20",
+      strategy: "ema_cross",
+      symbols: NIFTY50_SYMBOLS,
+    });
+    const parsed = parseBacktestQuery(search, { variationIds: new Set(["20"]) });
+    expect(parsed.source).toBe("p");
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.payload?.variation).toBe("20");
+    expect(parsed.payload?.strategy).toBe("ema_cross");
+    expect(parsed.payload?.symbols).toHaveLength(50);
+    expect(parsed.payload?.symbols).toEqual(NIFTY50_SYMBOLS);
+  });
+
+  test("malformed percent escapes in p= return null instead of throwing", () => {
+    expect(decodeConfig("%E0%A4%A")).toBeNull();
+    expect(urlToPayload(new URLSearchParams("?p=%E0%A4%A"))).toBeNull();
   });
 
   test("sl_pct and stop_loss_pct round-trip as distinct keys", () => {

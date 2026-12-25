@@ -150,7 +150,9 @@ export function encodeConfig(payload: BacktestConfigPayload): string {
 
 export function decodeConfig(encoded: string): BacktestConfigPayload | null {
   try {
-    const json = decompressFromEncodedURIComponent(encoded);
+    // payloadToUrl percent-encodes the lz-string, so '%2B' survives link
+    // handlers that would otherwise eat a bare '+'; decode it before lz-string.
+    const json = decompressFromEncodedURIComponent(decodeURIComponent(encoded));
     if (!json) return null;
     const parsed: unknown = JSON.parse(json);
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;

@@ -36,6 +36,8 @@ export interface StrategyVariation {
   description: string;
   is_template: boolean;
   is_default: boolean;
+  /** Seeded locked strategy params (dict from to_dict, or raw JSON string). */
+  params_json?: Record<string, unknown> | string | null;
   // Generic params bucket
   [key: string]: any;
 }
