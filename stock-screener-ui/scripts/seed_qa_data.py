@@ -260,6 +260,18 @@ STRATEGIES = [
         'params_json': '{"ema_fast_period":9,"ema_slow_period":21,"stop_loss_pct":1.0,"take_profit_pct":2.0,"risk_reward":"1:2","min_day_return_pct":0.25,"trail_arm_pct":0.0,"trail_giveback_pct":0.1,"cooldown_bars":3,"enable_shorts":false,"exit_on_reverse_cross":false,"no_entry_after_min":840,"timeframe":5,"trade_size":100,"capital":100000,"locked":true}',
     },
     {
+        'name': 'EMA 9/21 LongHold 1D (1:2)',
+        'strategy_type': 'EMA_CROSS_DAILY',
+        'template_name': 'EMA 9/21 Cross Template',
+        'description': 'Locked EMA 9/21 LongHold 1D (1:2) variation: 63 trades / 76.19% net win rate / PF 14.12 / +₹539,172 fixed net P&L with 76% lower costs (₹7,833) and 7.14-day avg hold on 1D long-only bars. Do not tweak params.',
+        'ema_fast_period': 9,
+        'ema_slow_period': 21,
+        'sl_pct': 3.0,
+        'tp_pct': 6.0,
+        'enable_shorts': False,
+        'params_json': '{"ema_fast_period":9,"ema_slow_period":21,"stop_loss_pct":3.0,"take_profit_pct":6.0,"risk_reward":"1:2","trail_arm_pct":2.0,"trail_giveback_pct":1.0,"exit_on_reverse_cross":true,"cooldown_bars":6,"max_hold_bars":20,"enable_shorts":false,"timeframe":1440,"trade_size":100,"capital":100000,"locked":true}',
+    },
+    {
         'name': 'EMA 8/20 Cross',
         'strategy_type': 'EMA_CROSS',
         'template_name': 'EMA 8/20 Cross Template',
@@ -391,6 +403,11 @@ def create_strategies(db) -> Dict[str, StrategyConfig]:
             if s_config.get('params_json') and existing.params_json != s_config['params_json']:
                 existing.params_json = s_config['params_json']
                 updated_fields.append('locked params_json')
+            # Locked variations are canonical, user-non-editable presets: sync
+            # strategy_type too so a renamed strategy id takes effect on re-seed.
+            if s_config.get('params_json') and existing.strategy_type != s_config['strategy_type']:
+                existing.strategy_type = s_config['strategy_type']
+                updated_fields.append('strategy_type')
             # Locked variations keep canonical SL/TP columns in sync so the
             # 1:2 contract still holds even when params_json is absent.
             if s_config.get('params_json'):

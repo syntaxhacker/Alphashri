@@ -290,3 +290,79 @@ def test_locked_c04_variation_seeded_with_exact_params_and_to_dict(tmp_path, mon
     finally:
         db.close()
         engine.dispose()
+
+
+LONG_HOLD_VARIATION_NAME = "EMA 9/21 LongHold 1D (1:2)"
+LONG_HOLD_LOCKED_PARAMS = {
+    "ema_fast_period": 9,
+    "ema_slow_period": 21,
+    "stop_loss_pct": 3.0,
+    "take_profit_pct": 6.0,
+    "risk_reward": "1:2",
+    "trail_arm_pct": 2.0,
+    "trail_giveback_pct": 1.0,
+    "exit_on_reverse_cross": True,
+    "cooldown_bars": 6,
+    "max_hold_bars": 20,
+    "enable_shorts": False,
+    "timeframe": 1440,
+    "trade_size": 100,
+    "capital": 100000,
+    "locked": True,
+}
+
+LOCKED_VARIATIONS = {
+    C04_VARIATION_NAME: C04_LOCKED_PARAMS,
+    C04_PLUS_VARIATION_NAME: C04_PLUS_LOCKED_PARAMS,
+    LONG_HOLD_VARIATION_NAME: LONG_HOLD_LOCKED_PARAMS,
+}
+
+
+def test_all_three_locked_variations_have_exact_params_json():
+    strategies = _by_name(_module_list("STRATEGIES"))
+
+    long_hold = strategies[LONG_HOLD_VARIATION_NAME]
+    assert long_hold["strategy_type"] == "EMA_CROSS_DAILY"
+    assert long_hold["template_name"] == "EMA 9/21 Cross Template"
+    assert "63 trades" in long_hold["description"]
+    assert "76.19%" in long_hold["description"]
+    assert "14.12" in long_hold["description"]
+    assert "539,172" in long_hold["description"]
+    assert "76% lower costs" in long_hold["description"]
+    assert (long_hold["ema_fast_period"], long_hold["ema_slow_period"]) == (9, 21)
+    assert (long_hold["sl_pct"], long_hold["tp_pct"]) == (3.0, 6.0)
+    assert long_hold["enable_shorts"] is False
+
+    for name, params in LOCKED_VARIATIONS.items():
+        assert json.loads(strategies[name]["params_json"]) == params
+
+
+def test_all_three_locked_variations_seed_idempotently(tmp_path, monkeypatch):
+    from db.database import Base
+    from db.models import StrategyConfig
+    from scripts import seed_qa_data
+
+    engine = sa.create_engine(f"sqlite:///{tmp_path / 'locked_variations.db'}")
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(seed_qa_data, "SessionLocal", sessionmaker(bind=engine))
+    db = seed_qa_data.SessionLocal()
+    try:
+        for _ in range(2):
+            seed_qa_data.create_strategies(db)
+            db.commit()
+            for name, params in LOCKED_VARIATIONS.items():
+                row = db.query(StrategyConfig).filter_by(name=name).one()
+                assert row.is_template is False
+                assert (row.ema_fast_period, row.ema_slow_period) == (9, 21)
+                assert row.enable_shorts is False
+                assert json.loads(row.params_json) == params
+                assert row.to_dict()["params_json"] == params
+                if name == LONG_HOLD_VARIATION_NAME:
+                    assert row.strategy_type == "EMA_CROSS_DAILY"
+                    assert (row.sl_pct, row.tp_pct) == (3.0, 6.0)
+                else:
+                    assert row.strategy_type == "EMA_CROSS"
+                    assert (row.sl_pct, row.tp_pct) == (1.0, 2.0)
+    finally:
+        db.close()
+        engine.dispose()
