@@ -82,14 +82,18 @@ import { paramsToPatternStrategy, patternComboExpression } from "../../config/pa
 import { timeframeLabel } from "../../config/backtestTimeframes";
 import {
   runBacktest,
+  runPortfolioBacktest,
+  portfolioRunParams,
+  isPortfolioAlphaStrategy,
   fetchStrategies,
   fetchVariations,
   fetchChartData,
   fetchProgress,
   getLastBacktestRunCapture,
   isBacktestJobPolling,
+  type PortfolioBacktestResponse,
 } from "../../api/backtest";
-import type { BacktestStats, PooledRawTrade, Trade } from "../../types/backtest";
+import type { BacktestResponse, BacktestStats, PooledRawTrade, Trade } from "../../types/backtest";
 import { chartTradesToTrades } from "../../api/chartBuilder";
 import { getHolidayState, subscribeToHolidays, loadHolidays } from "../../state/holidays";
 import { formatCurrencyCompact } from "../../utils/ui-helpers";
@@ -541,6 +545,7 @@ function useBacktestActions(
     results: ReturnType<typeof getBacktestState>["results"];
     stats: BacktestStats | null;
     pooledTrades: PooledRawTrade[];
+    portfolioRun: PortfolioBacktestResponse | null;
     submittedConfigKey: string | null;
     submittedSnapshot: SubmittedSnapshot | null;
     /** True when the results arrived from saved history rather than a run. */
@@ -616,6 +621,7 @@ function useBacktestActions(
         results: rows,
         stats: null,
         pooledTrades: [],
+        portfolioRun: null,
         submittedConfigKey: runConfigKey(s),
         submittedSnapshot: snapshotOf(s, null),
         fromHistory: true,
@@ -624,23 +630,36 @@ function useBacktestActions(
   );
 
   const runWithStats = async (save: boolean) => {
-    const keyAtRun = runConfigKey(getBacktestState());
-    const snapshotAtRun = snapshotOf(getBacktestState(), null);
+    const stateAtRun = getBacktestState();
+    const keyAtRun = runConfigKey(stateAtRun);
+    const snapshotAtRun = snapshotOf(stateAtRun, null);
+    const selectedVariationData = resolveVariation(stateAtRun.variations, stateAtRun.selectedVariation);
+    const strategyType = (selectedVariationData?.strategy_type ?? stateAtRun.selectedStrategy).toLowerCase();
+    const portfolioAlpha = isPortfolioAlphaStrategy(strategyType);
     // A new run responds with native candles; drop any display-TF override so
     // the chart never shows an old intraday selector label over daily data.
     tfRequestSeq += 1;
     setSelectedTf("");
     setSelectedTradeId(null);
-    const response = await runBacktest(save);
+    const response = portfolioAlpha
+      ? await runPortfolioBacktest({
+          strategy: strategyType,
+          symbols: [...stateAtRun.selectedSymbols],
+          days: stateAtRun.days,
+          params: portfolioRunParams(strategyType, stateAtRun.params),
+        })
+      : await runBacktest(save);
     if (response) {
+      const portfolioResponse = portfolioAlpha ? (response as PortfolioBacktestResponse) : null;
       // Results for keyAtRun are now displayed (api setResults already ran):
       // attach the artifacts to that exact array so a later history load or
       // run invalidates them, and advance the signature even if the user
       // edited mid-flight — current config then correctly reads stale.
       setRunArtifacts({
         results: getBacktestState().results,
-        stats: response.stats ?? null,
-        pooledTrades: response.pooled_trades ?? [],
+        stats: portfolioResponse ? portfolioResponse.stats ?? null : (response as BacktestResponse).stats ?? null,
+        pooledTrades: portfolioResponse ? [] : (response as BacktestResponse).pooled_trades ?? [],
+        portfolioRun: portfolioResponse,
         submittedConfigKey: keyAtRun,
         submittedSnapshot: {
           ...snapshotAtRun,
@@ -786,7 +805,8 @@ function useBacktestActions(
 
   return {
     saveToHistory, setSaveToHistory, resultsSort, tradeSort, sortedResults, runStats,
-    runPooledTrades, historyLoaded, isResultsStale, submittedSnapshot, closedTradesSymbol,
+    runPooledTrades, portfolioRun: () => displayedArtifacts()?.portfolioRun ?? null,
+    historyLoaded, isResultsStale, submittedSnapshot, closedTradesSymbol,
     clearClosedTrades, closeTrades,
     handleRunBacktest, handleRunAndSave, handleViewChartAndTrades, handleZoomToTrade,
     revealTradeInWindow,

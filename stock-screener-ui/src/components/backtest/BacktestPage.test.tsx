@@ -63,15 +63,17 @@ const tradeTable = vi.hoisted(() => ({
   }>,
 }));
 
-vi.mock("./index", async () => {
+vi.mock("./index", async (importOriginal) => {
   const { createEffect } = await import("solid-js");
+  const actual = await importOriginal<typeof import("./index")>();
   return {
     BacktestConfig: (props: Record<string, unknown>) => {
       configProbe.props.push(props);
       return <input data-testid="symbol-multiselect" />;
     },
     BacktestProgress: () => null,
-    BacktestSummary: () => null,
+    BacktestSummary: (props: { totals?: { portfolio_detail?: unknown } | null }) =>
+      props.totals?.portfolio_detail ? <actual.BacktestSummary {...(props as never)} /> : null,
     BacktestResultsTable: (props: { results?: Array<{ symbol: string; trades?: number }> }) => {
       const el = document.createElement("div");
       el.setAttribute("data-testid", "results-table-probe");
@@ -145,15 +147,20 @@ vi.mock("./TradeHistoryTable", async () => {
   };
 });
 
-vi.mock("../../api/backtest", () => ({
-  runBacktest: vi.fn(),
-  fetchStrategies: vi.fn(async () => {}),
-  fetchVariations: vi.fn(async () => {}),
-  fetchChartData: vi.fn(async () => {}),
-  fetchProgress: vi.fn(async () => null),
-  getLastBacktestRunCapture: vi.fn(() => null),
-  isBacktestJobPolling: vi.fn(() => false),
-}));
+vi.mock("../../api/backtest", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/backtest")>();
+  return {
+    ...actual,
+    runBacktest: vi.fn(),
+    runPortfolioBacktest: vi.fn(),
+    fetchStrategies: vi.fn(async () => {}),
+    fetchVariations: vi.fn(async () => {}),
+    fetchChartData: vi.fn(async () => {}),
+    fetchProgress: vi.fn(async () => null),
+    getLastBacktestRunCapture: vi.fn(() => null),
+    isBacktestJobPolling: vi.fn(() => false),
+  };
+});
 
 vi.mock("../../state/holidays", () => ({
   getHolidayState: () => ({ holidays: [] }),
@@ -241,6 +248,7 @@ import {
   getLastBacktestRunCapture,
   isBacktestJobPolling,
   runBacktest,
+  runPortfolioBacktest,
 } from "../../api/backtest";
 import { loadHolidays } from "../../state/holidays";
 import { compressToEncodedURIComponent } from "lz-string";
@@ -2503,5 +2511,147 @@ describe("BacktestPage history quick-use", () => {
     expect(state.params).toMatchObject({ risk_reward: "1:2", min_day_return_pct: 1.0 });
     expect(isLockedVariation(LOCKED_VARIATION as never, state.params)).toBe(true);
     expect(state.results).toEqual([{ symbol: "RELIANCE", net_pnl: 500, trades: 3 }]);
+  });
+});
+
+describe("BacktestPage portfolio alpha routing", () => {
+  const DD_VARIATION = {
+    id: "dd-variation-uuid",
+    internal_id: 44,
+    name: "DD Dip Band Overlay (NIFTY50)",
+    strategy_type: "DD_DIP_BAND",
+    description: "Locked portfolio alpha",
+    is_template: false,
+    is_active: true,
+    is_default: false,
+    params_json: {
+      locked: true,
+      timeframe: 1440,
+      days: 2190,
+      lookback_peak: 120,
+      dd_low_pct: 2.0,
+      dd_high_pct: 6.0,
+      rebalance: "month_start",
+    },
+  };
+  const PORTFOLIO_STRATEGIES = [
+    ...LOCKED_STRATEGIES,
+    { id: "dd_dip_band", name: "DD Dip Band Overlay", description: "", params: [] },
+  ];
+  const PORTFOLIO_VARIATIONS = [...LOCKED_VARIATIONS, DD_VARIATION];
+
+  const portfolioPayload = () => ({
+    strategy: "dd_dip_band",
+    config: { strategy: "dd_dip_band", days: 2190, lookback_peak: 120 },
+    results: [
+      { symbol: "RELIANCE", net_pnl: 1200000, trades: 0, win_rate: 0, pf: null },
+      { symbol: "TCS", net_pnl: 720000, trades: 0, win_rate: 0, pf: null },
+    ],
+    totals: {
+      net_pnl: 19238955,
+      gross_pnl: 19300000,
+      total_costs: 61045,
+      win_rate: 58.4,
+      trades: 412,
+      pf: 1.85,
+      sharpe_ratio: 2.09,
+      max_drawdown: { abs_inr: 112000, pct: -11.18, peak_inr: 1000000 },
+    },
+    stats: { sharpe: 2.09, max_drawdown_pct: -11.18 },
+    buy_hold: {
+      net_pnl: 15096347,
+      pct_return: 301.93,
+      positive_symbols: 44,
+      total_symbols: 50,
+      per_symbol: [],
+      capital_basis: "equal-weight NIFTY50 basket",
+    },
+    equity_curve: [
+      { date: "2020-01-01", equity: 1000000, exposure: 1 },
+      { date: "2026-01-01", equity: 29238955, exposure: 0 },
+    ],
+    portfolio_trades: [{ date: "2023-01-01", action: "CASH_SWITCH", exposure: 0 }],
+    per_symbol: [
+      { symbol: "RELIANCE", net_pnl: 1200000, contribution_pct: 6.24 },
+      { symbol: "TCS", net_pnl: 720000, contribution_pct: 3.74 },
+    ],
+  });
+
+  function mockPortfolioRun() {
+    vi.mocked(runPortfolioBacktest).mockImplementationOnce(async (request) => {
+      const data = portfolioPayload();
+      setResults(
+        data.results as never,
+        {
+          ...data.totals,
+          buy_hold: data.buy_hold,
+          portfolio_detail: {
+            strategy: data.strategy,
+            config: data.config,
+            stats: data.stats,
+            equity_curve: data.equity_curve,
+            portfolio_trades: data.portfolio_trades,
+            per_symbol: data.per_symbol,
+          },
+        } as never,
+      );
+      return data as never;
+    });
+  }
+
+  it("routes a locked dd_dip_band run through runPortfolioBacktest with days=2190 and shows portfolio summary", async () => {
+    setStrategies(PORTFOLIO_STRATEGIES as never);
+    setVariations(PORTFOLIO_VARIATIONS as never);
+    setSelectedVariation("44");
+    setSelectedSymbols(["RELIANCE", "TCS"]);
+    mockPortfolioRun();
+    mountPage(false);
+
+    expect(configProbe.props.at(-1)?.selectedStrategy).toBe("dd_dip_band");
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+
+    await waitFor(() => expect(runPortfolioBacktest).toHaveBeenCalledTimes(1));
+    expect(runBacktest).not.toHaveBeenCalled();
+    expect(vi.mocked(runPortfolioBacktest).mock.calls[0][0]).toMatchObject({
+      strategy: "dd_dip_band",
+      symbols: ["RELIANCE", "TCS"],
+      days: 2190,
+      params: {
+        peak_window: 120,
+        dip_low_pct: 2.0,
+        dip_high_pct: 6.0,
+        rebalance: "monthly",
+      },
+    });
+
+    await waitFor(() => expect(screen.getByTestId("summary-portfolio-section")).toBeInTheDocument());
+    expect(screen.getByTestId("summary-net-pnl")).toHaveTextContent("+₹19239.0K");
+    expect(screen.getByTestId("summary-wr")).toHaveTextContent("58%");
+    expect(screen.getByTestId("summary-pf")).toHaveTextContent("1.9");
+    expect(screen.getByTestId("summary-buy-hold-delta")).toHaveTextContent("+₹4142.6K");
+    expect(screen.getByTestId("portfolio-equity-path")).toHaveAttribute("points");
+    expect(screen.getByTestId("portfolio-row-RELIANCE")).toBeInTheDocument();
+  });
+
+  it("hydrates ?u=nifty50&v=44 for a portfolio alpha and keeps the short URL", async () => {
+    setStrategies(PORTFOLIO_STRATEGIES as never);
+    setVariations(PORTFOLIO_VARIATIONS as never);
+    setUrl("?u=nifty50&v=44");
+    mockPortfolioRun();
+    mountPage(false);
+
+    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("44"));
+    expect(getBacktestState().selectedStrategy).toBe("dd_dip_band");
+    expect(getBacktestState().days).toBe(2190);
+    expect(getBacktestState().selectedSymbols).toEqual([...BACKTEST_UNIVERSES.nifty50]);
+    expect(isLockedVariation(DD_VARIATION as never, getBacktestState().params)).toBe(true);
+    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=44"));
+
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() => expect(runPortfolioBacktest).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(runPortfolioBacktest).mock.calls[0][0]).toMatchObject({
+      strategy: "dd_dip_band",
+      days: 2190,
+    });
   });
 });

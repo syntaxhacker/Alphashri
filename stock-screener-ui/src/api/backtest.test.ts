@@ -35,6 +35,7 @@ vi.mock("../state/auth", () => ({
 }));
 
 import { fetchWithAuth } from "../state/auth";
+import { API_BASE } from "./config";
 import { buildChartData } from "./chartBuilder";
 import {
   BACKTEST_UPSTOX_ERROR_COPY,
@@ -54,6 +55,7 @@ import {
   cancelBacktestRun,
   isBacktestJobPolling,
   BACKTEST_JOB_POLL_INTERVAL_MS,
+  runPortfolioBacktest,
 } from "./backtest";
 
 const mockedFetch = vi.mocked(fetchWithAuth);
@@ -1295,5 +1297,138 @@ describe("queued backtest jobs", () => {
       expect.objectContaining({ trades: 1 }),
     );
     expect(response?.results).toEqual([{ symbol: "SYNC" }]);
+  });
+});
+
+describe("runPortfolioBacktest", () => {
+  const payload = {
+    strategy: "dd_dip_band",
+    config: { strategy: "dd_dip_band", days: 2190, lookback_peak: 120 },
+    results: [
+      { symbol: "RELIANCE", net_pnl: 1200000, trades: 0, win_rate: 0, pf: null },
+      { symbol: "TCS", net_pnl: 720000, trades: 0, win_rate: 0, pf: null },
+    ],
+    totals: {
+      net_pnl: 19238955,
+      win_rate: 58.4,
+      trades: 412,
+      pf: 1.85,
+      sharpe_ratio: 2.09,
+      max_drawdown: { abs_inr: 112000, pct: -11.18, peak_inr: 1000000 },
+    },
+    stats: { sharpe: 2.09, max_drawdown_pct: -11.18 },
+    buy_hold: {
+      net_pnl: 15096347,
+      pct_return: 301.93,
+      positive_symbols: 44,
+      total_symbols: 50,
+      per_symbol: [],
+      capital_basis: "equal-weight NIFTY50 basket",
+    },
+    equity_curve: [
+      { date: "2020-01-01", equity: 1000000, exposure: 1.0 },
+      { date: "2026-01-01", equity: 29238955, exposure: 0.0 },
+    ],
+    portfolio_trades: [{ date: "2024-03-01", action: "CASH_SWITCH", exposure: 0 }],
+    per_symbol: [
+      { symbol: "RELIANCE", net_pnl: 1200000, contribution_pct: 6.24 },
+      { symbol: "TCS", net_pnl: 720000, contribution_pct: 3.74 },
+    ],
+  };
+
+  it("posts the portfolio-alpha request with days=2190 default and normalizes the full response", async () => {
+    const { setResults, getBacktestState } = await import("../state/backtest");
+    mockedFetch.mockResolvedValue(jsonResponse(payload));
+
+    const result = await runPortfolioBacktest({
+      strategy: "dd_dip_band",
+      symbols: ["RELIANCE", "TCS"],
+      params: { lookback_peak: 120, dd_low_pct: 2.0, dd_high_pct: 6.0, rebalance: "month_start" },
+    });
+
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = mockedFetch.mock.calls[0];
+    expect(url).toBe(`${API_BASE}/api/backtest/portfolio/run`);
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      strategy: "dd_dip_band",
+      symbols: ["RELIANCE", "TCS"],
+      days: getBacktestState().days,
+      params: { lookback_peak: 120, dd_low_pct: 2.0, dd_high_pct: 6.0, rebalance: "month_start" },
+    });
+    expect(result?.results).toEqual(payload.results);
+    expect(result?.totals.net_pnl).toBe(19238955);
+    expect(result?.stats).toEqual(payload.stats);
+    expect(result?.buy_hold.net_pnl).toBe(15096347);
+    expect(result?.equity_curve).toEqual(payload.equity_curve);
+    expect(result?.portfolio_trades).toEqual(payload.portfolio_trades);
+    expect(result?.per_symbol).toEqual(payload.per_symbol);
+    expect(setResults).toHaveBeenCalledWith(
+      payload.results,
+      expect.objectContaining({
+        net_pnl: 19238955,
+        buy_hold: expect.objectContaining({ net_pnl: 15096347 }),
+        portfolio_detail: expect.objectContaining({ strategy: "dd_dip_band" }),
+      }),
+    );
+  });
+
+  it("classifies portfolio-level alpha strategies only", async () => {
+    const { isPortfolioAlphaStrategy } = await import("./backtest");
+    expect(isPortfolioAlphaStrategy("dd_dip_band")).toBe(true);
+    expect(isPortfolioAlphaStrategy("MOMENTUM12_ROTATION")).toBe(true);
+    expect(isPortfolioAlphaStrategy("ema_cross")).toBe(false);
+  });
+
+  it("translates seeded causal param names onto backend canonical keys", async () => {
+    const { portfolioRunParams } = await import("./backtest");
+    expect(portfolioRunParams("dd_dip_band", {
+      locked: true, timeframe: 1440, days: 2190,
+      lookback_peak: 120, dd_low_pct: 2.0, dd_high_pct: 6.0, rebalance: "month_start",
+    })).toEqual({ peak_window: 120, dip_low_pct: 2.0, dip_high_pct: 6.0, rebalance: "monthly" });
+    expect(portfolioRunParams("momentum12_rotation", {
+      locked: true, timeframe: 1440, days: 2190,
+      lookback: 252, skip_recent: 5, rebalance_every: 5, top_k: 10,
+    })).toEqual({ lookback_days: 252, skip_days: 5, rebalance_every: 5, top_k: 10 });
+  });
+
+  it("surfaces a non-ok portfolio response as an error without writing results", async () => {
+    const { setError, setResults } = await import("../state/backtest");
+    mockedFetch.mockResolvedValue(jsonResponse({ detail: "unknown strategy" }, 400, false));
+
+    const result = await runPortfolioBacktest({ strategy: "dd_dip_band", symbols: ["RELIANCE"] });
+
+    expect(result).toBeNull();
+    expect(setError).toHaveBeenCalledWith("unknown strategy");
+    expect(setResults).not.toHaveBeenCalled();
+  });
+
+  it("maps the backend portfolio metrics vocabulary onto summary-facing aliases", async () => {
+    const { setResults } = await import("../state/backtest");
+    mockedFetch.mockResolvedValue(jsonResponse({
+      strategy: "dd_dip_band",
+      config: { strategy: "dd_dip_band", days: 2190, symbol_count: 50, include_costs: true },
+      results: [{ symbol: "RELIANCE", contribution_pnl: 1200000, contribution_pct: 6.24 }],
+      totals: { total_pnl: 19238955, total_pnl_pct: 1923.9, sharpe_ratio: 2.09, max_drawdown_pct: -11.18, win_rate: 58.4, trades: 412 },
+      stats: { total_pnl: 19238955, sharpe_ratio: 2.09, max_drawdown_pct: -11.18, switches: 6 },
+      buy_hold: { total_pnl: 15096347, total_pnl_pct: 1509.6, sharpe_ratio: 1.7, max_drawdown_pct: -20.15, symbol_count: 50 },
+      equity_curve: [{ date: "2020-01-01", equity: 1000000, benchmark_equity: 1000000, exposure: 1 }],
+      portfolio_trades: [{ date: "2023-01-01", action: "switch", exposure_after: 0 }],
+      per_symbol: { RELIANCE: { symbol: "RELIANCE", contribution_pnl: 1200000, contribution_pct: 6.24 } },
+    }));
+
+    const result = await runPortfolioBacktest({ strategy: "dd_dip_band", symbols: ["RELIANCE"] });
+
+    expect(result?.totals.net_pnl).toBe(19238955);
+    expect(result?.totals.net_pnl_pct).toBe(1923.9);
+    expect(result?.buy_hold?.net_pnl).toBe(15096347);
+    expect(result?.buy_hold?.pct_return).toBe(1509.6);
+    expect(result?.buy_hold?.capital_basis).toContain("50 symbols");
+    expect(result?.results[0].net_pnl).toBe(1200000);
+    expect(result?.per_symbol[0].net_pnl).toBe(1200000);
+    expect(result?.equity_curve[0].benchmark_equity).toBe(1000000);
+    const storedTotals = vi.mocked(setResults).mock.calls[0][1];
+    expect(storedTotals.portfolio_detail?.stats?.sharpe_ratio).toBe(2.09);
+    expect(storedTotals.buy_hold?.net_pnl).toBe(15096347);
   });
 });

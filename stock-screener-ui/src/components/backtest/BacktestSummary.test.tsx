@@ -788,3 +788,69 @@ describe("BacktestSummary vs Buy & Hold strip", () => {
     expect(screen.queryByTestId("summary-buy-hold-delta")).not.toBeInTheDocument();
   });
 });
+
+describe("BacktestSummary portfolio alpha detail", () => {
+  const portfolioDetail = {
+    strategy: "dd_dip_band",
+    config: { days: 2190, lookback_peak: 120 },
+    stats: { sharpe: 2.09, max_drawdown_pct: -11.18 },
+    equity_curve: [
+      { date: "2020-01-01", equity: 1000000, exposure: 1 },
+      { date: "2023-01-01", equity: 1500000, exposure: 0 },
+      { date: "2026-01-01", equity: 29238955, exposure: 1 },
+    ],
+    portfolio_trades: [
+      { date: "2023-01-01", action: "CASH_SWITCH", exposure: 0 },
+      { date: "2023-02-01", action: "REENTER", exposure: 1 },
+    ],
+    per_symbol: [
+      { symbol: "RELIANCE", net_pnl: 1200000, contribution_pct: 6.24 },
+      { symbol: "TCS", net_pnl: 720000, contribution_pct: 3.74 },
+    ],
+  };
+  const totals = {
+    net_pnl: 19238955,
+    gross_pnl: 19300000,
+    total_costs: 61045,
+    win_rate: 58.4,
+    trades: 412,
+    pf: 1.85,
+    sharpe_ratio: 2.09,
+    max_drawdown: { abs_inr: 112000, pct: -11.18, peak_inr: 1000000 },
+    buy_hold: {
+      net_pnl: 15096347,
+      pct_return: 301.93,
+      positive_symbols: 44,
+      total_symbols: 50,
+      per_symbol: [],
+      capital_basis: "equal-weight NIFTY50 basket",
+    },
+    portfolio_detail: portfolioDetail,
+  };
+
+  it("shows totals, buy-hold delta, equity curve, exposure switches and per-symbol contributions", () => {
+    render(() => <BacktestSummary totals={totals} />, { wrapper: Wrapper });
+
+    expect(screen.getByTestId("summary-net-pnl")).toHaveTextContent("+₹19239.0K");
+    expect(screen.getByTestId("summary-wr")).toHaveTextContent("58%");
+    expect(screen.getByTestId("summary-pf")).toHaveTextContent("1.9");
+    const strip = screen.getByTestId("summary-buy-hold-strip");
+    expect(strip).toHaveAttribute("data-beat-hold", "true");
+    expect(screen.getByTestId("summary-buy-hold-net-pnl")).toHaveTextContent("+₹15096.3K");
+    expect(screen.getByTestId("summary-buy-hold-delta")).toHaveTextContent("+₹4142.6K");
+
+    const section = screen.getByTestId("summary-portfolio-section");
+    expect(section).toHaveTextContent("Sharpe 2.09");
+    expect(section).toHaveTextContent("1 cash switch");
+    expect(section).toHaveTextContent("3 sessions");
+    expect(screen.getByTestId("portfolio-equity-path")).toHaveAttribute("points");
+    expect(screen.getByTestId("portfolio-row-RELIANCE")).toHaveTextContent("+₹1200.0K");
+    expect(screen.getByTestId("portfolio-row-RELIANCE")).toHaveTextContent("+6.2%");
+    expect(screen.getByTestId("portfolio-row-TCS")).toBeInTheDocument();
+  });
+
+  it("accepts an explicit portfolioDetail prop and omits the section on single-stock runs", () => {
+    render(() => <BacktestSummary totals={{ net_pnl: 100, trades: 1 }} />, { wrapper: Wrapper });
+    expect(screen.queryByTestId("summary-portfolio-section")).not.toBeInTheDocument();
+  });
+});

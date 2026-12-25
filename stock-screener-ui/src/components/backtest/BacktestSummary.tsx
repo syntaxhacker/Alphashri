@@ -4,7 +4,10 @@ import { FOCUS_RING_INSET } from "@/ui/selection";
 import { IconChevronDown, IconChevronRight } from "@/components/common/Icons";
 import * as palette from "@/ui/palette";
 import type { BacktestTotals, BuyHoldBenchmark, SkippedStock } from "../../types/backtest";
+import type { PortfolioDetailCarrier, PortfolioEquityPoint, PortfolioSymbolContribution } from "../../api/backtest";
 import { formatCurrencyCompact, formatPnl as formatPnlShared, getPnLTextColor } from "../../utils/ui-helpers";
+
+type TotalsWithPortfolio = BacktestTotals & { portfolio_detail?: PortfolioDetailCarrier | null };
 
 interface BacktestSummaryProps {
   totals: BacktestTotals | null;
@@ -12,13 +15,15 @@ interface BacktestSummaryProps {
   skippedStocks?: SkippedStock[];
   /** Additive benchmark; falls back to `totals.buy_hold` carried by the FE normaliser. */
   buyHold?: BuyHoldBenchmark | null;
+  /** Portfolio-alpha detail; falls back to `totals.portfolio_detail`. */
+  portfolioDetail?: PortfolioDetailCarrier | null;
 }
 
 /**
  * A missing/non-finite metric is missing, not zero: the `?? 0` fallbacks made
  * an omitted net P&L, cost or trade count render as a real zero.
  */
-export function finiteNumber(value: number | null | undefined): number | null {
+export function finiteNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
@@ -292,6 +297,51 @@ export function resolveBuyHoldComparison(
   };
 }
 
+/** Normalized SVG polyline points for the portfolio equity curve. */
+export function portfolioEquityPath(
+  curve: ReadonlyArray<PortfolioEquityPoint>,
+  width = 200,
+  height = 28,
+): string | null {
+  const values = curve
+    .map((point) => finiteNumber(point.equity ?? point.value))
+    .filter((value): value is number => value !== null);
+  if (values.length === 0) return null;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min;
+  return values
+    .map((value, index) => {
+      const x = values.length === 1 ? width / 2 : (index / (values.length - 1)) * width;
+      const y = span === 0 ? height / 2 : height - 1 - ((value - min) / span) * (height - 2);
+      return `${index === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+}
+
+export function portfolioContributionRows(
+  detail: PortfolioDetailCarrier | null | undefined,
+): PortfolioSymbolContribution[] {
+  const rows = detail?.per_symbol ?? [];
+  return [...rows]
+    .sort(
+      (a, b) =>
+        (finiteNumber(b.net_pnl ?? b.pnl) ?? Number.NEGATIVE_INFINITY) -
+        (finiteNumber(a.net_pnl ?? a.pnl) ?? Number.NEGATIVE_INFINITY),
+    )
+    .slice(0, 8);
+}
+
+function portfolioCashSwitches(detail: PortfolioDetailCarrier): number {
+  return detail.portfolio_trades.filter(
+    (trade) =>
+      trade.exposure === 0 ||
+      trade.exposure_after === 0 ||
+      trade.cash === true ||
+      /cash/i.test(String(trade.action ?? "")),
+  ).length;
+}
+
 export function BacktestSummary(props: BacktestSummaryProps) {
   // Rail-UX redesign: the 16-cell grid (~324px) behind internal scroll hid
   // WR/Costs/Gross below the fold at 720p. Primary KPIs + a compact second
@@ -377,6 +427,19 @@ export function BacktestSummary(props: BacktestSummaryProps) {
               ].filter(Boolean).join(" · ")
             : null;
         const comparison = resolveBuyHoldComparison(t, props.buyHold ?? t.buy_hold);
+        const detail = props.portfolioDetail ?? (t as TotalsWithPortfolio).portfolio_detail ?? null;
+        const equityPath = detail ? portfolioEquityPath(detail.equity_curve) : null;
+        const equityUp = detail
+          ? (finiteNumber(detail.equity_curve.at(-1)?.equity ?? detail.equity_curve.at(-1)?.value) ?? 0) >=
+            (finiteNumber(detail.equity_curve[0]?.equity ?? detail.equity_curve[0]?.value) ?? 0)
+          : true;
+        const contributionRows = portfolioContributionRows(detail);
+        const cashSwitches = detail ? portfolioCashSwitches(detail) : 0;
+        const portfolioSharpe = finiteNumber(detail?.stats?.sharpe)
+          ?? finiteNumber(detail?.stats?.sharpe_ratio)
+          ?? finiteNumber(t.sharpe_ratio);
+        const portfolioMddPct = finiteNumber(detail?.stats?.max_drawdown_pct)
+          ?? finiteNumber(t.max_drawdown?.pct);
         const wlbeCounts = [t.wins, t.losses, t.breakeven];
         const wlbe =
           wlbeCounts.every((n) => n == null)
@@ -528,6 +591,92 @@ export function BacktestSummary(props: BacktestSummaryProps) {
                 compact
               />
             </div>
+            <Show when={detail}>
+              {(portfolio) => (
+                <div
+                  className="min-w-0 border-b border-fin-border bg-fin-surface px-2 py-0.5"
+                  data-testid="summary-portfolio-section"
+                >
+                  <div
+                    className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-ui-micro"
+                    style={{ color: palette.TEXT_MUTED }}
+                  >
+                    <Text span size="xs" fw={600} c="dimmed" className="truncate">
+                      {portfolio().strategy.replace(/_/g, " ")}
+                    </Text>
+                    <Show when={portfolioSharpe != null}>
+                      <span className="font-mono tabular-nums" data-testid="portfolio-sharpe">
+                        Sharpe {portfolioSharpe!.toFixed(2)}
+                      </span>
+                    </Show>
+                    <Show when={portfolioMddPct != null}>
+                      <span className="font-mono tabular-nums" data-testid="portfolio-mdd">
+                        MDD {portfolioMddPct!.toFixed(2)}%
+                      </span>
+                    </Show>
+                  </div>
+                  <div
+                    data-testid="portfolio-exposure-switch"
+                    className="text-ui-micro font-mono tabular-nums"
+                    style={{ color: palette.TEXT_MUTED }}
+                  >
+                    Exposure: {cashSwitches} cash switch{cashSwitches === 1 ? "" : "es"} · {portfolio().equity_curve.length} sessions
+                  </div>
+                  <Show when={equityPath}>
+                    <svg
+                      data-testid="portfolio-equity-curve"
+                      viewBox="0 0 200 28"
+                      className="block w-full"
+                      style={{ height: "28px" }}
+                      role="img"
+                      aria-label="Portfolio equity curve"
+                    >
+                      <polyline
+                        data-testid="portfolio-equity-path"
+                        points={equityPath ?? ""}
+                        fill="none"
+                        stroke={equityUp ? palette.VIZ_UP : palette.VIZ_DOWN}
+                        stroke-width={1.5}
+                      />
+                    </svg>
+                  </Show>
+                  <Show when={contributionRows.length > 0}>
+                    <table
+                      data-testid="portfolio-contribution-table"
+                      className="w-full border-collapse text-ui-micro"
+                    >
+                      <thead>
+                        <tr style={{ color: palette.TEXT_MUTED }}>
+                          <th className="py-0.5 text-left font-semibold">Symbol</th>
+                          <th className="py-0.5 text-right font-semibold">Net P&amp;L</th>
+                          <th className="py-0.5 text-right font-semibold">Contribution</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <For each={contributionRows}>
+                          {(row) => (
+                            <tr data-testid={`portfolio-row-${row.symbol}`}>
+                              <td className="py-0.5 text-left font-mono">{row.symbol}</td>
+                              <td
+                                className="py-0.5 text-right font-mono tabular-nums"
+                                style={{ color: (finiteNumber(row.net_pnl ?? row.pnl) ?? 0) < 0 ? palette.NEGATIVE : palette.POSITIVE }}
+                              >
+                                {formatPnlDisplay(finiteNumber(row.net_pnl ?? row.pnl) ?? 0)}
+                              </td>
+                              <td className="py-0.5 text-right font-mono tabular-nums">
+                                {finiteNumber(row.contribution_pct) != null
+                                  ? formatSignedPercent(row.contribution_pct!)
+                                  : "—"}
+                              </td>
+                            </tr>
+                          )}
+                        </For>
+                      </tbody>
+                    </table>
+                  </Show>
+                </div>
+              )}
+            </Show>
             <div className="flex min-w-0 items-center">
               <button
                 type="button"

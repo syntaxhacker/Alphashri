@@ -1267,4 +1267,107 @@ describe("BacktestConfig", () => {
       expect(params().risk_reward).toBe("1:1");
     });
   });
+
+  describe("locked portfolio alpha variations", () => {
+    const ddVariation = () => mockVariation({
+      id: "var-dd",
+      internal_id: 44,
+      name: "DD Dip Band Overlay (NIFTY50)",
+      strategy_type: "DD_DIP_BAND",
+      is_template: false,
+      params_json: {
+        locked: true,
+        timeframe: 1440,
+        days: 2190,
+        lookback_peak: 120,
+        dd_low_pct: 2.0,
+        dd_high_pct: 6.0,
+        rebalance: "month_start",
+      },
+    });
+    const momVariation = () => mockVariation({
+      id: "var-mom",
+      internal_id: 45,
+      name: "12M Momentum Rotation K10",
+      strategy_type: "MOMENTUM12_ROTATION",
+      is_template: false,
+      params_json: {
+        locked: true,
+        timeframe: 1440,
+        days: 2190,
+        lookback: 252,
+        skip_recent: 5,
+        rebalance_every: 5,
+        top_k: 10,
+      },
+    });
+
+    it("shows the read-only locked summary with no single-stock params for dd_dip_band", () => {
+      const onRun = vi.fn();
+      render(() => <BacktestConfig
+          {...defaultProps({
+            selectedStrategy: "dd_dip_band",
+            selectedVariation: "44",
+            strategies: [],
+            variations: [ddVariation()],
+            params: { lookback_peak: 120, dd_low_pct: 2, dd_high_pct: 6, rebalance: "month_start", timeframe: 1440 },
+            selectedSymbols: ["RELIANCE"],
+            days: DEFAULT_DAYS,
+            onRun,
+          })}
+        />,
+        { wrapper: Wrapper },
+      );
+      expect(screen.getByTestId("locked-strategy-summary")).toHaveTextContent("120");
+      expect(screen.getByTestId("locked-strategy-summary")).toHaveTextContent("2%-6%");
+      expect(screen.getByTestId("locked-strategy-note")).toHaveTextContent(
+        "Locked strategy — select and run",
+      );
+      expect(screen.queryByTestId("param-sl_pct")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("capital-input")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("risk-reward-control")).not.toBeInTheDocument();
+      expect(screen.getByTestId("include-costs-checkbox")).toBeEnabled();
+      expect(screen.getByTestId("run-backtest-btn")).toBeEnabled();
+      fireEvent.click(screen.getByTestId("run-backtest-btn"));
+      expect(onRun).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows the read-only locked summary for momentum12_rotation even without params_json", () => {
+      render(() => <BacktestConfig
+          {...defaultProps({
+            selectedStrategy: "momentum12_rotation",
+            selectedVariation: "45",
+            strategies: [],
+            variations: [momVariation()],
+            params: {},
+            selectedSymbols: ["RELIANCE"],
+            days: DEFAULT_DAYS,
+          })}
+        />,
+        { wrapper: Wrapper },
+      );
+      expect(screen.getByTestId("locked-strategy-summary")).toHaveTextContent("12M momentum");
+      expect(screen.getByTestId("locked-strategy-summary")).toHaveTextContent("top 10");
+      expect(screen.queryByTestId("capital-input")).not.toBeInTheDocument();
+    });
+
+    it("keeps portfolio alpha variations selectable when absent from the single-stock strategies list", async () => {
+      render(() => <BacktestConfig
+          {...defaultProps({
+            selectedStrategy: "orb",
+            selectedVariation: null,
+            strategies: [mockStrategy({ id: "orb", name: "ORB" })],
+            variations: [ddVariation(), momVariation()],
+            params: {},
+            selectedSymbols: ["RELIANCE"],
+          })}
+        />,
+        { wrapper: Wrapper },
+      );
+      const combo = within(screen.getByTestId("variation-select")).getByRole("combobox");
+      fireEvent.click(combo);
+      expect(await screen.findByRole("option", { name: "DD Dip Band Overlay (NIFTY50)" })).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: "12M Momentum Rotation K10" })).toBeInTheDocument();
+    });
+  });
 });

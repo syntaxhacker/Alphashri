@@ -34,6 +34,7 @@ import {
 import { SymbolChips } from "./SymbolChips";
 import { LazyBoundary } from "@/components/common/LazyBoundary";
 import { resolveVariation, variationMatches } from "../../utils/backtestVariationId";
+import { isPortfolioAlphaStrategy } from "../../api/backtest";
 
 // Pattern-trade is not the default strategy, so the whole pattern strategy
 // editor (panel + builder) stays out of the route chunk until that strategy is
@@ -177,7 +178,12 @@ export function BacktestConfig(props: BacktestConfigProps) {
   // previously produced a 200 with a null payload.
   const supportedIds = createMemo(() => new Set(props.strategies.map((s) => s.id.toLowerCase())));
   const runnableVariations = createMemo(() =>
-    props.variations.filter((v) => supportedIds().has((v.strategy_type || "").toLowerCase())),
+    props.variations.filter((v) => {
+      const id = (v.strategy_type || "").toLowerCase();
+      // Portfolio alphas run through their own endpoint and need not appear in
+      // the single-stock /api/backtest/strategies list.
+      return supportedIds().has(id) || isPortfolioAlphaStrategy(id);
+    }),
   );
 
   // Every backtestable strategy must be selectable — including ones with no saved
@@ -319,12 +325,24 @@ export function BacktestConfig(props: BacktestConfigProps) {
     () => (props.selectedStrategy || "").toLowerCase() === "pattern_trade",
   );
 
+  const isPortfolioAlpha = createMemo(() =>
+    isPortfolioAlphaStrategy(selectedVariationData()?.strategy_type ?? props.selectedStrategy),
+  );
+
   // Read the lock from the selected variation's params_json so `locked` never
-  // has to travel in the run params.
-  const isLocked = createMemo(() => isLockedVariation(selectedVariationData(), props.params));
+  // has to travel in the run params. Portfolio alphas are always locked.
+  const isLocked = createMemo(
+    () => isPortfolioAlpha() || isLockedVariation(selectedVariationData(), props.params),
+  );
   const lockedSummary = createMemo(() => {
     const seeded = parseVariationParamsJson(selectedVariationData()?.params_json);
     const params = { ...props.params, ...seeded };
+    if (isPortfolioAlpha()) {
+      if ((selectedVariationData()?.strategy_type ?? props.selectedStrategy).toLowerCase() === "momentum12_rotation") {
+        return `12M momentum · skip ${params.skip_recent ?? 5}d · rebalance every ${params.rebalance_every ?? 5}d · top ${params.top_k ?? 10}`;
+      }
+      return `DD dip band · peak ${params.lookback_peak ?? 120}d · cash in [${params.dd_low_pct ?? 2}%-${params.dd_high_pct ?? 6}%] DD · ${params.rebalance ?? "month_start"} rebalance`;
+    }
     const fast = params.ema_fast_period ?? 9;
     const slow = params.ema_slow_period ?? 21;
     const rr = params.risk_reward ?? "1:2";

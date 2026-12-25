@@ -7,6 +7,9 @@ import type {
   BacktestHistoryItem,
   BacktestHistoryDetails,
   BacktestTotals,
+  BacktestResult,
+  BacktestStats,
+  BuyHoldBenchmark,
   PooledRawTrade,
   RawChartPayload,
   SkippedStock,
@@ -34,6 +37,65 @@ import {
   isAbortError,
   parseErrorBody,
 } from "./apiError";
+
+/**
+ * Portfolio-level alpha strategies run on a basket through the dedicated
+ * `/api/backtest/portfolio/run` endpoint, not the single-stock candle engine.
+ */
+export const PORTFOLIO_ALPHA_STRATEGIES = ["dd_dip_band", "momentum12_rotation"] as const;
+export type PortfolioAlphaStrategy = (typeof PORTFOLIO_ALPHA_STRATEGIES)[number];
+export const PORTFOLIO_BACKTEST_DEFAULT_DAYS = 2190;
+
+export function isPortfolioAlphaStrategy(strategy: string | null | undefined): boolean {
+  const id = strategy?.trim().toLowerCase();
+  return !!id && (PORTFOLIO_ALPHA_STRATEGIES as readonly string[]).includes(id);
+}
+
+export interface PortfolioRunRequest {
+  strategy: string;
+  symbols: string[];
+  days?: number;
+  params?: Record<string, unknown>;
+}
+
+export interface PortfolioEquityPoint {
+  date?: string;
+  equity?: number;
+  value?: number;
+  exposure?: number | null;
+  cash?: boolean;
+  [key: string]: unknown;
+}
+
+export interface PortfolioSymbolContribution {
+  symbol: string;
+  net_pnl?: number | null;
+  pnl?: number | null;
+  contribution_pct?: number | null;
+  [key: string]: unknown;
+}
+
+/** Compact carrier attached to `totals` so BacktestSummary can render portfolio detail. */
+export interface PortfolioDetailCarrier {
+  strategy: string;
+  config: Record<string, unknown> | null;
+  stats: BacktestStats | null;
+  equity_curve: PortfolioEquityPoint[];
+  portfolio_trades: Record<string, unknown>[];
+  per_symbol: PortfolioSymbolContribution[];
+}
+
+export interface PortfolioBacktestResponse {
+  strategy: string;
+  config: Record<string, unknown> | null;
+  results: BacktestResult[];
+  totals: BacktestTotals;
+  stats: BacktestStats | null;
+  buy_hold: BuyHoldBenchmark | null;
+  equity_curve: PortfolioEquityPoint[];
+  portfolio_trades: Record<string, unknown>[];
+  per_symbol: PortfolioSymbolContribution[];
+}
 
 /** Fixed actionable copy for a 503 Upstox credential outage on a backtest run. */
 export const BACKTEST_UPSTOX_ERROR_COPY =
@@ -531,7 +593,6 @@ async function executeSyncRunBacktest(
   signal: AbortSignal,
   generation: number,
 ): Promise<BacktestResponse | null> {
-  const state = getBacktestState();
   const response = await fetchWithAuth(`${API_BASE}/api/backtest/run?include_chart_data=true`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -695,5 +756,201 @@ export async function deleteBacktest(uuid: string): Promise<boolean> {
   } catch (error) {
     console.error("Failed to delete backtest:", error);
     return false;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function finiteOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function recordArray(value: unknown): Record<string, unknown>[] {
+  if (Array.isArray(value)) return value.filter(isRecord);
+  if (isRecord(value)) {
+    return Object.entries(value)
+      .map(([key, entry]): Record<string, unknown> | null =>
+        isRecord(entry) ? { symbol: key, ...entry } : null,
+      )
+      .filter((entry): entry is Record<string, unknown> => entry !== null);
+  }
+  return [];
+}
+
+function stripLockedParams(params: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (key !== "locked" && value !== undefined) out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * Seed descriptions use human-readable causal param names; translate them to
+ * the backend strategy's canonical keys so a locked run actually executes the
+ * validated configuration rather than silently falling back to defaults.
+ */
+export function portfolioRunParams(
+  strategy: string,
+  params: Record<string, unknown>,
+): Record<string, unknown> {
+  const id = strategy.trim().toLowerCase();
+  const aliases = id === "dd_dip_band"
+    ? { lookback_peak: "peak_window", dd_low_pct: "dip_low_pct", dd_high_pct: "dip_high_pct" }
+    : id === "momentum12_rotation"
+      ? { lookback: "lookback_days", skip_recent: "skip_days" }
+      : {};
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(stripLockedParams(params))) {
+    if (key === "timeframe" || key === "days") continue;
+    if (id === "dd_dip_band" && key === "rebalance" && value === "month_start") {
+      out.rebalance = "monthly";
+      continue;
+    }
+    const canonical = (aliases as Record<string, string>)[key] ?? key;
+    if (out[canonical] === undefined) out[canonical] = value;
+  }
+  return out;
+}
+
+/**
+ * Normalize `POST /api/backtest/portfolio/run` into the same results/totals
+ * contract the backtest store and BacktestSummary consume. Totals stay
+ * backend-canonical (never recomputed); the benchmark and portfolio detail ride
+ * on totals so the summary receives them through the existing store path.
+ */
+export function normalizePortfolioBacktest(data: unknown): PortfolioBacktestResponse | null {
+  if (!isRecord(data)) return null;
+  const perSymbol = recordArray(data.per_symbol).map((row) => ({
+    ...row,
+    ...(finiteOrNull(row.net_pnl ?? row.pnl) == null && finiteOrNull(row.contribution_pnl) != null
+      ? { net_pnl: finiteOrNull(row.contribution_pnl) }
+      : {}),
+  })) as PortfolioSymbolContribution[];
+  const rawResults = Array.isArray(data.results) ? recordArray(data.results) : perSymbol;
+  const results = rawResults.map((row, index) => ({
+    ...row,
+    symbol: String(row.symbol ?? row.name ?? `S${index + 1}`),
+    net_pnl: finiteOrNull(row.net_pnl ?? row.pnl ?? row.total_pnl ?? row.contribution_pnl) ?? 0,
+  })) as unknown as BacktestResult[];
+
+  const rawTotals = isRecord(data.totals) ? data.totals : {};
+  const rawConfig = isRecord(data.config) ? data.config : null;
+  const rawHold = isRecord(data.buy_hold) ? data.buy_hold : null;
+  const capitalBasis = String(
+    rawHold?.capital_basis ??
+      (rawConfig
+        ? `${rawConfig.symbol_count ?? "Equal-weight"} symbols · equal-weight basket · costs ${rawConfig.include_costs ? "on" : "off"}`
+        : "equal-weight basket · costs on"),
+  );
+  const buyHold: BuyHoldBenchmark | null = rawHold
+    ? {
+        ...rawHold,
+        net_pnl: finiteOrNull(rawHold.net_pnl ?? rawHold.hold_net_pnl ?? rawHold.total_pnl) ?? 0,
+        pct_return: finiteOrNull(rawHold.pct_return ?? rawHold.total_pnl_pct) ?? 0,
+        positive_symbols: finiteOrNull(rawHold.positive_symbols) ?? 0,
+        total_symbols: finiteOrNull(rawHold.total_symbols ?? rawHold.symbol_count) ?? 0,
+        per_symbol: (Array.isArray(rawHold.per_symbol) ? rawHold.per_symbol : []) as any,
+        capital_basis: capitalBasis,
+      }
+    : null;
+
+  const detail: PortfolioDetailCarrier = {
+    strategy: String(data.strategy ?? ""),
+    config: rawConfig,
+    stats: isRecord(data.stats) ? (data.stats as BacktestStats) : null,
+    equity_curve: recordArray(data.equity_curve) as PortfolioEquityPoint[],
+    portfolio_trades: recordArray(data.portfolio_trades),
+    per_symbol: perSymbol,
+  };
+  const netPnl = finiteOrNull(rawTotals.net_pnl) ?? finiteOrNull(rawTotals.total_pnl);
+  const netPnlPct = finiteOrNull(rawTotals.net_pnl_pct) ?? finiteOrNull(rawTotals.total_pnl_pct);
+  const maxDrawdownPct = finiteOrNull(rawTotals.max_drawdown_pct);
+  const totals: BacktestTotals & { portfolio_detail: PortfolioDetailCarrier } = {
+    ...UNKNOWN_TOTALS,
+    ...(rawTotals as Partial<BacktestTotals>),
+    ...(netPnl != null ? { net_pnl: netPnl } : {}),
+    ...(netPnlPct != null ? { net_pnl_pct: netPnlPct } : {}),
+    ...(!rawTotals.max_drawdown && maxDrawdownPct != null
+      ? {
+          max_drawdown: {
+            abs_inr: finiteOrNull(rawTotals.max_drawdown) ?? 0,
+            pct: maxDrawdownPct,
+            peak_inr: finiteOrNull(rawTotals.final_capital) ?? 0,
+          },
+        }
+      : {}),
+    ...(buyHold ? { buy_hold: buyHold } : {}),
+    skipped_stocks: [],
+    portfolio_detail: detail,
+  };
+
+  return {
+    strategy: detail.strategy,
+    config: detail.config,
+    results,
+    totals,
+    stats: detail.stats,
+    buy_hold: buyHold,
+    equity_curve: detail.equity_curve,
+    portfolio_trades: detail.portfolio_trades,
+    per_symbol: perSymbol,
+  };
+}
+
+/** POST /api/backtest/portfolio/run for locked basket-level alpha strategies. */
+export async function runPortfolioBacktest(
+  request: Partial<PortfolioRunRequest> = {},
+  signal?: AbortSignal,
+): Promise<PortfolioBacktestResponse | null> {
+  const state = getBacktestState();
+  const strategy = request.strategy ?? state.selectedStrategy;
+  const body: PortfolioRunRequest = {
+    strategy,
+    symbols: request.symbols ?? state.selectedSymbols,
+    days: request.days ?? state.days ?? PORTFOLIO_BACKTEST_DEFAULT_DAYS,
+    params: request.params ?? portfolioRunParams(strategy, state.params),
+  };
+
+  abortActiveRun();
+  const controller = new AbortController();
+  activeRunController = controller;
+  if (signal) signal.addEventListener("abort", () => controller.abort(), { once: true });
+  const generation = activeRunGeneration;
+
+  setError(null);
+  lastRunCapture = null;
+  setRunning(true);
+  setProgress({ current: 0, total: body.symbols.length, message: "Running portfolio backtest..." });
+
+  try {
+    const response = await fetchWithAuth(`${API_BASE}/api/backtest/portfolio/run`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    if (generation !== activeRunGeneration || controller.signal.aborted) return null;
+    if (!response.ok) throw await errorFromRunResponse(response);
+    const data = await response.json();
+    if (generation !== activeRunGeneration || controller.signal.aborted) return null;
+    const normalized = normalizePortfolioBacktest(data);
+    if (!normalized) {
+      setError("Portfolio backtest returned no results");
+      return null;
+    }
+    setResults(normalized.results, normalized.totals);
+    return normalized;
+  } catch (error) {
+    if (generation !== activeRunGeneration || controller.signal.aborted || isAbortError(error)) {
+      return null;
+    }
+    applyRunError(error);
+    return null;
+  } finally {
+    if (activeRunController === controller) activeRunController = null;
+    if (generation === activeRunGeneration && getBacktestState().isRunning) setRunning(false);
   }
 }
