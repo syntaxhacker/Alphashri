@@ -8,6 +8,7 @@ import {
   MAX_BACKTEST_DAYS,
   DEFAULT_BACKTEST_CONFIG_SIGNATURE,
   backtestConfigSignature,
+  parseVariationParamsJson,
   pinBacktestUrlConfig,
   unpinBacktestUrlConfig,
   unpinBacktestUrlConfigIfEdited,
@@ -18,6 +19,11 @@ import {
   setIncludeCosts,
   setParamsKeepVariation,
 } from "../../state/backtest";
+import {
+  BACKTEST_UNIVERSES,
+  findUniversePreset,
+  resolveBacktestUniverse,
+} from "../../config/backtestUniverses";
 import {
   BACKEND_STRATEGY_PARAM_SCHEMA,
   getStrategyDefaults,
@@ -30,6 +36,14 @@ import {
 
 const DEFAULT_STRATEGY = "orb";
 const URL_PARAM_KEY = "p";
+const UNIVERSE_PARAM_KEY = "u";
+const SHORT_VARIATION_PARAM_KEY = "v";
+const SHORT_STRATEGY_PARAM_KEY = "s";
+const SHORT_DAYS_PARAM_KEY = "d";
+const TIMEFRAME_PARAM_KEY = "t";
+// Short variation ids are internal numeric ids; anything longer or UUID-shaped
+// cannot be written as a short `v` without losing the registry lookup.
+const SHORT_VARIATION_ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
 
 const KEY_MAP: Record<string, string> = {
   strategy: "s",
@@ -222,6 +236,63 @@ export function payloadToUrl(payload: BacktestConfigPayload): string | null {
   // link handlers that truncate around a bare '+'). This protects shared URLs
   // from silently decoding to a corrupted payload such as a bad strategy id.
   return `${URL_PARAM_KEY}=${encodeURIComponent(encodeConfig(payload))}`;
+}
+
+/**
+ * Canonical share query for a state whose symbols equal a preset universe:
+ * `?u=nifty50&v=20&d=180` (defaults omitted). Any config the short keys
+ * cannot express (custom symbols, costs off, non-variation param overrides)
+ * falls back to the compressed `?p=` encoding.
+ */
+export function configToShortUrl(
+  state: BacktestConfigInput,
+  variations: ReadonlyArray<VariationIdLike> = [],
+): string | null {
+  const payload = configToPayload(state, variations);
+  const fallback = () => payloadToUrl(payload);
+  const preset = findUniversePreset(state.selectedSymbols);
+  if (!preset || !state.includeCosts) return fallback();
+
+  const variation = resolveVariation(variations, state.selectedVariation);
+  const variationId = payload.variation;
+  if (variationId && !variation && !SHORT_VARIATION_ID_PATTERN.test(variationId)) return fallback();
+
+  let timeframe: BacktestParamValue | undefined;
+  if (variation) {
+    // `v` restores the locked variation's params_json on hydration, so only a
+    // timeframe override (otherwise impossible while a variation is selected)
+    // needs its own short key.
+    const raw = variation as VariationIdLike & Record<string, unknown>;
+    const seeded = parseVariationParamsJson(raw.params_json);
+    const fallbackTimeframe = getStrategyDefaults(
+      String(raw.strategy_type ?? "").toLowerCase(),
+    ).timeframe;
+    const seededTimeframe = (seeded.timeframe !== undefined
+      ? seeded.timeframe
+      : raw.timeframe !== undefined
+        ? raw.timeframe
+        : fallbackTimeframe) as BacktestParamValue | undefined;
+    if (
+      state.params.timeframe !== undefined &&
+      !isAtDefaultParam(state.params.timeframe, seededTimeframe)
+    ) {
+      timeframe = state.params.timeframe;
+    }
+  } else {
+    if (Object.keys(payload.params ?? {}).some((key) => key !== "timeframe")) return fallback();
+    timeframe = payload.params?.timeframe;
+  }
+
+  const parts = [`${UNIVERSE_PARAM_KEY}=${preset}`];
+  if (variationId) parts.push(`${SHORT_VARIATION_PARAM_KEY}=${encodeURIComponent(variationId)}`);
+  if (!variation && payload.strategy && payload.strategy !== DEFAULT_STRATEGY) {
+    parts.push(`${SHORT_STRATEGY_PARAM_KEY}=${encodeURIComponent(payload.strategy)}`);
+  }
+  if (payload.days !== undefined) parts.push(`${SHORT_DAYS_PARAM_KEY}=${payload.days}`);
+  if (timeframe !== undefined) {
+    parts.push(`${TIMEFRAME_PARAM_KEY}=${encodeURIComponent(String(timeframe))}`);
+  }
+  return parts.join("&");
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -444,12 +515,11 @@ export function sanitizeConfigPayload(
 }
 
 /**
- * Read a hand-writable query string, e.g.
- * `?strategy=pattern_trade&symbols=WAAREEENER&days=365`.
- *
- * Compressed `?p=...` links remain the canonical share format, but plain
- * parameters are intentionally supported as a robust fallback: they cannot
- * decompress into a typo'd strategy id and are easy to edit/bookmark.
+ * Read hand-writable query strings: short share params
+ * (`?u=nifty50&v=22&s=ema_cross&d=90&t=15`) and the legacy plain form
+ * (`?strategy=pattern_trade&symbols=WAAREEENER&days=365`). Compressed `?p=...`
+ * links keep precedence when fully valid; plain parameters cannot decompress
+ * into a typo'd strategy id and are easy to edit/bookmark.
  */
 function plainQueryToPayload(
   searchParams: URLSearchParams,
@@ -458,13 +528,17 @@ function plainQueryToPayload(
 ): BacktestConfigPayload | null {
   const payload: BacktestConfigPayload = {};
 
-  const strategy = strategyIdOf(searchParams.get("strategy"));
+  const strategy = strategyIdOf(
+    searchParams.get(SHORT_STRATEGY_PARAM_KEY) || searchParams.get("strategy"),
+  );
   if (strategy) {
     if (STRATEGY_IDS.has(strategy)) payload.strategy = strategy;
     else issues.push(`Ignored unknown strategy "${strategy}".`);
   }
 
-  const variation = searchParams.get("variation")?.trim();
+  const variation = (
+    searchParams.get(SHORT_VARIATION_PARAM_KEY) || searchParams.get("variation")
+  )?.trim();
   if (variation) {
     if (options.variationIds && !options.variationIds.has(variation)) {
       issues.push(`Ignored unknown variation "${variation}".`);
@@ -473,19 +547,24 @@ function plainQueryToPayload(
     }
   }
 
-  const rawSymbols = [
-    ...searchParams.getAll("symbol"),
-    ...searchParams.getAll("symbols"),
-  ]
-    .flatMap((value) => value.split(/[\s,]+/))
-    .map((value) => value.trim().toUpperCase())
-    .filter(Boolean);
-  if (rawSymbols.length > 0) {
-    const symbols = normalizeSymbols(rawSymbols, issues);
-    if (symbols) payload.symbols = symbols;
+  const universe = resolveBacktestUniverse(searchParams.get(UNIVERSE_PARAM_KEY));
+  if (universe) {
+    payload.symbols = [...BACKTEST_UNIVERSES[universe]];
+  } else {
+    const rawSymbols = [
+      ...searchParams.getAll("symbol"),
+      ...searchParams.getAll("symbols"),
+    ]
+      .flatMap((value) => value.split(/[\s,]+/))
+      .map((value) => value.trim().toUpperCase())
+      .filter(Boolean);
+    if (rawSymbols.length > 0) {
+      const symbols = normalizeSymbols(rawSymbols, issues);
+      if (symbols) payload.symbols = symbols;
+    }
   }
 
-  const daysRaw = searchParams.get("days");
+  const daysRaw = searchParams.get(SHORT_DAYS_PARAM_KEY) || searchParams.get("days");
   if (daysRaw != null && daysRaw.trim() !== "") {
     const days = normalizeDays(daysRaw, issues);
     if (days !== undefined) payload.days = days;
@@ -497,11 +576,23 @@ function plainQueryToPayload(
     if (costs !== undefined) payload.includeCosts = costs;
   }
 
+  const timeframeRaw = searchParams.get(TIMEFRAME_PARAM_KEY);
+  if (timeframeRaw != null && timeframeRaw.trim() !== "") {
+    const timeframe = normalizeParamValue(
+      payload.strategy ?? null,
+      "timeframe",
+      timeframeRaw,
+      issues,
+    );
+    if (timeframe !== undefined) payload.params = { ...payload.params, timeframe };
+  }
+
   // Optional pattern-trade shortcut keys for a readable share URL.
   const pattern = searchParams.get("pattern")?.trim();
   if (pattern) {
-    if (PATTERN_IDS.has(pattern)) payload.params = { pattern_id: pattern };
-    else issues.push(`Ignored unknown pattern "${pattern}".`);
+    if (PATTERN_IDS.has(pattern)) {
+      payload.params = { ...payload.params, pattern_id: pattern };
+    } else issues.push(`Ignored unknown pattern "${pattern}".`);
   }
 
   return Object.keys(payload).length > 0 ? payload : null;
@@ -688,8 +779,7 @@ export function useBacktestQueryParams(): BacktestQueryParams {
       syncTimer = undefined;
       if (!mirrorEnabled) return;
       const currentState = getBacktestState();
-      const payload = configToPayload(currentState, currentState.variations);
-      const qs = payloadToUrl(payload);
+      const qs = configToShortUrl(currentState, currentState.variations);
       const newUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
       const fullNewUrl = `${window.location.origin}${newUrl}`;
       const currentHref = window.location.href;

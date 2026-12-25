@@ -4,6 +4,7 @@ import { cleanup, renderHook, waitFor } from "@solidjs/testing-library";
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from "lz-string";
 import {
   configToPayload,
+  configToShortUrl,
   decodeConfig,
   encodeConfig,
   parseBacktestQuery,
@@ -13,6 +14,7 @@ import {
   useBacktestQueryParams,
   type BacktestConfigInput,
 } from "./useBacktestQueryParams";
+import { BACKTEST_UNIVERSES } from "../../config/backtestUniverses";
 import {
   DEFAULT_DAYS,
   MAX_BACKTEST_DAYS,
@@ -511,6 +513,180 @@ describe("short backtest variation ids in shared links", () => {
       const encoded = new URLSearchParams(window.location.search).get("p");
       expect(decodeConfig(encoded ?? "")?.variation).toBe("9");
     });
+  });
+});
+
+describe("short backtest share URLs", () => {
+  const nifty50 = [...BACKTEST_UNIVERSES.nifty50];
+  const presetState = (overrides: Partial<BacktestConfigInput> = {}): BacktestConfigInput => ({
+    selectedStrategy: "orb",
+    selectedVariation: null,
+    selectedSymbols: nifty50,
+    days: DEFAULT_DAYS,
+    includeCosts: true,
+    params: { ...ORB_BACKEND_DEFAULTS },
+    ...overrides,
+  });
+  const lockedVariations = [
+    ...VARIATIONS,
+    {
+      id: "2f0c1e7e-b444-4669-8cb7-c110c515b139",
+      internal_id: 20,
+      name: "EMA 9/21 C04 (1:2)",
+      strategy_type: "EMA_CROSS",
+      is_template: false,
+      is_default: false,
+      params_json: { risk_reward: "1:2", timeframe: 5, locked: true },
+    },
+  ];
+
+  afterEach(() => {
+    cleanup();
+    resetBacktestState();
+    window.history.replaceState(null, "", "/backtest");
+  });
+
+  test.each(["nifty50", "nifty100", "nifty200", "nifty500"] as const)(
+    "u=%s expands to the exact backend constituent list",
+    (id) => {
+      const parsed = parseBacktestQuery(new URLSearchParams(`?u=${id}`));
+      expect(parsed.payload).toEqual({ symbols: [...BACKTEST_UNIVERSES[id]] });
+      expect(parsed.issues).toEqual([]);
+    },
+  );
+
+  test("parses u/v/s/d/t together and keeps v/s/d/t optional", () => {
+    expect(
+      urlToPayload(
+        new URLSearchParams("?u=NIFTY50&v=9&s=ema_cross&d=180&t=15"),
+        { variationIds: knownIds() },
+      ),
+    ).toEqual({
+      symbols: nifty50,
+      variation: "9",
+      strategy: "ema_cross",
+      days: 180,
+      params: { timeframe: 15 },
+    });
+    expect(urlToPayload(new URLSearchParams("?v=22"))).toEqual({ variation: "22" });
+    expect(urlToPayload(new URLSearchParams("?u=nifty50&d=45"))).toEqual({
+      symbols: nifty50,
+      days: 45,
+    });
+  });
+
+  test("unknown u is ignored without an issue, and plain symbols still apply", () => {
+    expect(parseBacktestQuery(new URLSearchParams("?u=not-a-preset"))).toEqual({
+      payload: null,
+      issues: [],
+      source: null,
+    });
+    expect(parseBacktestQuery(new URLSearchParams("?u=not-a-preset&symbol=TCS")).payload).toEqual({
+      symbols: ["TCS"],
+    });
+  });
+
+  test("a fully valid p= still wins over short parameters", () => {
+    const validP = compressToEncodedURIComponent(JSON.stringify({ d: 120, y: ["TCS"] }));
+    const parsed = parseBacktestQuery(new URLSearchParams(`?u=nifty50&v=9&d=30&p=${validP}`));
+    expect(parsed.source).toBe("p");
+    expect(parsed.payload).toEqual({ days: 120, symbols: ["TCS"] });
+  });
+
+  test("canonicalizes a preset universe plus locked variation to a ~20-char URL", () => {
+    const qs = configToShortUrl(
+      presetState({
+        selectedStrategy: "ema_cross",
+        selectedVariation: "20",
+        params: { ema_fast_period: 9, ema_slow_period: 21, risk_reward: "1:2", timeframe: 5 },
+      }),
+      lockedVariations,
+    );
+    expect(qs).toBe("u=nifty50&v=20");
+    expect(qs!.length).toBeLessThan(30);
+    expect(urlToPayload(new URLSearchParams(qs!))).toEqual({
+      symbols: nifty50,
+      variation: "20",
+    });
+  });
+
+  test("omits defaults and includes only overridden s/d/t", () => {
+    expect(configToShortUrl(presetState())).toBe("u=nifty50");
+    expect(configToShortUrl(presetState({ days: 180 }))).toBe("u=nifty50&d=180");
+    expect(
+      configToShortUrl(
+        presetState({
+          selectedStrategy: "ema_cross",
+          params: { ...getStrategyDefaults("ema_cross"), timeframe: "15" },
+        }),
+      ),
+    ).toBe("u=nifty50&s=ema_cross&t=15");
+    expect(
+      configToShortUrl(
+        presetState({
+          selectedVariation: "9",
+          params: { ...getStrategyDefaults("ema_cross"), timeframe: 15 },
+        }),
+        VARIATIONS,
+      ),
+    ).toBe("u=nifty50&v=9&t=15");
+  });
+
+  test("keeps ?p= encoding for custom symbols, costs off or non-timeframe overrides", () => {
+    expect(configToShortUrl(presetState({ selectedSymbols: ["TCS", "NETWEB"] }))).toMatch(/^p=/);
+    expect(configToShortUrl(presetState({ includeCosts: false }))).toMatch(/^p=/);
+    expect(configToShortUrl(presetState({ params: { ...ORB_BACKEND_DEFAULTS, sl_pct: 2 } }))).toMatch(
+      /^p=/,
+    );
+    const custom = configToShortUrl(presetState({ selectedSymbols: ["TCS", "NETWEB"] }))!;
+    expect(decodeConfig(new URLSearchParams(custom).get("p")!)?.symbols).toEqual([
+      "TCS",
+      "NETWEB",
+    ]);
+  });
+
+  test("hydrates ?u=nifty50&v=9&d=180 and rewrites the URL to the same short form", async () => {
+    setVariations(VARIATIONS as never);
+    window.history.replaceState(null, "", "/backtest?u=nifty50&v=9&d=180");
+    const { result } = renderHook(() => useBacktestQueryParams());
+
+    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("9"));
+    expect(getBacktestState().selectedStrategy).toBe("ema_cross");
+    expect(getBacktestState().params.ema_fast_period).toBe(9);
+    expect(getBacktestState().days).toBe(180);
+    expect(getBacktestState().selectedSymbols).toEqual(nifty50);
+    expect(result.issues()).toEqual([]);
+
+    await waitFor(() =>
+      expect(window.location.search).toBe("?u=nifty50&v=9&d=180"),
+    );
+  });
+
+  test("hydrates ?v=9 alone with the default symbols and no notice", async () => {
+    setVariations(VARIATIONS as never);
+    window.history.replaceState(null, "", "/backtest?v=9");
+    const { result } = renderHook(() => useBacktestQueryParams());
+
+    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("9"));
+    expect(getBacktestState().selectedSymbols).toEqual(["NETWEB", "SBILIFE"]);
+    expect(result.issues()).toEqual([]);
+  });
+
+  test("canonicalizes after a symbol edit and restores ?u= for a reordered preset", async () => {
+    setVariations(VARIATIONS as never);
+    window.history.replaceState(null, "", "/backtest?u=nifty50&v=9");
+    renderHook(() => useBacktestQueryParams());
+    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=9"));
+
+    setSelectedSymbols(["TCS", "RELIANCE"]);
+    await waitFor(() => {
+      const p = new URLSearchParams(window.location.search);
+      expect(p.get("u")).toBeNull();
+      expect(decodeConfig(p.get("p") ?? "")?.symbols).toEqual(["TCS", "RELIANCE"]);
+    });
+
+    setSelectedSymbols([...nifty50].reverse());
+    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=9"));
   });
 });
 

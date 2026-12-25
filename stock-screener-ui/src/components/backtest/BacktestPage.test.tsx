@@ -205,8 +205,10 @@ vi.mock("../auth/AuthProvider", () => ({
 import { BacktestPage, formatHistorySavedAt, sortResults } from "./BacktestPage";
 import { BacktestConfig as RealBacktestConfig } from "./BacktestConfig";
 import { decodeConfig } from "./useBacktestQueryParams";
+import { BACKTEST_UNIVERSES } from "../../config/backtestUniverses";
 import {
   DEFAULT_DAYS,
+  backtestConfigSignature,
   getBacktestState,
   resetBacktestState,
   setDays,
@@ -2341,6 +2343,90 @@ describe("BacktestPage trades empty body", () => {
     expect(empty.contains(pick)).toBe(true);
     fireEvent.click(pick);
     expect(onPick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("BacktestPage short share URLs", () => {
+  const nifty50 = [...BACKTEST_UNIVERSES.nifty50];
+
+  it("hydrates ?u=nifty50&v=20&d=180 into the locked C04 config and keeps the short URL", async () => {
+    setStrategies(C04_STRATEGIES as never);
+    setVariations(C04_VARIATIONS as never);
+    setUrl("?u=nifty50&v=20&d=180");
+    mountPage(false);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-preset-label")).toHaveTextContent("EMA 9/21 C04 (1:2)"),
+    );
+    expect(screen.queryByTestId("backtest-url-banner")).not.toBeInTheDocument();
+    const state = getBacktestState();
+    expect(state.selectedSymbols).toEqual(nifty50);
+    expect(state.selectedVariation).toBe("20");
+    expect(state.selectedStrategy).toBe("ema_cross");
+    expect(state.days).toBe(180);
+    expect(state.params).toMatchObject({
+      ema_fast_period: 9,
+      ema_slow_period: 21,
+      risk_reward: "1:2",
+      trail_arm_pct: 0.2,
+    });
+    expect(isLockedVariation(C04_VARIATION as never, state.params)).toBe(true);
+    expect(configProbe.props.at(-1)?.selectedVariation).toBe("20");
+
+    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=20&d=180"));
+    expect(window.location.search.length).toBeLessThan(30);
+    expect(window.location.search).not.toContain("%2B");
+  });
+
+  it("hydrates the short URL identically to the legacy 50-symbol %2B ?p= link", async () => {
+    setStrategies(C04_STRATEGIES as never);
+    setVariations(C04_VARIATIONS as never);
+    setUrl(`?p=${C04_SHARED_P}`);
+    mountPage(false);
+    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("20"));
+    const legacySignature = backtestConfigSignature(getBacktestState());
+    const legacyParams = { ...getBacktestState().params };
+    cleanup();
+
+    resetBacktestState();
+    setStrategies(C04_STRATEGIES as never);
+    setVariations(C04_VARIATIONS as never);
+    setUrl("?u=nifty50&v=20");
+    mountPage(false);
+    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("20"));
+    expect(backtestConfigSignature(getBacktestState())).toBe(legacySignature);
+    expect(getBacktestState().params).toEqual(legacyParams);
+    expect(isLockedVariation(C04_VARIATION as never, getBacktestState().params)).toBe(true);
+    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=20"));
+  });
+
+  it("ignores an unknown u preset without a notice while still applying v", async () => {
+    setStrategies(C04_STRATEGIES as never);
+    setVariations(C04_VARIATIONS as never);
+    setUrl("?u=not-a-real-index&v=20");
+    mountPage(false);
+
+    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("20"));
+    expect(screen.queryByTestId("backtest-url-banner")).not.toBeInTheDocument();
+    expect(getBacktestState().selectedSymbols).toEqual(["NETWEB", "SBILIFE"]);
+  });
+
+  it("switches back to ?p= for custom symbols and restores ?u= on a reordered preset", async () => {
+    setStrategies(C04_STRATEGIES as never);
+    setVariations(C04_VARIATIONS as never);
+    setUrl("?u=nifty50&v=20");
+    mountPage(false);
+    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=20"));
+
+    setSelectedSymbols(["TCS", "RELIANCE"]);
+    await waitFor(() => {
+      const p = new URLSearchParams(window.location.search);
+      expect(p.get("u")).toBeNull();
+      expect(decodeConfig(p.get("p") ?? "")?.symbols).toEqual(["TCS", "RELIANCE"]);
+    });
+
+    setSelectedSymbols([...nifty50].reverse());
+    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=20"));
   });
 });
 
