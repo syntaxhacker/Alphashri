@@ -186,6 +186,78 @@ def test_locked_c04_variation_catalog_entry():
     assert json.loads(strategy["params_json"]) == C04_LOCKED_PARAMS
 
 
+C04_PLUS_VARIATION_NAME = "EMA 9/21 C04+ (1:2)"
+C04_PLUS_LOCKED_PARAMS = {
+    "ema_fast_period": 9,
+    "ema_slow_period": 21,
+    "stop_loss_pct": 1.0,
+    "take_profit_pct": 2.0,
+    "risk_reward": "1:2",
+    "min_day_return_pct": 0.25,
+    "trail_arm_pct": 0.0,
+    "trail_giveback_pct": 0.1,
+    "cooldown_bars": 3,
+    "enable_shorts": False,
+    "exit_on_reverse_cross": False,
+    "no_entry_after_min": 840,
+    "timeframe": 5,
+    "trade_size": 100,
+    "capital": 100000,
+    "locked": True,
+}
+
+
+def test_locked_c04_and_c04_plus_variations_have_exact_params_json():
+    strategies = _by_name(_module_list("STRATEGIES"))
+
+    c04 = strategies[C04_VARIATION_NAME]
+    assert json.loads(c04["params_json"]) == C04_LOCKED_PARAMS
+
+    c04_plus = strategies[C04_PLUS_VARIATION_NAME]
+    assert c04_plus["strategy_type"] == "EMA_CROSS"
+    assert c04_plus["template_name"] == "EMA 9/21 Cross Template"
+    assert "780" in c04_plus["description"]
+    assert "50.77%" in c04_plus["description"]
+    assert "1.579" in c04_plus["description"]
+    assert "buy-and-hold" in c04_plus["description"]
+    assert "equal-cap" in c04_plus["description"]
+    assert (c04_plus["ema_fast_period"], c04_plus["ema_slow_period"]) == (9, 21)
+    assert (c04_plus["sl_pct"], c04_plus["tp_pct"]) == (1.0, 2.0)
+    assert c04_plus["enable_shorts"] is False
+    assert json.loads(c04_plus["params_json"]) == C04_PLUS_LOCKED_PARAMS
+
+
+def test_locked_c04_variations_seed_idempotently(tmp_path, monkeypatch):
+    from db.database import Base
+    from db.models import StrategyConfig
+    from scripts import seed_qa_data
+
+    engine = sa.create_engine(f"sqlite:///{tmp_path / 'c04_pair.db'}")
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(seed_qa_data, "SessionLocal", sessionmaker(bind=engine))
+    db = seed_qa_data.SessionLocal()
+    try:
+        expected = {
+            C04_VARIATION_NAME: C04_LOCKED_PARAMS,
+            C04_PLUS_VARIATION_NAME: C04_PLUS_LOCKED_PARAMS,
+        }
+        for _ in range(2):
+            seed_qa_data.create_strategies(db)
+            db.commit()
+            for name, params in expected.items():
+                row = db.query(StrategyConfig).filter_by(name=name).one()
+                assert row.is_template is False
+                assert row.strategy_type == "EMA_CROSS"
+                assert (row.ema_fast_period, row.ema_slow_period) == (9, 21)
+                assert (row.sl_pct, row.tp_pct) == (1.0, 2.0)
+                assert row.enable_shorts is False
+                assert json.loads(row.params_json) == params
+                assert row.to_dict()["params_json"] == params
+    finally:
+        db.close()
+        engine.dispose()
+
+
 def test_locked_c04_variation_seeded_with_exact_params_and_to_dict(tmp_path, monkeypatch):
     from db.database import Base
     from db.models import StrategyConfig

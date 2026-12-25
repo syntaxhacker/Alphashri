@@ -248,6 +248,18 @@ STRATEGIES = [
         'params_json': '{"risk_reward":"1:2","min_day_return_pct":1.0,"exit_on_reverse_cross":false,"trail_arm_pct":0.2,"trail_giveback_pct":0.1,"timeframe":5,"trade_size":100,"cooldown_bars":3,"capital":100000,"locked":true}',
     },
     {
+        'name': 'EMA 9/21 C04+ (1:2)',
+        'strategy_type': 'EMA_CROSS',
+        'template_name': 'EMA 9/21 Cross Template',
+        'description': 'Locked C04+ EMA 9/21 1:2 variation: loosened for more trades, validated 780 trades / 50.77% net win rate / PF 1.579 on 50 NIFTY50 stocks, beat buy-and-hold equal-cap. Do not tweak params.',
+        'ema_fast_period': 9,
+        'ema_slow_period': 21,
+        'sl_pct': 1.0,
+        'tp_pct': 2.0,
+        'enable_shorts': False,
+        'params_json': '{"ema_fast_period":9,"ema_slow_period":21,"stop_loss_pct":1.0,"take_profit_pct":2.0,"risk_reward":"1:2","min_day_return_pct":0.25,"trail_arm_pct":0.0,"trail_giveback_pct":0.1,"cooldown_bars":3,"enable_shorts":false,"exit_on_reverse_cross":false,"no_entry_after_min":840,"timeframe":5,"trade_size":100,"capital":100000,"locked":true}',
+    },
+    {
         'name': 'EMA 8/20 Cross',
         'strategy_type': 'EMA_CROSS',
         'template_name': 'EMA 8/20 Cross Template',
@@ -375,9 +387,21 @@ def create_strategies(db) -> Dict[str, StrategyConfig]:
         ).first()
 
         if existing:
+            updated_fields = []
             if s_config.get('params_json') and existing.params_json != s_config['params_json']:
                 existing.params_json = s_config['params_json']
-                console.print(f"    [dim]Updated locked params_json on '{s_config['name']}'[/dim]")
+                updated_fields.append('locked params_json')
+            # Locked variations keep canonical SL/TP columns in sync so the
+            # 1:2 contract still holds even when params_json is absent.
+            if s_config.get('params_json'):
+                for column in ('sl_pct', 'tp_pct'):
+                    if column in s_config and getattr(existing, column) != s_config[column]:
+                        setattr(existing, column, s_config[column])
+                        updated_fields.append(column)
+            if updated_fields:
+                console.print(
+                    f"    [dim]Updated {', '.join(updated_fields)} on '{s_config['name']}'[/dim]"
+                )
             console.print(f"    [dim]Variation '{s_config['name']}' already exists[/dim]")
             results[s_config['name']] = existing
             continue
