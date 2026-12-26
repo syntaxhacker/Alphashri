@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Get latest news from moneycontrol.com using Scrapling"""
 
-from scrapling.fetchers import Fetcher
+from blood_fetch import fetch_page
 
 print("Fetching latest news from moneycontrol.com...\n")
 print("=" * 80)
 
-page = Fetcher.get('https://www.moneycontrol.com/news/', impersonate='chrome')
+page = fetch_page('https://www.moneycontrol.com/news/')
 
 print(f"Page: {page.css('title::text').get()}")
 print("=" * 80)

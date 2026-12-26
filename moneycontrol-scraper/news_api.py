@@ -28,6 +28,7 @@ from news_ssrf import (  # noqa: E402
     header_value,
     validate_public_url,
 )
+from blood_fetch import blood_first_fetch  # noqa: E402
 
 
 def _merge_cookies(existing, new):
@@ -59,11 +60,12 @@ class BaseNewsScraper:
 
         Manual hops let every redirect target be re-validated (scheme/host/IP)
         before it is fetched. ``fetcher``/``resolver`` are injectable for tests;
-        production defaults are scrapling's Fetcher and system DNS.
+        production defaults to Blood Browser first (falling back to scrapling's
+        Fetcher) and system DNS.
         Raises ``SsrfBlockedError`` on policy rejection; returns ``None`` on
         transport failure or redirect exhaustion (existing caller contract).
         """
-        fetch = fetcher if fetcher is not None else Fetcher.get
+        fetch = fetcher if fetcher is not None else blood_first_fetch
         limit_bytes = MAX_RESPONSE_BYTES if max_bytes is None else max_bytes
         timeout_sec = FETCH_TIMEOUT_SEC if timeout is None else timeout
         redirect_limit = MAX_REDIRECTS if max_redirects is None else max_redirects

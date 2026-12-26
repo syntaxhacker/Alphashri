@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scrape a specific article from moneycontrol.com and extract full text content"""
 
-from scrapling.fetchers import Fetcher
+from blood_fetch import fetch_page
 
 # URL of the article to scrape
 url = 'https://www.moneycontrol.com/news/india/mumbai-bmc-tables-highest-ever-budget-of-rs-80-952-crore-for-fy27-focuses-on-infra-education-13843286.html'
@@ -9,7 +9,7 @@ url = 'https://www.moneycontrol.com/news/india/mumbai-bmc-tables-highest-ever-bu
 print(f"Fetching article: {url}\n")
 print("=" * 80)
 
-page = Fetcher.get(url, impersonate='chrome')
+page = fetch_page(url)
 
 # Get article title
 title = page.css('h1::text').get()
