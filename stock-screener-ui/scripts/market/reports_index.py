@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Build a single static index for every HTML artifact under ``reports/``.
 
-The registry below is intentionally explicit: a card carries the human title,
+The registry below is intentionally explicit: an entry carries the human title,
 why the artifact exists, its session and source window, and every page that
 belongs to it. Anything found on disk but missing from the registry is still
 published (in the "Raw / other" group) so the index can never silently omit a
-report. ``--check`` re-parses the generated page and proves every href resolves
+report. The generated page is a flat list sorted newest first by the date in
+the report path (falling back to registered explicit date metadata or file
+mtime). ``--check`` re-parses the generated page and proves every href resolves
 and every discovered HTML file is linked.
 
 ``reports/`` is gitignored: a fresh checkout has the registry but none of the
@@ -26,7 +28,7 @@ import argparse
 import html
 import re
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -75,6 +77,7 @@ def card(
     links: list[dict],
     badges: tuple[str, ...] = (),
     note: str = "",
+    date: str = "",
 ) -> dict:
     return {
         "slug": slug,
@@ -86,6 +89,7 @@ def card(
         "links": links,
         "badges": badges,
         "note": note,
+        "date": date,
     }
 
 
@@ -812,6 +816,48 @@ def auto_cards(registered: set[Path]) -> list[dict]:
     return cards
 
 
+PATH_DATE = re.compile(r"(?<!\d)(20\d{2}-\d{2}-\d{2})(?!\d)")
+
+
+def valid_date(value: str) -> date | None:
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def entry_date(item: dict, reports: Path | None = None) -> tuple[date, str]:
+    """Newest date in the entry's paths, else registered date metadata, else mtime."""
+    reports = reports or REPORTS
+    candidates = []
+    for entry in item["links"]:
+        for match in PATH_DATE.findall(entry["path"]):
+            parsed = valid_date(match)
+            if parsed:
+                candidates.append(parsed)
+    if candidates:
+        return max(candidates), "path"
+
+    explicit = valid_date(item.get("date", ""))
+    if explicit:
+        return explicit, "metadata"
+
+    mtimes = [
+        datetime.fromtimestamp((reports / entry["path"]).stat().st_mtime, IST).date()
+        for entry in item["links"]
+        if (reports / entry["path"]).is_file()
+    ]
+    if mtimes:
+        return max(mtimes), "mtime"
+    return date.min, "unknown"
+
+
+def sorted_cards(cards: list[dict], reports: Path | None = None) -> list[tuple[date, str, dict]]:
+    """Flat newest-first ordering with a deterministic path tie-break."""
+    rows = [(entry_date(item, reports)[0], item["links"][0]["path"], item) for item in cards]
+    return sorted(rows, key=lambda row: (-row[0].toordinal(), row[1]))
+
+
 CSS = """
 :root{
   --bg:#000000;--surface:#13161C;--raised:#1F242D;--border:#2C313B;
@@ -849,35 +895,50 @@ h1{margin:0;font-size:clamp(26px,3.2vw,42px);line-height:1.05;letter-spacing:-.0
 .stat{background:var(--surface);padding:12px 14px;min-width:0}
 .stat span{display:block;color:var(--muted);font:600 9px/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase}
 .stat strong{display:block;margin-top:3px;font:600 20px/1.1 var(--mono);color:var(--text)}
-.jump{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0}
-.jump a{
+.groups{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0}
+.groups span{
   display:inline-flex;align-items:center;gap:8px;max-width:100%;
   border:1px solid var(--border);background:var(--surface);border-radius:4px;
-  padding:6px 10px;color:var(--text);font-size:12px;line-height:1.3;
+  padding:5px 10px;color:var(--text);font-size:12px;line-height:1.3;
 }
-.jump a:hover{border-color:var(--amber);color:var(--amber);text-decoration:none}
-.jump span{color:var(--muted);font:10px var(--mono)}
+.groups .count{color:var(--muted);font:10px var(--mono)}
 .legend{
-  margin:24px 0 0;border:1px solid var(--border);background:var(--surface);
+  margin:20px 0 0;border:1px solid var(--border);background:var(--surface);
   padding:14px 16px;border-radius:6px;
 }
 .legend h2{margin:0 0 10px;font-size:13px;letter-spacing:.02em}
 .legend-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px 18px}
 .legend-item{display:flex;gap:8px;align-items:flex-start;min-width:0;color:var(--muted);font-size:12px}
 .legend-item .badge{flex:0 0 auto;margin-top:1px}
-.group{margin:34px 0 0;padding-top:18px;border-top:1px solid var(--border)}
-.group-head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end;justify-content:space-between;margin-bottom:14px}
-.group-head h2{margin:0;font-size:21px;letter-spacing:-.01em}
-.group-head p{margin:4px 0 0;color:var(--muted);font-size:13px;max-width:90ch}
-.count{color:var(--muted);font:11px/1.5 var(--mono);white-space:nowrap}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));gap:14px}
-.card{
-  min-width:0;display:flex;flex-direction:column;gap:10px;
-  background:var(--surface);border:1px solid var(--border);border-radius:10px;
-  padding:15px 15px 14px;
+.list-wrap{margin:24px 0 0;border:1px solid var(--border);background:var(--surface);border-radius:6px;overflow-x:auto}
+.list-head{
+  display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between;
+  padding:12px 14px;border-bottom:1px solid var(--border);
 }
-.card-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
-.badges{display:flex;flex-wrap:wrap;gap:4px}
+.list-head h2{margin:0;font-size:16px;letter-spacing:-.01em}
+.list-head p{margin:0;color:var(--muted);font-size:12px}
+table.list{width:100%;border-collapse:collapse;table-layout:fixed}
+.list th{
+  text-align:left;padding:8px 12px;border-bottom:1px solid var(--border);
+  color:var(--muted);font:600 9px/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase;
+  white-space:nowrap;
+}
+.list td{
+  vertical-align:top;padding:8px 12px;border-bottom:1px solid var(--border);
+  font-size:12px;line-height:1.45;min-width:0;overflow-wrap:anywhere;
+}
+.list tr:last-child td{border-bottom:0}
+.list tbody tr:hover{background:rgba(31,36,45,.65)}
+.list col.c-date{width:118px}
+.list col.c-title{width:26%}
+.list col.c-group{width:170px}
+.cell-date{white-space:nowrap;font:600 12px/1.45 var(--mono)}
+.cell-date time{color:var(--text)}
+.cell-date .src{display:block;color:var(--muted);font:9px/1.3 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.cell-title .title-link{color:var(--text);font-size:13px;font-weight:600}
+.cell-title .title-link:hover{color:var(--amber)}
+.cell-group{color:var(--muted);font-size:11.5px}
+.badges{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .badge{
   display:inline-block;border:1px solid var(--border);border-radius:3px;
   padding:1px 5px;font:600 9px/1.6 var(--mono);letter-spacing:.08em;
@@ -893,39 +954,27 @@ h1{margin:0;font-size:clamp(26px,3.2vw,42px);line-height:1.05;letter-spacing:-.0
 .b-tool{color:var(--muted);border-color:var(--border);background:var(--raised)}
 .b-partial,.b-missing,.b-fragile,.b-nofut,.b-nosensex{color:var(--red);border-color:rgba(229,96,106,.45);background:rgba(229,96,106,.08)}
 .b-missing{border-style:dashed}
-.session{color:var(--muted);font:10px/1.5 var(--mono);overflow-wrap:anywhere}
-.card h3{margin:0;font-size:16px;line-height:1.3}
-.card h3 a{color:var(--text)}
-.card h3 a:hover{color:var(--amber)}
-.purpose{margin:0;color:#C4C4C4;font-size:13px;overflow-wrap:anywhere}
-.meta{display:flex;flex-direction:column;gap:7px;margin:0}
-.meta-row{display:grid;grid-template-columns:58px minmax(0,1fr);gap:8px;align-items:start}
-.meta-row .k{color:var(--muted);font:600 9px/1.7 var(--mono);letter-spacing:.1em;text-transform:uppercase}
-.meta-row .v{color:var(--text);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
-.links{display:flex;flex-wrap:wrap;gap:5px;margin-top:auto;padding-top:2px}
+.links{display:flex;flex-wrap:wrap;gap:4px}
 .links a{
   display:inline-block;max-width:100%;border:1px solid var(--border);border-radius:3px;
-  background:var(--raised);padding:2px 7px;color:#C6D4E4;
-  font:11px/1.6 var(--mono);overflow-wrap:anywhere;
+  background:var(--raised);padding:1px 6px;color:#C6D4E4;
+  font:10.5px/1.55 var(--mono);overflow-wrap:anywhere;
 }
 .links a:first-child{border-color:rgba(217,144,42,.5);color:var(--amber)}
 .links a:hover{border-color:var(--amber);color:var(--amber);text-decoration:none}
-.note{
-  margin:0;padding:7px 9px;border-left:2px solid var(--red);
-  background:rgba(229,96,106,.06);color:var(--muted);font-size:11.5px;line-height:1.5;
-}
-footer{margin:38px 0 8px;padding-top:16px;border-top:1px solid var(--border);color:var(--muted);font-size:11.5px}
+footer{margin:30px 0 8px;padding-top:16px;border-top:1px solid var(--border);color:var(--muted);font-size:11.5px}
 footer code{color:var(--text);font-family:var(--mono);font-size:11px}
 @media (max-width:560px){
   .wrap{padding:12px}
-  .card{padding:13px}
-  .meta-row{grid-template-columns:1fr;gap:1px}
-  .group-head{align-items:flex-start}
+  .list col.c-date{width:96px}
+  .list col.c-title{width:34%}
+  .list col.c-group{width:110px}
+  .list th,.list td{padding:7px 8px}
   .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media print{
   body{background:#fff;color:#111}
-  .card,.legend,.stat{background:#fff;border-color:#bbb}
+  .list-wrap,.legend,.stat{background:#fff;border-color:#bbb}
   a{color:#0645ad}
 }
 """
@@ -939,28 +988,40 @@ def badge_html(keys: tuple[str, ...]) -> str:
     return "".join(out)
 
 
-def card_html(item: dict) -> str:
+DATE_SOURCE_LABELS = {
+    "path": ("path", "Date extracted from the report path"),
+    "metadata": ("registered", "Explicit date registered in reports_index.py"),
+    "mtime": ("mtime", "No date in path; derived from file mtime"),
+    "unknown": ("unknown", "No date available"),
+}
+
+
+def row_html(item: dict) -> str:
+    day, source = entry_date(item)
+    short, hint = DATE_SOURCE_LABELS[source]
+    shown_date = day.isoformat() if source != "unknown" else "—"
     links = item["links"]
     primary = links[0]["path"]
-    chips = []
-    for entry in links:
-        href = html.escape(entry["path"], quote=True)
-        chips.append(f'<a href="{href}">{html.escape(entry["label"])}</a>')
-    note = f'<p class="note">{html.escape(item["note"])}</p>' if item["note"] else ""
+    title = html.escape(item["title"])
+    group_name, group_desc = GROUPS[item["group"]]
+    chips = "".join(
+        f'<a href="{html.escape(entry["path"], quote=True)}" '
+        f'title="{html.escape(entry["label"], quote=True)}">{html.escape(entry["path"])}</a>'
+        for entry in links
+    )
+    detail = " · ".join(dict.fromkeys(
+        part for part in (item["purpose"], item["session"], item["window"], item["note"]) if part
+    ))
     return f"""
-<article class="card" id="card-{item['slug']}">
-  <div class="card-top">
+<tr id="row-{html.escape(item['slug'], quote=True)}">
+  <td class="cell-date"><time datetime="{shown_date}">{shown_date}</time><span class="src" title="{hint}">{short}</span></td>
+  <td class="cell-title">
+    <a class="title-link" href="{html.escape(primary, quote=True)}" title="{html.escape(detail, quote=True)}">{title}</a>
     <span class="badges">{badge_html(item['badges'])}</span>
-    <span class="session" title="Session">{html.escape(item['session'])}</span>
-  </div>
-  <h3><a href="{html.escape(primary, quote=True)}">{html.escape(item['title'])}</a></h3>
-  <p class="purpose">{html.escape(item['purpose'])}</p>
-  <div class="meta">
-    <div class="meta-row"><span class="k">Window</span><span class="v">{html.escape(item['window'])}</span></div>
-  </div>
-  <nav class="links" aria-label="Pages in {html.escape(item['title'], quote=True)}">{''.join(chips)}</nav>
-  {note}
-</article>"""
+  </td>
+  <td class="cell-group" title="{html.escape(group_desc, quote=True)}">{html.escape(group_name)}</td>
+  <td class="cell-links"><nav class="links" aria-label="Pages in {title}">{chips}</nav></td>
+</tr>"""
 
 
 def render(cards: list[dict], generated: str, page_count: int, linked_count: int) -> str:
@@ -970,27 +1031,11 @@ def render(cards: list[dict], generated: str, page_count: int, linked_count: int
         pages = sum(len(c["links"]) for c in members)
         group_stats.append((key, name, desc, members, pages))
 
-    nav = "".join(
-        f'<a href="#g-{key}">{html.escape(name)} <span>{len(members)}</span></a>'
-        for key, name, _desc, members, _pages in group_stats
+    group_strip = "".join(
+        f'<span>{html.escape(name)} <span class="count">{len(members)} entries · {pages} pages</span></span>'
+        for _key, name, _desc, members, pages in group_stats
     )
-    sections = []
-    for number, (key, name, desc, members, pages) in enumerate(group_stats, start=1):
-        grid = "".join(card_html(c) for c in members)
-        sections.append(
-            f"""
-<section class="group" id="g-{key}" aria-labelledby="h-{key}">
-  <div class="group-head">
-    <div>
-      <p class="eyebrow">Group {number:02d}</p>
-      <h2 id="h-{key}">{html.escape(name)}</h2>
-      <p>{html.escape(desc)}</p>
-    </div>
-    <span class="count">{len(members)} cards · {pages} pages</span>
-  </div>
-  <div class="grid">{grid}</div>
-</section>"""
-        )
+    rows = "".join(row_html(item) for _day, _path, item in sorted_cards(cards))
 
     legend = "".join(
         f'<div class="legend-item"><span class="badge b-{key}">{label}</span><span>{html.escape(title)}</span></div>'
@@ -1011,12 +1056,13 @@ def render(cards: list[dict], generated: str, page_count: int, linked_count: int
 <header class="masthead">
   <p class="eyebrow">Alphashri · research archive</p>
   <h1>Reports index</h1>
-  <p class="lede">Every standalone research artifact under <code>reports/</code>, grouped so a session,
-  a stock or a strategy can be found without hunting folders. Only files that actually exist are linked;
-  incomplete data windows are labelled rather than smoothed over.</p>
+  <p class="lede">Every standalone research artifact under <code>reports/</code> in a flat,
+  newest-first list. Dates come from the report path, registered metadata or file mtime;
+  only files that actually exist are linked, and incomplete data windows are labelled rather
+  than smoothed over.</p>
   <div class="stamp">
     <span>Last generated <b>{html.escape(generated)}</b></span>
-    <span><b>{len(cards)}</b> cards</span>
+    <span><b>{len(cards)}</b> entries</span>
     <span><b>{page_count}</b> HTML pages</span>
     <span><b>{linked_count}</b> links verified</span>
   </div>
@@ -1026,7 +1072,7 @@ def render(cards: list[dict], generated: str, page_count: int, linked_count: int
     <div class="stat"><span>Groups</span><strong>{len(GROUPS)}</strong></div>
     <div class="stat"><span>Dead links</span><strong>0</strong></div>
   </div>
-  <nav class="jump" aria-label="Report groups">{nav}</nav>
+  <div class="groups" aria-label="Group counts">{group_strip}</div>
 </header>
 
 <section class="legend" aria-labelledby="legend-h">
@@ -1034,7 +1080,19 @@ def render(cards: list[dict], generated: str, page_count: int, linked_count: int
   <div class="legend-grid">{legend}</div>
 </section>
 
-<main>{''.join(sections)}</main>
+<main>
+<div class="list-wrap">
+  <div class="list-head">
+    <h2 id="list-h">All reports — newest first</h2>
+    <p>Date · Title · Group · Path / linked pages</p>
+  </div>
+  <table class="list" aria-labelledby="list-h">
+    <colgroup><col class="c-date"><col class="c-title"><col class="c-group"><col></colgroup>
+    <thead><tr><th scope="col">Date</th><th scope="col">Report</th><th scope="col">Group</th><th scope="col">Path / pages</th></tr></thead>
+    <tbody>{rows}</tbody>
+  </table>
+</div>
+</main>
 
 <footer>
   Generated by <code>scripts/market/reports_index.py</code>. Every href was resolved against the
@@ -1173,7 +1231,7 @@ def main() -> int:
     if not args.check:
         OUTPUT.write_text(render(cards, generated, len(discovered), linked), encoding="utf-8")
 
-    errors, stats = validate(len(discovered), linked + len(cards) + len(GROUPS))
+    errors, stats = validate(len(discovered), linked + len(cards))
     if errors:
         print("validation failed:", file=sys.stderr)
         for error in errors:
