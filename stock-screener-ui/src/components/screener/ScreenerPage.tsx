@@ -1,7 +1,7 @@
 import { For, Match, Show, Suspense, Switch, createEffect, createMemo, createSignal, lazy, onCleanup, onMount, type Component } from "solid-js";
 import { useParams, useNavigate, useSearchParams } from "@solidjs/router";
 import { Box, Stack, Paper, Tabs, Text, Select, Skeleton, useMediaQuery } from "@/ui";
-import { IconTable, IconChartDots, IconSettings, IconChartCandle, IconWorld, type TablerIconProps } from "./icons";
+import { IconTable, IconChartDots, IconSettings, IconChartCandle, IconTrendingUp, IconWorld, type TablerIconProps } from "./icons";
 import { IconBookmarkPlus } from "@/ui/icons";
 import * as state from "../../state";
 import type { ApiError } from "../../api/apiError";
@@ -41,6 +41,9 @@ const CorrelationTab = lazy(() => import("./CorrelationTab").then((m) => ({ defa
 const ScreenerConfigView = lazy(() => import("./ScreenerConfigView").then((m) => ({ default: m.ScreenerConfigView })));
 const FnoScreenerTab = lazy(() =>
   import("./FnoScreenerTab").then((m) => ({ default: m.FnoScreenerTab })),
+);
+const Swing52wPanel = lazy(() =>
+  import("./swing52w/Swing52wPanel").then((m) => ({ default: m.Swing52wPanel })),
 );
 const WatchlistPanel = lazy(() =>
   import("../market/WatchlistPanel").then((m) => ({ default: m.WatchlistPanel })),
@@ -134,6 +137,7 @@ const SCREENER_TABS: ReadonlyArray<{
   { id: "screener", label: "Screener", shortLabel: "Screener", icon: IconTable, testId: "tab-screener", ownedParams: [] },
   { id: "fno", label: "F&O (India)", shortLabel: "F&O", icon: IconChartCandle, testId: "tab-fno", ownedParams: [] },
   { id: "watchlist", label: "Watchlist", shortLabel: "Watchlist", icon: IconBookmarkPlus, testId: "tab-watchlist", ownedParams: [] },
+  { id: "swing52w", label: "52W Swing (High / Low)", shortLabel: "52W Swing", icon: IconTrendingUp, testId: "tab-swing52w", ownedParams: [] },
   { id: "market", label: "Market", shortLabel: "Market", icon: IconWorld, testId: "tab-market", ownedParams: ["view", "vis", "sector"], prefetch: true },
   { id: "correlation", label: "Correlation", shortLabel: "Corr", icon: IconChartDots, testId: "tab-correlation", ownedParams: ["symbols", "timeframe", "period"] },
   { id: "config", label: "Config", shortLabel: "Config", icon: IconSettings, testId: "tab-config", ownedParams: [] },
@@ -207,6 +211,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
   const initialSector = () => firstParam(searchParams.sector)?.trim() || undefined;
   const isMarketTab = () => activeTab() === "market";
   const isFnoTab = () => activeTab() === "fno";
+  const isSwing52wTab = () => activeTab() === "swing52w";
   // ≥1024px on the Market tab the sub-tabs render inside the panel's command
   // bar instead of this header row (one 40px bar, not two stacked rows).
   const isNarrow1024 = useMediaQuery("(max-width: 1023px)");
@@ -547,7 +552,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
 
   // Only the Screener tab mounts the header controls; the other tabs keep the
   // compact single row and must not pay an empty second row below sm.
-  const showsHeaderControls = () => !isMarketTab() && !isFnoTab();
+  const showsHeaderControls = () => !isMarketTab() && !isFnoTab() && !isSwing52wTab();
 
   return (
     <Box className="h-full min-h-0 w-full flex flex-col overflow-hidden p-4">
@@ -569,15 +574,26 @@ export function ScreenerPage(props: ScreenerPageProps) {
           <Box className={`flex items-center gap-2 min-w-0 flex-1 overflow-hidden ${showsHeaderControls() ? "max-[639px]:w-full" : ""}`}>
             <Show when={isMarketTab()} fallback={
               <Show when={isFnoTab()} fallback={
-                <Select
-                  value={props.activeScreener}
-                  onChange={(v) => v && props.onScreenerChange(v)}
-                  data={screenerSelectData()}
-                  size="sm"
-                  w={148}
-                  data-testid="screener-select"
-                  aria-label="Screener"
-                />
+                <Show when={isSwing52wTab()} fallback={
+                  <Select
+                    value={props.activeScreener}
+                    onChange={(v) => v && props.onScreenerChange(v)}
+                    data={screenerSelectData()}
+                    size="sm"
+                    w={148}
+                    data-testid="screener-select"
+                    aria-label="Screener"
+                  />
+                }>
+                  <Text
+                    size="xs"
+                    fw={600}
+                    data-testid="swing52w-tab-label"
+                    className="w-[148px] flex-shrink-0 hidden md:block"
+                  >
+                    52W Swing (High / Low)
+                  </Text>
+                </Show>
               }>
                 <Text
                   size="xs"
@@ -601,7 +617,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
             }`}
             data-testid="screener-header-actions"
           >
-            <Show when={!isMarketTab() && !isFnoTab()}>
+            <Show when={showsHeaderControls()}>
               <ScreenerHeader
                 status={props.status}
                 isLoading={props.isLoading}
@@ -687,6 +703,23 @@ export function ScreenerPage(props: ScreenerPageProps) {
                     <SelectionBar onCompare={handleCompare} />
                   </Box>
                 </Paper>
+              </div>
+            </Match>
+            <Match when={isSwing52wTab()}>
+              <div
+                data-testid="swing52w-tab-panel"
+                class="min-w-0 min-h-0 overflow-hidden flex flex-1"
+              >
+                <Suspense fallback={<PanelFallback />}>
+                  <ErrorBoundary label="52W Swing screener">
+                    <Swing52wPanel
+                      provider={props.provider}
+                      mode={props.mode}
+                      onSymbolClick={props.onSymbolClick}
+                      onSymbolHover={props.onSymbolHover}
+                    />
+                  </ErrorBoundary>
+                </Suspense>
               </div>
             </Match>
             <Match when={isFnoTab()}>
