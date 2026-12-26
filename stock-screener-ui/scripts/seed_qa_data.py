@@ -2,6 +2,7 @@
 
 import os
 import sys
+import json
 import random
 from pathlib import Path
 from datetime import datetime, timedelta
@@ -11,6 +12,7 @@ import bcrypt
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from backtest.costs import calculate_trading_costs
+from trading.week52.swing_defaults import HighSwingDefaults, LowOptionsSwingDefaults
 from db.database import SessionLocal
 from db.models import User, StrategyConfig, BotConfig, bot_strategies, BacktestResult
 
@@ -293,7 +295,46 @@ STRATEGIES = [
         ),
         'params_json': '{"locked":true,"timeframe":1440,"days":2190,"lookback":252,"skip_recent":5,"rebalance_every":5,"top_k":10}',
     },
+    {
+        'name': '52W High Chaser — Full-Universe Gated',
+        'strategy_type': '52W_CHASER',
+        'template_name': '52W Chaser Template',
+        'description': (
+            'Locked full-universe cash-long alpha (base dist_high_pct<=3 | new_high; causal gates '
+            'dist_low_pct>=100 + vol_ratio20>=1.5 + gap_pct>=0.5 overnight open gap '
+            '100*(open[t]-close[t-1])/close[t-1]; SL2%/TP3%/max30 bars): '
+            'train +0.808%/trade, held-out +0.753%, full +0.801%, 9,729 trades, PF 1.84, WR 58.3% '
+            '(2,838 NSE_EQ symbols / 6Y, exact costs). NIFTY50 ablation: bars_since_touch>=3 and '
+            'rsi14<=75 helpful; ADX>=25 harmful (display-only). Do not tweak params.'
+        ),
+        'params_json': '{"locked":true,"proxy":false,"strategy_id":"52w_chaser","days":2190,"timeframe":1440,"window_bars":252,"entry_threshold_pct":3.0,"stop_loss_pct":2.0,"take_profit_pct":3.0,"max_holding_days":30,"enable_swing_gates":true,"dist_low_pct_min":100.0,"vol_ratio20_min":1.5,"overnight_gap_pct_min":0.5}',
+    },
+    {
+        'name': '52W Low Reversal — ATM CE Proxy (Options Only)',
+        'strategy_type': 'WEEK52_LOW_OPTIONS',
+        'template_name': '52W Chaser Template',
+        'description': (
+            'Locked options-only PROXY, NOT a filled option backtest: long ATM CE on causal '
+            '52w-low reversal (close <=3% above 252d low, rsi14<40, confirm close_up, rsi_rising, '
+            'mom5>0, vol_ratio20>=0.9, next-open, >=7 DTE, <=15d hold / 2x target) -> proxy '
+            '+Rs 6,874/lot (+46.94% premium), 55% WR, PF 2.463, 80 trades; train +Rs 6,174 / '
+            'held-out +Rs 7,063. Long PE continuation rejected. Data gap: 6Y option chains '
+            'unavailable locally (0 expired keys), so premium P&L is a proxy estimate, not '
+            'verified fills. Options only; never wire into a cash bot.'
+        ),
+        'params_json': '{"locked":true,"proxy":true,"options_only":true,"strategy_id":"WEEK52_LOW_OPTIONS","days":2190,"timeframe":1440,"window_bars":252,"dist_to_52w_low_pct_max":3.0,"rsi14_max":40.0,"confirm_close_up":true,"confirm_rsi_rising":true,"confirm_mom5_pos":true,"vol_ratio20_min":0.9,"entry_timing":"next_open","min_dte":7,"max_hold_days":15,"target_multiplier":2.0,"option_leg":"ATM_CE","pe_continuation_rejected":true,"proxy_pnl_per_lot_inr":6874,"proxy_premium_return_pct":46.94,"proxy_win_rate_pct":55.0,"proxy_profit_factor":2.463,"proxy_trades":80,"proxy_train_pnl_per_lot_inr":6174,"proxy_held_out_pnl_per_lot_inr":7063}',
+    },
 ]
+
+
+def _assert_swing_lock_contract():
+    """Locked variation params_json must come from the swing defaults single source."""
+    by_name = {entry['name']: entry for entry in STRATEGIES}
+    assert json.loads(by_name[HighSwingDefaults.lock_name]['params_json']) == HighSwingDefaults().lock_params()
+    assert json.loads(by_name[LowOptionsSwingDefaults.lock_name]['params_json']) == LowOptionsSwingDefaults().lock_params()
+
+
+_assert_swing_lock_contract()
 
 REMOVED_LOCKED_VARIATION_NAMES = (
     'EMA 9/21 C04 (1:2)',
@@ -774,6 +815,8 @@ def seed_qa_data(seed_journals: bool = False):
             '52W Target Swing',
             'DD Dip Band Overlay (NIFTY50)',
             '12M Momentum Rotation K10',
+            HighSwingDefaults.lock_name,
+            LowOptionsSwingDefaults.lock_name,
         }
         variations = {name: config for name, config in all_strategies.items()
                       if name in variation_names and name not in skip_bot}

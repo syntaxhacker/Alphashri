@@ -33,6 +33,8 @@ import numpy as np
 import pandas as pd
 
 from trading.week52.defaults import CHASER_ADX_MIN, CHASER_RSI_HI, CHASER_VOLUME_MULT, ChaserDefaults
+from trading.week52.math import pct_from_52w_low
+from trading.week52.swing_defaults import HighSwingDefaults
 from trading.week52_utils import Week52HighTracker  # noqa: F401  (tracker semantics reference)
 from trading.week52_utils import get_date_from_ns
 
@@ -68,7 +70,42 @@ def _resolve_params(params: Dict[str, Any]) -> Dict[str, Any]:
         "cooldown_days": int(params.get("cooldown_days", ChaserDefaults.cooldown_days)),
         "trade_size": int(params.get("trade_size", 100)),
         "enable_filters": bool(params.get("enable_filters", ChaserDefaults.enable_filters)),
+        # Absent flag means OFF (single source: HighSwingDefaults.enable_swing_gates).
+        # One-arg params.get keeps the canonical defaults-parity guard unchanged.
+        "enable_swing_gates": bool(
+            params.get("enable_swing_gates") or HighSwingDefaults.enable_swing_gates
+        ),
     }
+
+
+def _precalc_swing_gate_arrays(lows, volumes):
+    """Causal prior-252-session low (l252_prev) and shifted 20-session volume baseline."""
+    low_s = pd.Series(np.asarray(lows, dtype=float))
+    vol_s = pd.Series(np.asarray(volumes, dtype=float))
+    return (
+        low_s.rolling(window=HighSwingDefaults.window_bars, min_periods=1).min().shift(1).to_numpy(dtype=float),
+        vol_s.rolling(window=20).mean().shift(1).to_numpy(dtype=float),
+    )
+
+
+def _swing_gates_pass(low_252_prev, vol_avg20, volume, close_price, open_price, prev_close) -> bool:
+    """Locked Phase-1 causal gates; all inputs use bars <= signal."""
+    if not (
+        np.isfinite(low_252_prev) and low_252_prev > 0
+        and np.isfinite(vol_avg20) and vol_avg20 > 0
+        and np.isfinite(prev_close) and prev_close > 0
+    ):
+        return False
+    dist_low_pct = pct_from_52w_low(float(low_252_prev), close_price)
+    vol_ratio20 = float(volume) / float(vol_avg20)
+    # Overnight open gap (high_engine.py:_compute_indicators, run_sweep.py):
+    # 100*(open[t] - close[t-1]) / close[t-1] >= 0.5%.
+    overnight_gap_pct = 100.0 * (float(open_price) - float(prev_close)) / float(prev_close)
+    return (
+        dist_low_pct >= HighSwingDefaults.dist_low_pct_min
+        and vol_ratio20 >= HighSwingDefaults.vol_ratio20_min
+        and overnight_gap_pct >= HighSwingDefaults.overnight_gap_pct_min
+    )
 
 
 def _precalc_filter_arrays(highs, lows, closes, volumes):
@@ -100,11 +137,17 @@ class Week52ChaserCandleAdapter:
 
         highs = np.asarray(candles.high, dtype=float)
         lows = np.asarray(candles.low, dtype=float)
+        opens = np.asarray(candles.open, dtype=float)
         closes = np.asarray(candles.close, dtype=float)
         volumes = np.asarray(candles.volume, dtype=float)
         ts_ns = np.asarray(candles.ts_ns)
 
         enable_filters = p["enable_filters"]
+        enable_swing_gates = p["enable_swing_gates"]
+        if enable_swing_gates:
+            low_252_arr, swing_vol_avg_arr = _precalc_swing_gate_arrays(lows, volumes)
+        else:
+            low_252_arr = swing_vol_avg_arr = None
         # UTC calendar date per bar, exactly as get_date_from_ns(ts_ns[i]).date():
         # integer day arithmetic on the UTC nanoseconds (independent of the
         # index tz, which direct CandleData construction does not normalise).
@@ -230,7 +273,18 @@ class Week52ChaserCandleAdapter:
             if not in_position and not in_cooldown:
                 distance_to_52w_pct = ((high_52w - close_price) / close_price) * 100
                 if distance_to_52w_pct <= p["entry_threshold_pct"]:
-                    if not enable_filters or filters_pass(i, bar_dates[i]):
+                    gates_ok = (
+                        not enable_swing_gates
+                        or _swing_gates_pass(
+                            low_252_arr[i],
+                            swing_vol_avg_arr[i],
+                            volumes[i],
+                            close_price,
+                            opens[i],
+                            closes[i - 1],
+                        )
+                    )
+                    if gates_ok and (not enable_filters or filters_pass(i, bar_dates[i])):
                         entry_price = close_price
                         entry_52w_high = float(high_52w)
                         highest_since_entry = close_price

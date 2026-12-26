@@ -31,6 +31,7 @@ from trading.week52_utils import Week52HighTracker
 # page only exposes `enable_filters` (default False here, in get_params(), and
 # in the generator). See trading.week52.defaults for the ablation rationale.
 from trading.week52.defaults import ChaserDefaults
+from trading.week52.swing_defaults import HighSwingDefaults
 
 from backtest.adapters import get_adapter, register_adapter
 from backtest.adapters.week52_chaser import Week52ChaserCandleAdapter
@@ -103,6 +104,11 @@ def run_single_stock_backtest(args):
         cooldown_days = int(params.get('cooldown_days', ChaserDefaults.cooldown_days))
         trade_size = int(params.get('trade_size', 100))
         enable_filters = bool(params.get('enable_filters', ChaserDefaults.enable_filters))
+        # Opt-in Phase-1 swing gates default OFF (HighSwingDefaults.enable_swing_gates)
+        # so every existing backtest golden stays exact.
+        enable_swing_gates = bool(
+            params.get('enable_swing_gates') or HighSwingDefaults.enable_swing_gates
+        )
         include_costs = bool(params.get('include_costs', True))
 
         to_date, from_date, _fetch_days = get_52w_backtest_dates(days)
@@ -140,6 +146,7 @@ def run_single_stock_backtest(args):
             'cooldown_days': cooldown_days,
             'trade_size': trade_size,
             'enable_filters': enable_filters,
+            'enable_swing_gates': enable_swing_gates,
         }
         from backtest.adapters import validate_trades
 
