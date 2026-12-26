@@ -2,7 +2,7 @@
   "feature": "chart-tooltips-dark",
   "route": "/sector",
   "routeLabel": "Frames span the /agri, /paper, /options, /sector and /screener routes; /sector is the index route for this evidence set.",
-  "head": "8155263f183443066e2c6de13c21644b3034a62a",
+  "head": "2827f204d10db9eaaee37db093b81f335fd821b6",
   "viewports": [
     1600,
     390

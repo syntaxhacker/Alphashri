@@ -5,13 +5,18 @@ Volume, change, sector, market_cap, RSI and other live params are enriched via t
 TradingView scanner query (set_tickers on the exact candidate symbols) so the screener output
 has rich columns like the other TV-based screeners.
 """
-from datetime import datetime
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pandas as pd
 
 import config
 from api.tv import get_scanner_data
 from api.upstox_token import get_upstox_token
+from chart_patterns._ist_date import ist_session_date
 from db.database import SessionLocal
 
+from . import screener_52w_swing as swing
 from trading.week52.config import (
     LEGACY_NEAR_HIGH_BAND_MULTIPLIER,
     enrich_top_n,
@@ -53,6 +58,270 @@ SKELETON_WARNING = (
     '52-week closes. Volume filters (min_volume_m, min_turnover_cr) are pending, '
     'so this list can shrink on the next refresh.'
 )
+
+#: Bounded per-request 1D candle enrichment through the existing CachedUpstoxClient
+#: disk cache; symbols beyond the cap are reported as unverified, never as zeros.
+SWING_ENRICH_CAP = 120
+SWING_LOOKBACK_CALENDAR_DAYS = 480
+STALE_AFTER_CALENDAR_DAYS = 7
+_DELAY_LABEL = 'EOD daily bars (delayed; not live quotes)'
+
+
+def _load_nse_eq_universe() -> set[str] | None:
+    """Full NSE_EQ / instrument_type=EQ cash-equity universe, no price cap.
+
+    Uses the canonical instrument master (same source as the 52W range batch),
+    falling back to the DB ``Instrument`` table's ``INE%`` ISIN filter. Returns
+    None when neither source exists so the stored full-universe range snapshot
+    stays usable instead of silently emptying the screener.
+    """
+    path = Path(__file__).resolve().parents[3] / 'upstox_trader' / 'config_and_utils' / 'nse_instruments.json'
+    if path.exists():
+        try:
+            import json
+
+            with open(path, encoding='utf-8') as fh:
+                data = json.load(fh)
+            symbols = {
+                str(item.get('trading_symbol') or '').strip().upper()
+                for item in data
+                if item.get('segment') == 'NSE_EQ' and item.get('instrument_type') == 'EQ'
+            }
+            symbols.discard('')
+            if symbols:
+                return symbols
+        except Exception:
+            pass
+    try:
+        from db.models.instrument import Instrument
+
+        db = SessionLocal()
+        try:
+            rows = (
+                db.query(Instrument.trading_symbol)
+                .filter(Instrument.segment == 'NSE_EQ', Instrument.isin.like('INE%'))
+                .all()
+            )
+            symbols = {str(r[0]).strip().upper() for r in rows if r[0]}
+            if symbols:
+                return symbols
+        finally:
+            db.close()
+    except Exception:
+        pass
+    return None
+
+
+def _swing_1d_frame(symbol: str, api=None):
+    """One causal 1D Upstox candle frame via the existing CachedUpstoxClient disk cache."""
+    try:
+        from backtest.utils import CachedUpstoxClient, get_upstox_client_from_db
+        from market_feed import frame as feed_frame
+
+        if api is None:
+            client, _err = get_upstox_client_from_db(quiet=True)
+            if client is None:
+                return None
+            api = client
+        elif not isinstance(api, CachedUpstoxClient):
+            api = CachedUpstoxClient(api)
+        today = datetime.now(config.IST).date()
+        return feed_frame(
+            symbol,
+            '1D',
+            from_date=(today - timedelta(days=SWING_LOOKBACK_CALENDAR_DAYS)).isoformat(),
+            to_date=today.isoformat(),
+            daily_only=True,
+            max_lag_sessions=0,
+            api_client=api,
+        )
+    except Exception:
+        return None
+
+
+def _range_updated_at(ranges: dict | None, symbols: list[str]) -> str | None:
+    stamps = []
+    for sym in symbols:
+        info = ranges.get(sym) if ranges else None
+        ts = info.get('updated_at') if isinstance(info, dict) else None
+        if isinstance(ts, str) and ts:
+            stamps.append(ts)
+        elif hasattr(ts, 'isoformat'):
+            stamps.append(ts.isoformat())
+    return max(stamps) if stamps else None
+
+
+def _honesty_meta(ranges: dict | None, symbols: list[str], as_of: str | None,
+                  enriched: int, stale_reason: str | None = None) -> dict:
+    range_updated_at = _range_updated_at(ranges, symbols)
+    stale = as_of is None or stale_reason is not None
+    if not stale:
+        try:
+            lag = (datetime.now(config.IST).date() - datetime.strptime(as_of, '%Y-%m-%d').date()).days
+            stale = lag > STALE_AFTER_CALENDAR_DAYS
+        except (TypeError, ValueError):
+            stale = True
+    return {
+        'source': 'upstox',
+        'feed': 'stock_level_book:1D',
+        'as_of': as_of,
+        'range_updated_at': range_updated_at,
+        'delay_label': _DELAY_LABEL,
+        'latency_seconds': None,
+        'delayed': True,
+        'quotes_live': False,
+        'update_mode': 'delayed',
+        'available': bool(ranges) and not (stale_reason and enriched == 0),
+        'stale': stale,
+        'stale_reason': stale_reason,
+    }
+
+
+def _swing_candidate_order(rows: list[dict], screener: str, cap: int) -> list[str]:
+    """Closest-to-extreme rows first so bounded enrichment covers the strongest setups."""
+    key = 'to_52w_high' if screener == '52w_high' else 'from_52w_low_pct'
+    ordered = sorted(
+        rows,
+        key=lambda r: _to_float(r.get(key), 999.0),
+    )
+    return [str(r['symbol']) for r in ordered[:cap] if r.get('symbol')][:cap]
+
+
+def _attach_swing_data(data: dict, screener: str, ranges: dict | None,
+                       api=None, frame_loader=None) -> None:
+    """Attach causal indicators, gates, section labels and honesty fields in place."""
+    is_high = screener == '52w_high'
+    section = swing.HIGH_SECTION if is_high else swing.LOW_SECTION
+    trade_expression = swing.HIGH_TRADE_EXPRESSION if is_high else swing.LOW_TRADE_EXPRESSION
+    evaluator = swing.evaluate_high_gate if is_high else swing.evaluate_low_gate
+    thresholds = {
+        'dist_high_pct_max': swing.HIGH_DIST_HIGH_PCT_MAX,
+        'dist_low_pct_min': swing.HIGH_DIST_LOW_PCT_MIN,
+        'vol_ratio20_min': swing.HIGH_VOL_RATIO20_MIN,
+        'gap_pct_min': swing.HIGH_GAP_PCT_MIN,
+        'low_dist_low_pct_max': swing.LOW_DIST_LOW_PCT_MAX,
+        'low_rsi14_max': swing.LOW_RSI14_MAX,
+        'low_vol_ratio20_min': swing.LOW_VOL_RATIO20_MIN,
+        'turnover20_min_inr': swing.MIN_TURNOVER20_INR,
+    } if is_high else {
+        'dist_low_pct_max': swing.LOW_DIST_LOW_PCT_MAX,
+        'rsi14_max': swing.LOW_RSI14_MAX,
+        'vol_ratio20_min': swing.LOW_VOL_RATIO20_MIN,
+        'mom5_min': 0.0,
+        'turnover20_min_inr': swing.MIN_TURNOVER20_INR,
+    }
+    rule = swing.HIGH_RULE if is_high else swing.LOW_RULE
+    universe = _load_nse_eq_universe()
+    rows = data.get('approaching', []) + data.get('touched', [])
+    universe_excluded = (
+        [str(r['symbol']) for r in rows if r.get('symbol') and r['symbol'] not in universe]
+        if universe is not None else []
+    )
+    in_universe = [r for r in rows if universe is None or r.get('symbol') in universe]
+    loader = frame_loader or _swing_1d_frame
+    symbols = _swing_candidate_order(in_universe, screener, SWING_ENRICH_CAP)
+    frames: dict[str, object] = {}
+    for sym in symbols:
+        try:
+            df = loader(sym, api)
+        except Exception:
+            df = None
+        if df is not None and not getattr(df, 'empty', True):
+            frames[sym] = df
+
+    session_dates = [
+        d for df in frames.values()
+        if isinstance(getattr(df, 'index', None), pd.DatetimeIndex)
+        and (d := ist_session_date(df.index[-1])) is not None
+    ]
+    as_of = max(session_dates) if session_dates else None
+    stale_reason = None
+    if not frames:
+        stale_reason = 'Causal 1D candle enrichment unavailable; indicators are null, not zero.'
+    elif as_of is None:
+        stale_reason = 'Session date could not be derived from 1D bar timestamps.'
+    honesty = _honesty_meta(ranges, [str(r.get('symbol') or '') for r in rows], as_of,
+                            len(frames), stale_reason)
+    data.update(honesty)
+    data['section'] = section
+    data['trade_expression'] = trade_expression
+    data['instrument'] = 'CASH_EQ_LONG' if is_high else 'OPTIONS_ONLY'
+    data['cash_long_signal'] = is_high
+    data['signal_side'] = 'LONG_CASH_EQ' if is_high else 'LONG_ATM_CE'
+    data['allowed_instruments'] = ['NSE_EQ_EQ_CASH'] if is_high else ['ATM_CE']
+    if not is_high:
+        data['forbidden_instruments'] = ['CASH_EQ_LONG', 'SHORT_STOCK', 'LONG_PE_CONTINUATION']
+    data['expectancy_evidence'] = (
+        swing.high_expectancy_evidence() if is_high else swing.low_expectancy_evidence()
+    )
+    data['swing_enriched_count'] = len(frames)
+    data['swing_enrich_cap'] = SWING_ENRICH_CAP
+    data['liquidity_excluded_count'] = 0
+    data['universe'] = {
+        'segment': 'NSE_EQ',
+        'instrument_type': 'EQ',
+        'price_cap': None,
+        'filter_available': universe is not None,
+        'universe_size': len(universe) if universe is not None else None,
+        'universe_excluded_count': len(universe_excluded),
+        'universe_excluded_symbols': universe_excluded[:50],
+    }
+
+    qualified = []
+    gates = []
+    for row in rows:
+        sym = str(row.get('symbol') or '')
+        df = frames.get(sym)
+        if df is not None:
+            indicators = swing.compute_swing_indicators(df, as_of=as_of)
+            gate = evaluator(indicators, swing.compute_swing_signals(df, as_of=as_of))
+            row['price_as_of'] = as_of
+        else:
+            indicators = {key: None for key in swing.INDICATOR_KEYS}
+            gate = {
+                'passed': False,
+                'rule': rule,
+                'thresholds': dict(thresholds),
+                'reasons': ['causal_1d_frame_unavailable'],
+                'signals': {'new_high': None, 'close_up': None, 'rsi_rising': None,
+                            'adx_display_only': True},
+            }
+            if not is_high:
+                gate['rejected_alternative'] = 'LONG_PE_BREAKDOWN_CONTINUATION'
+                gate['instrument'] = 'OPTIONS_ONLY_LONG_ATM_CE'
+        turnover = indicators.get('turnover20')
+        tradable = turnover is not None and turnover >= swing.MIN_TURNOVER20_INR
+        if not tradable:
+            data['liquidity_excluded_count'] += 1
+            gate['passed'] = False
+            if turnover is not None:
+                gate['reasons'].append(
+                    f'turnover20_inr={turnover:.2f} fails >= {swing.MIN_TURNOVER20_INR:g}'
+                )
+        row['indicators'] = indicators
+        row['swing_gate'] = gate
+        row['section'] = section
+        row['trade_expression'] = trade_expression
+        row['tradable'] = tradable
+        gates.append(gate)
+        if gate['passed'] and tradable:
+            qualified.append(row)
+
+    qualified.sort(
+        key=lambda r: (_to_float(r.get('to_52w_high'), 999.0) if is_high
+                       else _to_float(r.get('from_52w_low_pct'), 999.0))
+    )
+    data['qualified'] = qualified
+    data['swing_gate'] = {
+        'passed': bool(qualified),
+        'rule': rule,
+        'thresholds': dict(thresholds),
+        'reasons': [
+            f'{len(qualified)} qualified out of {len(rows)} candidates '
+            f'({len(frames)} causal 1D frames enriched, '
+            f"{data['liquidity_excluded_count']} below turnover20 floor)"
+        ],
+    }
 
 
 def _pending_skeleton_filters(profile_filters) -> list[str]:
@@ -548,9 +817,10 @@ def build_52w_skeleton_data(profile_filters=None, provider='upstox', mode='histo
     _sort_touched(touched)
     _attach_rationales(screener, approaching + touched)
 
-    return {
+    data = {
         'approaching': approaching,
         'touched': touched,
+        'qualified': [],
         'last_updated': datetime.now(config.IST).isoformat(),
         'provider': provider,
         'mode': mode,
@@ -561,6 +831,22 @@ def build_52w_skeleton_data(profile_filters=None, provider='upstox', mode='histo
         'pending_filters': _pending_skeleton_filters(profile_filters),
         'touched_gap_pct': touched_gap_pct,
     }
+    data.update(_honesty_meta(ranges, [r['symbol'] for r in approaching + touched], None, 0,
+                              'Cold-start skeleton: causal 1D indicators not yet computed.'))
+    data.update({
+        'section': swing.HIGH_SECTION,
+        'trade_expression': swing.HIGH_TRADE_EXPRESSION,
+        'instrument': 'CASH_EQ_LONG',
+        'cash_long_signal': True,
+        'signal_side': 'LONG_CASH_EQ',
+        'allowed_instruments': ['NSE_EQ_EQ_CASH'],
+        'expectancy_evidence': swing.high_expectancy_evidence(),
+        'swing_enriched_count': 0,
+        'swing_enrich_cap': SWING_ENRICH_CAP,
+        'liquidity_excluded_count': 0,
+    })
+    _attach_swing_data(data, screener, ranges, frame_loader=lambda *_a, **_kw: None)
+    return data
 
 
 def fetch_52w_high_data(provider='upstox', mode='historical', profile_filters=None):
@@ -571,17 +857,33 @@ def fetch_52w_high_data(provider='upstox', mode='historical', profile_filters=No
 
     ranges = load_all_52w_ranges()
     if not ranges:
-        return {
+        reason = 'No 52-week range data. Run scripts/compute_52w_ranges_upstox.py --redis.'
+        data = {
             'approaching': [],
             'touched': [],
+            'qualified': [],
             'last_updated': datetime.now(config.IST).isoformat(),
             'provider': provider,
             'mode': mode,
             'screener': screener,
             'profile_meta': profile_meta,
             'summary': [],
-            'warning': 'No 52-week range data. Run scripts/compute_52w_ranges_upstox.py --redis.',
+            'warning': reason,
         }
+        data.update(_honesty_meta(ranges, [], None, 0, reason))
+        data.update({
+            'section': swing.HIGH_SECTION,
+            'trade_expression': swing.HIGH_TRADE_EXPRESSION,
+            'instrument': 'CASH_EQ_LONG',
+            'cash_long_signal': True,
+            'signal_side': 'LONG_CASH_EQ',
+            'allowed_instruments': ['NSE_EQ_EQ_CASH'],
+            'expectancy_evidence': swing.high_expectancy_evidence(),
+            'swing_enriched_count': 0,
+            'swing_enrich_cap': SWING_ENRICH_CAP,
+            'liquidity_excluded_count': 0,
+        })
+        return data
 
     max_gap = _to_float(
         profile_filters.get('max_52w_gap') if profile_filters else None,
@@ -679,6 +981,7 @@ def fetch_52w_high_data(provider='upstox', mode='historical', profile_filters=No
 
     _attach_rationales(screener, data['approaching'] + data['touched'])
     data['summary'] = _summary_items_for(screener, data['approaching'], data['touched'])
+    _attach_swing_data(data, screener, ranges, api=api)
     return data
 
 
@@ -778,18 +1081,35 @@ def fetch_52w_low_data(provider='upstox', mode='historical', profile_filters=Non
 
     ranges = load_all_52w_ranges()
     if not ranges:
-        return {
+        reason = 'No 52-week range data. Run scripts/compute_52w_ranges_upstox.py --redis.'
+        data = {
             'approaching': [],
             'touched': [],
+            'qualified': [],
             'last_updated': datetime.now(config.IST).isoformat(),
             'provider': provider,
             'mode': mode,
             'screener': screener,
             'profile_meta': profile_meta,
             'summary': [],
-            'warning': 'No 52-week range data. Run scripts/compute_52w_ranges_upstox.py --redis.',
+            'warning': reason,
             'touched_gap_pct': touched_gap_pct,
         }
+        data.update(_honesty_meta(ranges, [], None, 0, reason))
+        data.update({
+            'section': swing.LOW_SECTION,
+            'trade_expression': swing.LOW_TRADE_EXPRESSION,
+            'instrument': 'OPTIONS_ONLY',
+            'cash_long_signal': False,
+            'signal_side': 'LONG_ATM_CE',
+            'allowed_instruments': ['ATM_CE'],
+            'forbidden_instruments': ['CASH_EQ_LONG', 'SHORT_STOCK', 'LONG_PE_CONTINUATION'],
+            'expectancy_evidence': swing.low_expectancy_evidence(),
+            'swing_enriched_count': 0,
+            'swing_enrich_cap': SWING_ENRICH_CAP,
+            'liquidity_excluded_count': 0,
+        })
+        return data
 
     candidates = []
     for symbol, info in ranges.items():
@@ -855,7 +1175,7 @@ def fetch_52w_low_data(provider='upstox', mode='historical', profile_filters=Non
         )
     )
 
-    return {
+    data = {
         'approaching': approaching,
         'touched': touched,
         'last_updated': datetime.now(config.IST).isoformat(),
@@ -867,6 +1187,8 @@ def fetch_52w_low_data(provider='upstox', mode='historical', profile_filters=Non
         'warning': None,
         'touched_gap_pct': touched_gap_pct,
     }
+    _attach_swing_data(data, screener, ranges)
+    return data
 
 
 def _enrich_with_tv_scanner_data(stocks: list[dict]) -> None:

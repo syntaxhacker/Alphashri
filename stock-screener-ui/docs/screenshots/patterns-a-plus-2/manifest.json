@@ -1,7 +1,7 @@
 {
   "feature": "patterns-a-plus-2",
   "route": "/patterns",
-  "head": "8155263f183443066e2c6de13c21644b3034a62a",
+  "head": "2827f204d10db9eaaee37db093b81f335fd821b6",
   "viewports": [1600],
   "sha256": {
     "all-timeframes-after-1600.png": "f90187476eabb7e5b44c0ae025a2f095cec912211406c619cf18658b8bc34af2",
