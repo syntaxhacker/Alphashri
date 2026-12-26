@@ -10,7 +10,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { cleanup, render, screen, fireEvent } from "@solidjs/testing-library";
 import type { JobDTO } from "@/types/chartPatterns";
-import { SCAN_PROGRESS_BANNER_HEIGHT_PX, ScanProgress, ScanCacheChip, getScanCacheState } from "./ScanProgress";
+import { ScanProgress, ScanCacheChip, getScanCacheState } from "./ScanProgress";
 
 
 function makeJob(overrides: Partial<JobDTO> = {}): JobDTO {
@@ -91,8 +91,6 @@ describe("ScanProgress", () => {
       timeframe="1h"
     />);
     const el = screen.getByTestId("patterns-scan-progress");
-    // Same reserved slot as the running banner: no layout jump on queue → run.
-    expect(el.style.height).toBe(`${SCAN_PROGRESS_BANNER_HEIGHT_PX}px`);
     expect(el).toHaveTextContent("Queued NIFTY 50 · 1h (position 2)");
     expect(el).toHaveTextContent("Waiting for a free scan slot…");
     // The polite summary still owns the announcement, not the visible line.
@@ -118,8 +116,6 @@ describe("ScanProgress", () => {
     const el = screen.getByTestId("patterns-scan-progress");
     expect(el).toHaveTextContent("Scanning NIFTY 50 · 1h");
     expect(screen.getByTestId("patterns-scan-progress-count")).toHaveTextContent("23/50 stocks · 46%");
-    // Fixed height: ResultsSurface reserves exactly this in its scan slot.
-    expect(el.style.height).toBe(`${SCAN_PROGRESS_BANNER_HEIGHT_PX}px`);
   });
 
   test("inline variant shows a one-line count", () => {

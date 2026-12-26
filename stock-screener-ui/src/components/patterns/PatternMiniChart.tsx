@@ -17,6 +17,7 @@ import { formatChartPrice } from "./chartFormat";
 import { formatConfidence } from "./patternAnatomy";
 import { formatIstDateStamp } from "./datetime";
 import { loadEchartsMini } from "@/utils/loadEcharts";
+import { prefersReducedMotion } from "@/utils/motion";
 
 export interface PatternMiniChartProps {
   hit: PatternHitDTO;
@@ -311,11 +312,6 @@ export function buildMiniCandleGeometry(
 
 interface MiniAnimation {
   cancel?: () => void;
-}
-
-function prefersReducedMotion(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 /**

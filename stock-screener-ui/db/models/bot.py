@@ -1,7 +1,7 @@
 import json
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Table, UniqueConstraint
+from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Table, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -124,6 +124,7 @@ class StrategyConfig(Base):
     screener_profiles = Column(String(500), nullable=True)  # JSON array: '["trending", "near_52w_breakout"]'
     custom_watchlist = Column(String(2000), nullable=True)  # JSON array: '["RELIANCE", "HDFCBANK"]'
     scan_interval_secs = Column(Integer, default=5, server_default="5")
+    params_json = Column(Text, nullable=True)
 
     brokerage_pct = Column(Float, default=_canonical_cost_default("BROKERAGE_PCT"))
     min_brokerage = Column(Float, default=_canonical_cost_default("MIN_BROKERAGE"))
@@ -190,6 +191,7 @@ class StrategyConfig(Base):
             "min_market_range_pct": getattr(self, 'min_market_range_pct', 1.0),
             "stock_ma50_filter": getattr(self, 'stock_ma50_filter', False),
             "scan_interval_secs": self.scan_interval_secs,
+            "params_json": json.loads(self.params_json) if self.params_json else {},
             "brokerage_pct": self.brokerage_pct,
             "min_brokerage": self.min_brokerage,
             "stt_pct": self.stt_pct,
@@ -332,6 +334,9 @@ class BacktestResult(Base):
     results_json = Column(String, nullable=False)
     totals_json = Column(String, nullable=False)
     chart_data_json = Column(String, nullable=True)
+    candles_json = Column(String, nullable=True)
+    built_chart_data_json = Column(String, nullable=True)
+    run_meta_json = Column(String, nullable=True)
 
     created_at = Column(DateTime, server_default=func.now())
 
@@ -344,6 +349,7 @@ class BacktestResult(Base):
         import json
         data = {
             "id": self.uuid,
+            "saved_uuid": self.uuid,
             "user_id": self.user_id,
             "strategy_id": self.strategy_id,
             "strategy_name": self.strategy_name,
@@ -366,5 +372,13 @@ class BacktestResult(Base):
             data["totals"] = json.loads(self.totals_json)
             if self.chart_data_json:
                 data["chart_data"] = json.loads(self.chart_data_json)
+            if self.candles_json:
+                data["candles"] = json.loads(self.candles_json)
+            if self.built_chart_data_json:
+                data["built_chart_data"] = json.loads(self.built_chart_data_json)
+            if self.run_meta_json:
+                meta = json.loads(self.run_meta_json)
+                if isinstance(meta, dict):
+                    data.update(meta)
 
         return data

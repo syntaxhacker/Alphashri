@@ -171,21 +171,13 @@ async function installMocks(context, fixtures) {
   );
   // The catch-all `{}` above is not a LevelBook: the chart page reads
   // `levelBook().levels`, so a shapeless body crashes the route before the
-  // chart mounts. Serve a valid empty book (no levels) like the backend does
-  // for a symbol with no fused levels.
-  await context.route("**/api/levels/**", (route) =>
+  // chart mounts. A 404 lets fetchLevelBook return null and engage its
+  // negative-miss cache; `*` also avoids swallowing `/api/levels/bulk/week52`.
+  await context.route("**/api/levels/*", (route) =>
     route.fulfill({
-      status: 200,
+      status: 404,
       contentType: "application/json",
-      body: JSON.stringify({
-        schema_version: 1,
-        symbol: fixtures.symbol,
-        timeframe: DEFAULT_TF,
-        as_of: fixtures.as_of,
-        spot: null,
-        sources: [],
-        levels: [],
-      }),
+      body: JSON.stringify({ detail: "no LevelBook in chart perf fixture" }),
     }),
   );
   await context.route("**/api/chart-patterns/timeframes**", (route) =>

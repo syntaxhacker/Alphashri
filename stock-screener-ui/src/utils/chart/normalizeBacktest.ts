@@ -94,7 +94,7 @@ export interface BacktestNormalizeInput {
       levels?: Array<{ date?: string; value: number }>;
       value?: number;
     }>;
-    ema_series?: Array<{ label: string; color: string; data: number[] }>;
+    ema_series?: Array<{ label: string; color: string; data: (number | null)[] }>;
   };
   rsi?: { period: number; data: (number | null)[] };
 }
@@ -203,14 +203,16 @@ export function normalizeBacktest(
   const emaData = data.visuals?.ema_series?.map((e) => ({
     label: e.label,
     color: e.color,
-    data: e.data as (number | null)[],
+    data: e.data,
   }));
 
   if (emaData && emaData.length > 0) {
-    const emaLen = emaData[0].data.length;
-    if (emaLen !== rawCandles.length) {
-      emaData.length = 0;
-    }
+    // Every plotted EMA shares the candle x-axis; a single misaligned series
+    // (e.g. stale native-length visuals on a resampled timeframe) blanks them all.
+    const aligned = emaData.every(
+      (e) => Array.isArray(e.data) && e.data.length === rawCandles.length,
+    );
+    if (!aligned) emaData.length = 0;
   }
 
   const markLines: MarkLineData[] = [];

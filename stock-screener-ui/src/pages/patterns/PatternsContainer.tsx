@@ -20,6 +20,7 @@ import {
   DEFAULT_TIMEFRAME,
   CUSTOM_UNIVERSE,
   DEFAULT_PATTERN_FILTERS,
+  isKnownPatternUniverse,
 } from "@/state/chartPatterns";
 import {
   parsePatternParams,
@@ -47,6 +48,13 @@ const PATTERN_PARAM_KEYS = [
   "family",
   "direction",
   "status",
+  // Compact plural aliases on parse: delete them on write so canonicalization
+  // never leaves stale duplicate params alongside the singular reps.
+  "patterns",
+  "families",
+  "directions",
+  "statuses",
+  "symbols",
   "setup",
   "quality",
   "within",
@@ -309,7 +317,10 @@ export function PatternsContainer() {
     // defer their loads, so hydration/popstate fetches only the final query
     // instead of one pair per adopted field.
     batchSelectionLoads(() => {
-      if (p.universe && p.universe !== universe()) selectUniverse(p.universe);
+      const universeKnown =
+        universes().length === 0 ||
+        isKnownPatternUniverse(p.universe, universes(), getChartPatternsState().defaultUniverse);
+      if (p.universe && universeKnown && p.universe !== universe()) selectUniverse(p.universe);
       if (p.timeframes) {
         if (!filterValuesEqual(selectedTimeframes() ?? [timeframe()], p.timeframes)) {
           selectTimeframes(p.timeframes);
@@ -395,7 +406,14 @@ export function PatternsContainer() {
         p.timeframes && catalogIds
           ? p.timeframes.filter((id) => catalogIds.has(id))
           : p.timeframes;
-      const universeOk = !p.universe || state.universe === p.universe;
+      // An unknown parsed universe (with the registry loaded) is treated as
+      // satisfied by the default so URL writes can canonicalize it away.
+      const parsedUniverseInvalid =
+        !!p.universe &&
+        universes().length > 0 &&
+        !isKnownPatternUniverse(p.universe, universes(), getChartPatternsState().defaultUniverse);
+      const universeOk =
+        parsedUniverseInvalid || !p.universe || state.universe === p.universe;
       const timeframeOk =
         !p.timeframe ||
         state.timeframe === p.timeframe ||

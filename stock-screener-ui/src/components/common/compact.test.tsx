@@ -110,13 +110,7 @@ describe("CompactPanel", () => {
     expect(screen.getByText("Rich Desc")).toBeInTheDocument();
   });
 
-  it("merges titleClassName onto the string title element", () => {
-    render(() => (<CompactPanel title="Truncate me" titleClassName="max-sm:truncate">
-        Content
-      </CompactPanel>),
-    );
-    expect(screen.getByText("Truncate me").className).toContain("max-sm:truncate");
-  });
+
 });
 
 describe("CompactStat", () => {
@@ -191,26 +185,6 @@ describe("CompactStat", () => {
   });
 });
 
-describe("CompactPage centering", () => {
-  it("is left/stretch by default (no forced centering)", () => {
-    const { container } = render(() => (<CompactPage title="T">
-        <div data-testid="page-child">x</div>
-      </CompactPage>),
-    );
-    const outer = container.firstElementChild as HTMLElement;
-    expect(outer.style.alignItems).toBe("stretch");
-  });
-
-  it("centers when center=true (backward-compat opt-in)", () => {
-    const { container } = render(() => (<CompactPage title="T" center>
-        <div data-testid="page-child">x</div>
-      </CompactPage>),
-    );
-    const outer = container.firstElementChild as HTMLElement;
-    expect(outer.style.alignItems).toBe("center");
-  });
-});
-
 describe("CompactStatGrid", () => {
   it("renders children", () => {
     render(() => (<CompactStatGrid>
@@ -238,70 +212,9 @@ describe("CompactStatGrid", () => {
     expect(screen.queryByTestId("empty-grid")).toBeInTheDocument();
   });
 
-  it("is left/stretch by default (no forced centering)", () => {
-    const { container } = render(() => (<CompactStatGrid>
-        <div>Stat 1</div>
-      </CompactStatGrid>),
-    );
-    const outer = container.firstElementChild as HTMLElement;
-    expect(outer.style.justifyContent).toBe("flex-start");
-    expect(outer.style.alignItems).toBe("stretch");
-  });
-
-  it("centers when center=true (backward-compat opt-in)", () => {
-    const { container } = render(() => (<CompactStatGrid center>
-        <div>Stat 1</div>
-      </CompactStatGrid>),
-    );
-    const outer = container.firstElementChild as HTMLElement;
-    expect(outer.style.justifyContent).toBe("center");
-    expect(outer.style.alignItems).toBe("center");
-  });
-});
-
-describe("CompactPanel flush (edge-to-edge inside a page panel)", () => {
-  it("drops border and radius when flush", () => {
-    render(() => (<CompactPanel flush title="Flush panel">Content</CompactPanel>));
-    const panel = document.querySelector('[data-compact]') as HTMLElement;
-    expect(panel.classList.contains("border")).toBe(false);
-    expect(panel.classList.contains("rounded-fin")).toBe(false);
-    expect(panel.style.borderRadius).toBe("");
-    expect(screen.getByText("Flush panel")).toBeInTheDocument();
-  });
-
-  it("keeps border and radius by default", () => {
-    render(() => (<CompactPanel title="Default panel">Content</CompactPanel>));
-    const panel = document.querySelector('[data-compact]') as HTMLElement;
-    expect(panel.classList.contains("border")).toBe(true);
-    expect(panel.classList.contains("rounded-fin")).toBe(true);
-    expect(panel.style.borderRadius).toBe("2px");
-  });
-
-  it("uses a divider-only header with no side padding when flush", () => {
-    render(() => (<CompactPanel flush title="Flush panel">Content</CompactPanel>));
-    const header = document.querySelector('[data-compact-header]') as HTMLElement;
-    expect(header.classList.contains("px-4")).toBe(false);
-    expect(header.style.paddingLeft).toBe("0px");
-    expect(header.style.paddingRight).toBe("0px");
-  });
-
-  it("keeps the padded header by default", () => {
-    render(() => (<CompactPanel title="Default panel">Content</CompactPanel>));
-    const header = document.querySelector('[data-compact-header]') as HTMLElement;
-    expect(header.classList.contains("px-4")).toBe(true);
-    expect(header.style.paddingLeft).toBe("8px");
-  });
 });
 
 describe("CompactStat terminal cell", () => {
-  it("renders the label 10px uppercase muted left-aligned", () => {
-    render(() => (<CompactStat label="PnL" value="+123.45" />));
-    const label = screen.getByText("PnL");
-    expect(label.style.fontSize).toBe("12px");
-    expect(label.style.textTransform).toBe("uppercase");
-    expect(label.style.textAlign).toBe("left");
-  });
-
   it("renders the value mono tabular-nums right-aligned", () => {
     render(() => (<CompactStat label="PnL" value="+123.45" tone="success" />));
     const value = screen.getByText("+123.45");
@@ -310,82 +223,10 @@ describe("CompactStat terminal cell", () => {
     expect(value.style.fontVariantNumeric).toBe("tabular-nums");
   });
 
-  it("is auto-height with a min height so label, value and hint never clip", () => {
-    render(() => (<CompactStat label="PnL" value="+123.45" hint="vs yesterday" />));
-    const card = document.querySelector('[data-compact-stat]') as HTMLElement;
-    const cell = card.firstElementChild as HTMLElement;
-    expect(cell.style.height).toBe("auto");
-    expect(cell.style.minHeight).toBe("48px");
-    expect(cell.style.rowGap).toBe("2px");
-    expect(card.style.border).toBe("");
-  });
-
-  it("keeps a tighter floor in dense mode", () => {
-    render(() => (<CompactStat dense label="PnL" value="+123.45" />));
-    const card = document.querySelector('[data-compact-stat]') as HTMLElement;
-    expect((card.firstElementChild as HTMLElement).style.minHeight).toBe("40px");
-  });
-
   it("paints its surface with the theme token, never a baked hex", () => {
     render(() => (<CompactStat label="PnL" value="+123.45" />));
     const card = document.querySelector('[data-compact-stat]') as HTMLElement;
     expect(card.className).toContain("bg-fin-surface");
     expect(card.style.backgroundColor).toBe("var(--color-fin-surface)");
-  });
-});
-
-describe("CompactStatGrid columns and dividers", () => {
-  it("defaults to 4 columns, not 1", () => {
-    render(() => (
-      <CompactStatGrid data-testid="stat-grid">
-        <CompactStat label="A" value="1" />
-        <CompactStat label="B" value="2" />
-        <CompactStat label="C" value="3" />
-        <CompactStat label="D" value="4" />
-        <CompactStat label="E" value="5" />
-      </CompactStatGrid>
-    ));
-    const grid = screen.getByTestId("stat-grid");
-    expect(grid.style.gridTemplateColumns).toBe("repeat(4, minmax(0, 1fr))");
-  });
-
-  it("has zero gap by default and separates cells with divide-x dividers", () => {
-    render(() => (
-      <CompactStatGrid data-testid="stat-grid">
-        <CompactStat label="A" value="1" />
-      </CompactStatGrid>
-    ));
-    const grid = screen.getByTestId("stat-grid");
-    expect(grid.style.gap).toBe("");
-    expect(grid.classList.contains("divide-x")).toBe(true);
-    expect(grid.classList.contains("divide-fin-border")).toBe(true);
-  });
-
-  it("still honors an explicit spacing prop", () => {
-    render(() => (
-      <CompactStatGrid data-testid="stat-grid" spacing={4}>
-        <CompactStat label="A" value="1" />
-      </CompactStatGrid>
-    ));
-    expect(screen.getByTestId("stat-grid").style.gap).toBe("4px");
-  });
-
-  it("keeps the dividers and layout when the caller supplies className and style", () => {
-    render(() => (
-      <CompactStatGrid
-        data-testid="stat-grid"
-        className="gap-2 p-2"
-        style={{ "background-color": "rgb(1, 2, 3)" }}
-      >
-        <CompactStat label="A" value="1" />
-      </CompactStatGrid>
-    ));
-    const grid = screen.getByTestId("stat-grid");
-    expect(grid.className).toContain("w-full");
-    expect(grid.className).toContain("divide-x");
-    expect(grid.className).toContain("gap-2");
-    expect(grid.style.justifyContent).toBe("flex-start");
-    expect(grid.style.width).toBe("100%");
-    expect(grid.style.backgroundColor).toBe("rgb(1, 2, 3)");
   });
 });

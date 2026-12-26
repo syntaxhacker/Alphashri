@@ -4,7 +4,7 @@ import { AppliedFilters } from "@/components/patterns/AppliedFilters";
 import { SCAN_PROGRESS_BANNER_HEIGHT_PX, ScanProgress } from "@/components/patterns/ScanProgress";
 import { isLiveUniverse } from "@/state/chartPatterns";
 import { PATTERNS_USA_GUIDANCE, type PatternsPageModel } from "./usePatternsPage";
-import { PatternsErrorCopy } from "@/components/patterns/PatternsErrorCopy";
+import { PatternsErrorCopy, UPSTOX_CONNECT_HINT } from "@/components/patterns/PatternsErrorCopy";
 import { DegradedNotice, degradedCodeCopy } from "@/components/common/DegradedNotice";
 import { ResultsPlaceholder, type ResultsPlaceholderModel } from "./ResultsPlaceholder";
 import { livePausedChip } from "./livePlaceholder";
@@ -68,6 +68,8 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
     const err = m.matrixApiError?.() ?? null;
     return err && degradedCodeCopy(err.code) ? err : null;
   };
+  const credentialMessage = (code: string | null | undefined) =>
+    code === "upstox_credential_missing" ? UPSTOX_CONNECT_HINT : undefined;
   // Live-loop pause reason while rows are painted (the placeholder owns the
   // zero-row case). Kept here so it stays visible however the results slot
   // re-renders.
@@ -146,6 +148,7 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
               layout="band"
               class="flex-1"
               error={degradedError()}
+              message={credentialMessage(degradedError()?.code)}
               onRetry={() => m.retryLoad?.()}
               data-testid="patterns-error"
               retryTestId="patterns-error-retry"
@@ -176,6 +179,7 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
               layout="band"
               class="flex-1"
               error={degradedMatrixError()}
+              message={credentialMessage(degradedMatrixError()?.code)}
               onRetry={() => m.retryMatrix?.()}
               data-testid="patterns-matrix-error"
               retryTestId="patterns-matrix-error-retry"
@@ -210,6 +214,7 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
             <DegradedNotice
               class="w-full"
               error={degradedError()}
+              message={credentialMessage(degradedError()?.code)}
               onRetry={() => m.retryLoad?.()}
               data-testid="patterns-error"
               retryTestId="patterns-error-retry"
@@ -243,6 +248,7 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
             <DegradedNotice
               class="w-full"
               error={degradedMatrixError()}
+              message={credentialMessage(degradedMatrixError()?.code)}
               onRetry={() => m.retryMatrix?.()}
               data-testid="patterns-matrix-error"
               retryTestId="patterns-matrix-error-retry"

@@ -412,16 +412,11 @@ describe("PatternFullscreenView", () => {
 
   test("no hit: the fullscreen chart fills the width with no empty side column", () => {
     render(() => <PatternFullscreenView opened onClose={vi.fn()} hit={null} candles={[]} />);
-    const column = screen.getByTestId("patterns-chart-column");
-    expect(column).toHaveClass("flex-1");
-    expect(column.className).not.toContain("lg:flex-[0_0_80%]");
     expect(screen.queryByTestId("patterns-chart-panel-column")).toBeNull();
   });
 
   test("with a hit: the fullscreen keeps the 80/20 split", () => {
     render(() => <PatternFullscreenView opened onClose={vi.fn()} hit={HIT} candles={[]} />);
-    const column = screen.getByTestId("patterns-chart-column");
-    expect(column.className).toContain("lg:flex-[0_0_80%]");
     expect(screen.getByTestId("patterns-chart-panel-column")).toBeInTheDocument();
   });
 

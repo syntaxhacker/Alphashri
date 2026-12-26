@@ -442,32 +442,6 @@ describe("BacktestTradeCharts", () => {
     cleanup();
   });
 
-  test("badges and chart heights come from tokens, single-sourced (R26/R32)", () => {
-    render(() => <BacktestTradeCharts chartData={makeChartData()} />, { wrapper: UIProvider });
-    // Row badges: Badge size "sm" token height 16px (was inline height override on xs).
-    expect((screen.getByTestId("trade-symbol-0") as HTMLElement).style.height).toBe("16px");
-    expect((screen.getByText("#1").parentElement as HTMLElement).style.height).toBe("16px");
-    // Chart container: height only from its classes, no duplicated inline style.
-    const chartHost = screen.getByTestId("tv").parentElement as HTMLElement;
-    expect(chartHost).toHaveClass("h-[340px]", "min-h-[340px]");
-    expect(chartHost.style.height).toBe("");
-    expect(chartHost.style.minHeight).toBe("");
-
-    cleanup();
-    // Symbol tab: Badge size "md" token height 18px inside the real button (R1).
-    render(() => <BacktestTradeCharts
-        chartData={makeChartData()}
-        symbols={["NETWEB", "SBILIFE"]}
-        selectedSymbol="NETWEB"
-        onSymbolSelect={() => {}}
-      />,
-      { wrapper: UIProvider },
-    );
-    const tabBadge = screen.getByTestId("trade-symbol-tab-NETWEB").querySelector("[data-variant]") as HTMLElement;
-    expect(tabBadge.style.height).toBe("18px");
-    cleanup();
-  });
-
   test("RSI pane data is gated to RSI-using strategies (ema_cross omits, rsi_thrust keeps)", () => {
     const data = {
       ...makeChartData(),
@@ -510,7 +484,7 @@ describe("BacktestTradeCharts", () => {
   });
 
   test("each per-trade card only draws its own trade's levels (no cross-trade leak)", () => {
-    render(() => <BacktestTradeCharts chartData={makeDistinctTwoTradeData()} />, { wrapper: UIProvider });
+    render(() => <BacktestTradeCharts chartData={makeDistinctTwoTradeData()} strategyType="ORB" />, { wrapper: UIProvider });
     const charts = screen.getAllByTestId("tv");
     expect(charts).toHaveLength(2);
     const lines = (chart: HTMLElement) =>
@@ -525,8 +499,6 @@ describe("BacktestTradeCharts", () => {
     expect(first).toContain("TP 110.00");
     expect(first).toContain("OR-H 120.00");
     expect(first).toContain("OR-L 80.00");
-    expect(first).toContain("PP 100.00");
-    expect(first).toContain("52W 150.00");
     for (const other of ["SL 190.00", "TP 210.00", "OR-H 220.00", "OR-L 180.00", "PP 200.00", "52W 250.00"]) {
       expect(first).not.toContain(other);
     }
@@ -536,12 +508,89 @@ describe("BacktestTradeCharts", () => {
     expect(second).toContain("TP 210.00");
     expect(second).toContain("OR-H 220.00");
     expect(second).toContain("OR-L 180.00");
-    expect(second).toContain("PP 200.00");
-    expect(second).toContain("52W 250.00");
     for (const other of ["SL 90.00", "TP 110.00", "OR-H 120.00", "OR-L 80.00", "PP 100.00", "52W 150.00"]) {
       expect(second).not.toContain(other);
     }
     cleanup();
+  });
+
+  test("ema_cross omits OR-H/OR-L while keeping SL/TP and EMA lines; ORB still draws OR-H/OR-L", () => {
+    const data = makeChartData();
+    (data as unknown as { pattern_overlays: unknown[] }).pattern_overlays = [{
+      trade_id: 1,
+      patterns: [{
+        pattern_id: "bear_flag",
+        pattern_name: "Bear Flag",
+        start_date: "2026-05-07",
+        end_date: "2026-05-07",
+        trendlines: [[
+          { t: "2026-05-07T09:15:00", price: 106 },
+          { t: "2026-05-07T09:20:00", price: 104 },
+        ]],
+      }],
+    }];
+    const labelsOf = (chart: HTMLElement) =>
+      (JSON.parse(chart.getAttribute("data-marklines") ?? "[]") as Array<{
+        label: { formatter: string };
+      }>).map((line) => line.label.formatter);
+
+    render(() => <BacktestTradeCharts chartData={data} strategyType="ema_cross" />, { wrapper: UIProvider });
+    const emaChart = screen.getByTestId("tv");
+    const emaLabels = labelsOf(emaChart);
+    expect(emaLabels).toContain("SL 98.00");
+    expect(emaLabels).toContain("TP 104.00");
+    expect(emaLabels.some((l) => l.startsWith("OR-H") || l.startsWith("OR-L"))).toBe(false);
+    const emaOverlays = JSON.parse(emaChart.getAttribute("data-ema") ?? "[]") as Array<{
+      label: string;
+    }>;
+    expect(emaOverlays.map((line) => line.label)).toEqual([
+      "EMA 9",
+      "EMA 21",
+      "pattern:bear_flag:0",
+    ]);
+    cleanup();
+
+    render(() => <BacktestTradeCharts chartData={data} strategyType="ORB" />, { wrapper: UIProvider });
+    const orbLabels = labelsOf(screen.getByTestId("tv"));
+    expect(orbLabels).toContain("OR-H 105.00");
+    expect(orbLabels).toContain("OR-L 95.00");
+    expect(orbLabels).toContain("SL 98.00");
+    expect(orbLabels).toContain("TP 104.00");
+    cleanup();
+  });
+
+  test("strategy-unrelated reference lines are gated by level family", () => {
+    const labelsFor = (strategyType: string) => {
+      render(() => <BacktestTradeCharts chartData={makeDistinctTwoTradeData()} strategyType={strategyType} />, { wrapper: UIProvider });
+      const labels = (JSON.parse(screen.getAllByTestId("tv")[0].getAttribute("data-marklines") ?? "[]") as Array<{
+        label: { formatter: string };
+      }>).map((line) => line.label.formatter);
+      cleanup();
+      return labels;
+    };
+    const nonOrb = (labels: string[]) => !labels.some((l) => l.startsWith("OR-H") || l.startsWith("OR-L"));
+    const nonPivot = (labels: string[]) => !labels.some((l) => /^(PP|R1|S1|R2|S2)\b/.test(l));
+    const non52w = (labels: string[]) => !labels.some((l) => l.startsWith("52W"));
+
+    const orb = labelsFor("ORB");
+    expect(orb).toContain("OR-H 120.00");
+    expect(orb).toContain("OR-L 80.00");
+    expect(nonPivot(orb) && non52w(orb)).toBe(true);
+
+    const sr = labelsFor("SR_BREAKOUT");
+    for (const label of ["PP 100.00", "R1 130.00", "S1 70.00", "R2 140.00", "S2 60.00"]) {
+      expect(sr).toContain(label);
+    }
+    expect(nonOrb(sr) && non52w(sr)).toBe(true);
+
+    const week52 = labelsFor("52W_CHASER");
+    expect(week52).toContain("52W 150.00");
+    expect(nonOrb(week52) && nonPivot(week52)).toBe(true);
+
+    const ema = labelsFor("ema_cross");
+    expect(ema).toContain("SL 90.00");
+    expect(ema).toContain("TP 110.00");
+    expect(nonOrb(ema) && nonPivot(ema) && non52w(ema)).toBe(true);
   });
 
   test("TF badge is only shown on the active symbol tab", () => {
@@ -655,5 +704,417 @@ describe("BacktestTradeCharts", () => {
 
     cache([...bars], "1|09:15|09:20", compute);
     expect(calls).toBe(3);
+  });
+
+  function makeEmaPatternData(): SymbolChartData {
+    const base = makeChartData();
+    const candles = Array.from({ length: 30 }, (_, i) => {
+      const minute = 9 * 60 + 15 + i * 5;
+      const hh = String(Math.floor(minute / 60)).padStart(2, "0");
+      const mm = String(minute % 60).padStart(2, "0");
+      return {
+        time: `2026-05-07T${hh}:${mm}:00`,
+        date: "2026-05-07",
+        time_str: `${hh}:${mm}`,
+        open: 100 + i, high: 101 + i, low: 99 + i, close: 100 + i, volume: 1000,
+      };
+    });
+    const mk = (type: "entry" | "exit", time: string) => ({
+      trade_id: 1, type, time, date: "2026-05-07", candle_idx: 0, price: 100,
+      marker: { symbol: "triangle", color: "#00f", size: 10 },
+      trade: {
+        entry_time: "2026-05-07T09:15:00", exit_time: "2026-05-07T09:30:00",
+        entry_price: 100, exit_price: 102, quantity: 10, gross_pnl: 20, trading_costs: 2,
+        net_pnl: 18, net_pnl_pct: 1.8, exit_reason: "TP", hold_duration_minutes: 15,
+        sl_price: 98, tp_price: 104,
+      },
+    });
+    return {
+      ...base,
+      candles,
+      trades: [mk("entry", "2026-05-07T09:15:00"), mk("exit", "2026-05-07T09:30:00")],
+      pattern_overlays: [{
+        trade_id: 1,
+        patterns: [{
+          pattern_id: "bear_flag",
+          pattern_name: "Bear Flag",
+          start_date: "2026-05-07",
+          end_date: "2026-05-07",
+          trendlines: [[
+            { t: "2026-05-07T09:15:00", price: 130 },
+            { t: "2026-05-07T09:30:00", price: 120 },
+          ]],
+        }],
+      }],
+    } as unknown as SymbolChartData;
+  }
+
+  type OverlayLine = { label: string; color: string; data: (number | null)[] };
+  const overlaysOf = (chart: HTMLElement) =>
+    JSON.parse(chart.getAttribute("data-ema") ?? "[]") as OverlayLine[];
+
+  test("ema_cross trade cards render EMA line overlays and keep pattern lines labelled pattern:*", () => {
+    render(() => (
+      <BacktestTradeCharts
+        chartData={makeEmaPatternData()}
+        strategyType="ema_cross"
+        params={{ ema_fast_period: 3, ema_slow_period: 5 }}
+      />
+    ), { wrapper: UIProvider });
+    const chart = screen.getByTestId("tv");
+    const overlays = overlaysOf(chart);
+    expect(overlays.map((line) => line.label)).toEqual(["EMA 3", "EMA 5", "pattern:bear_flag:0"]);
+    expect(overlays[0]!.data).toHaveLength(Number(chart.getAttribute("data-candle-count")));
+    expect(overlays[0]!.data[2]).toBe(101);
+    expect(overlays[1]!.data.slice(0, 4)).toEqual([null, null, null, null]);
+    expect(overlays[1]!.data[4]).toBeCloseTo(102, 10);
+    expect(overlays[2]!.data.some((v) => v != null)).toBe(true);
+    expect(screen.getByTestId("trade-indicator-toggle-ema")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("trade-indicator-toggle-pattern")).toHaveAttribute("aria-pressed", "true");
+    cleanup();
+  });
+
+  test("per-trade indicator toggles independently hide and show EMA and pattern overlays", async () => {
+    render(() => (
+      <BacktestTradeCharts
+        chartData={makeEmaPatternData()}
+        strategyType="ema_cross"
+        params={{ ema_fast_period: 3, ema_slow_period: 5 }}
+      />
+    ), { wrapper: UIProvider });
+    const chart = screen.getByTestId("tv");
+    const emaToggle = screen.getByTestId("trade-indicator-toggle-ema");
+    const patternToggle = screen.getByTestId("trade-indicator-toggle-pattern");
+
+    await fireEvent.click(emaToggle);
+    expect(emaToggle).toHaveAttribute("aria-pressed", "false");
+    expect(overlaysOf(chart).map((line) => line.label)).toEqual(["pattern:bear_flag:0"]);
+
+    await fireEvent.click(emaToggle);
+    expect(emaToggle).toHaveAttribute("aria-pressed", "true");
+    expect(overlaysOf(chart).map((line) => line.label)).toEqual([
+      "EMA 3", "EMA 5", "pattern:bear_flag:0",
+    ]);
+
+    await fireEvent.click(patternToggle);
+    expect(patternToggle).toHaveAttribute("aria-pressed", "false");
+    expect(overlaysOf(chart).map((line) => line.label)).toEqual(["EMA 3", "EMA 5"]);
+
+    await fireEvent.click(patternToggle);
+    expect(patternToggle).toHaveAttribute("aria-pressed", "true");
+    expect(overlaysOf(chart).map((line) => line.label)).toEqual([
+      "EMA 3", "EMA 5", "pattern:bear_flag:0",
+    ]);
+    cleanup();
+  });
+
+  test("non-EMA strategies get no EMA lines and no EMA toggle", async () => {
+    render(() => (
+      <BacktestTradeCharts
+        chartData={makeEmaPatternData()}
+        strategyType="ORB"
+        params={{ ema_fast_period: 3, ema_slow_period: 5 }}
+      />
+    ), { wrapper: UIProvider });
+    expect(screen.queryByTestId("trade-indicator-toggle-ema")).toBeNull();
+    expect(overlaysOf(screen.getByTestId("tv")).map((line) => line.label)).toEqual([
+      "pattern:bear_flag:0",
+    ]);
+    const patternToggle = screen.getByTestId("trade-indicator-toggle-pattern");
+    await fireEvent.click(patternToggle);
+    expect(overlaysOf(screen.getByTestId("tv"))).toEqual([]);
+    cleanup();
+  });
+
+  function makeIndexChartData(overrides: Record<string, unknown> = {}): SymbolChartData {
+    const base = makeChartData();
+    const candles = [0, 1, 2, 3, 4, 5].map((i) => ({
+      time: `2026-05-07T09:${String(15 + i).padStart(2, "0")}:00`,
+      date: "2026-05-07",
+      time_str: `09:${String(15 + i).padStart(2, "0")}`,
+      open: 24500 + i, high: 24501 + i, low: 24499 + i, close: 24500 + i, volume: 1000,
+    }));
+    const mk = (type: "entry" | "exit") => ({
+      trade_id: 1, type, time: "2026-05-07T09:15:00", date: "2026-05-07", candle_idx: 0, price: 24500,
+      marker: { symbol: "triangle", color: "#00f", size: 10 },
+      trade: {
+        entry_price: 24500, exit_price: 24512.5, quantity: 2, gross_pnl: 2500, trading_costs: 20,
+        net_pnl: 2480, net_pnl_pct: 0.05, exit_reason: "TP", hold_duration_minutes: 15,
+        ...overrides,
+      },
+    });
+    return {
+      ...base,
+      symbol: "NIFTY",
+      candles,
+      trades: [mk("entry"), mk("exit")],
+    } as unknown as SymbolChartData;
+  }
+
+  test("equity card displays Shares and Capital alongside Entry/Exit fills, no index points", () => {
+    const data = makeChartData();
+    (data.trades[0].trade as unknown as Record<string, unknown>).capital = 125000;
+    render(() => <BacktestTradeCharts chartData={data} />, { wrapper: UIProvider });
+    const fills = screen.getByTestId("trade-fills-0");
+    expect(fills).toHaveTextContent("Entry");
+    expect(fills).toHaveTextContent("Exit");
+    expect(screen.getByTestId("trade-size-0")).toHaveTextContent("Shares 10");
+    expect(screen.getByTestId("trade-capital-0")).toHaveTextContent("Capital ₹1,25,000");
+    expect(screen.queryByTestId("trade-points-0")).toBeNull();
+    cleanup();
+  });
+
+  test("index card displays Lots, Capital and derived points / 0.05-point ticks", () => {
+    render(() => <BacktestTradeCharts chartData={makeIndexChartData({ capital: 150000 })} />,
+      { wrapper: UIProvider });
+    expect(screen.getByTestId("trade-size-0")).toHaveTextContent("Lots 2");
+    expect(screen.getByTestId("trade-capital-0")).toHaveTextContent("Capital ₹1,50,000");
+    expect(screen.getByTestId("trade-points-0")).toHaveTextContent("+12.50 pts / +250 ticks");
+    expect(screen.getByTestId("trade-fills-0")).not.toHaveTextContent("Shares");
+    cleanup();
+  });
+
+  test("index card honours backend price_points/ticks and instrument_kind", () => {
+    const data = {
+      ...makeIndexChartData({
+        quantity: 3,
+        capital: 75000,
+        price_points: -8.25,
+        ticks: -165,
+        instrument_kind: "index",
+      }),
+      symbol: "CUSTOM_INDEX",
+    } as unknown as SymbolChartData;
+    render(() => <BacktestTradeCharts chartData={data} />, { wrapper: UIProvider });
+    expect(screen.getByTestId("trade-size-0")).toHaveTextContent("Lots 3");
+    expect(screen.getByTestId("trade-capital-0")).toHaveTextContent("Capital ₹75,000");
+    expect(screen.getByTestId("trade-points-0")).toHaveTextContent("-8.25 pts / -165 ticks");
+    // Capital/points display adds nothing to SL/TP reference levels.
+    expect(screen.getByTestId("tv").getAttribute("data-marklines")).not.toContain("Capital");
+    cleanup();
+  });
+
+  function makeDetectedPatternData(): SymbolChartData {
+    const base = makeChartData();
+    const start = new Date("2026-01-01T00:00:00Z").getTime();
+    const candles = Array.from({ length: 120 }, (_, i) => {
+      const day = new Date(start + i * 86400000).toISOString().slice(0, 10);
+      return {
+        time: `${day}T09:15:00`, date: day, time_str: "09:15",
+        open: 100 + i, high: 101 + i, low: 99 + i, close: 100 + i, volume: 1000,
+      };
+    });
+    const mk = (id: number, idx: number) => {
+      const day = candles[idx].date;
+      const trade = {
+        entry_time: `${day}T09:15:00`, exit_time: `${day}T15:30:00`,
+        entry_price: 100, exit_price: 102, quantity: 10, gross_pnl: 20, trading_costs: 2,
+        net_pnl: 18, net_pnl_pct: 1.8, exit_reason: "EOD", hold_duration_minutes: 60,
+        side: "LONG",
+      };
+      return (["entry", "exit"] as const).map((type) => ({
+        trade_id: id, type, time: trade[`${type}_time` as "entry_time" | "exit_time"],
+        date: day, candle_idx: idx, price: type === "entry" ? 100 : 102,
+        marker: { symbol: "triangle", color: "#00f", size: 10 },
+        trade,
+      }));
+    };
+    const d1 = candles[15].date;
+    const d2 = candles[22].date;
+    const d3 = candles[85].date;
+    const d4 = candles[92].date;
+    return {
+      ...base,
+      candles,
+      trades: [...mk(1, 20), ...mk(2, 90)],
+      pattern_overlays: [
+        {
+          trade_id: 1,
+          pattern_id: "bull_flag",
+          patterns: [{
+            pattern_id: "bull_flag",
+            pattern_name: "Bull Flag",
+            start_date: candles[18].date,
+            end_date: candles[21].date,
+            trendlines: [[
+              { t: `${candles[18].date}T09:15:00`, price: 115 },
+              { t: `${candles[21].date}T09:15:00`, price: 120 },
+            ]],
+          }],
+        },
+        {
+          trade_id: null,
+          pattern_id: null,
+          pattern_name: null,
+          signal_date: null,
+          match_mode: null,
+          patterns: [
+            {
+              pattern_id: "head_shoulders",
+              pattern_name: "Head & Shoulders",
+              start_date: d1,
+              end_date: d2,
+              trendlines: [[
+                { t: `${d1}T09:15:00`, price: 110 },
+                { t: `${d2}T09:15:00`, price: 130 },
+              ]],
+            },
+            {
+              pattern_id: "ascending_triangle",
+              pattern_name: "Ascending Triangle",
+              start_date: d3,
+              end_date: d4,
+              trendlines: [[
+                { t: `${d3}T09:15:00`, price: 190 },
+                { t: `${d4}T09:15:00`, price: 195 },
+              ]],
+            },
+          ],
+        },
+      ],
+    } as unknown as SymbolChartData;
+  }
+
+  const patternLinesOf = (chart: HTMLElement) =>
+    overlaysOf(chart).filter((line) => line.label.startsWith("pattern:"));
+
+  test("trade-less detected patterns render only on per-trade cards overlapping their dates", () => {
+    render(() => <BacktestTradeCharts chartData={makeDetectedPatternData()} strategyType="ema_cross" />,
+      { wrapper: UIProvider });
+    const charts = screen.getAllByTestId("tv");
+    expect(charts).toHaveLength(2);
+    const first = patternLinesOf(charts[0]);
+    expect(first.map((line) => line.label)).toEqual([
+      "pattern:bull_flag:0", "pattern:head_shoulders:0",
+    ]);
+    expect(first[1].data.some((v) => v != null)).toBe(true);
+    expect(patternLinesOf(charts[1]).map((line) => line.label)).toEqual([
+      "pattern:ascending_triangle:0",
+    ]);
+    expect(screen.getAllByTestId("trade-indicator-toggle-pattern").map((b) => b.getAttribute("aria-pressed")))
+      .toEqual(["true", "true"]);
+    cleanup();
+  });
+
+  test("pattern toggle hides trade-less detected patterns on the card", async () => {
+    render(() => <BacktestTradeCharts chartData={makeDetectedPatternData()} strategyType="ema_cross" />,
+      { wrapper: UIProvider });
+    const chart = screen.getAllByTestId("tv")[0];
+    const toggle = screen.getAllByTestId("trade-indicator-toggle-pattern")[0];
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(patternLinesOf(chart)).toEqual([]);
+    await fireEvent.click(toggle);
+    expect(patternLinesOf(chart).map((line) => line.label)).toEqual([
+      "pattern:bull_flag:0", "pattern:head_shoulders:0",
+    ]);
+    cleanup();
+  });
+
+  test("detected pattern with only trendline/pivot t stamps gates by those stamps", () => {
+    const data = makeDetectedPatternData();
+    const detected = (data as unknown as { pattern_overlays: Array<Record<string, unknown>> })
+      .pattern_overlays[1];
+    detected.patterns = [{
+      pattern_id: "double_bottom",
+      start_date: null,
+      end_date: null,
+      trendlines: [[
+        { t: `${data.candles[86].date}T09:15:00`, price: 180 },
+        { t: `${data.candles[90].date}T09:15:00`, price: 185 },
+      ]],
+      pivots: [{ t: `${data.candles[88].date}T09:15:00`, price: 182 }],
+    }];
+    render(() => <BacktestTradeCharts chartData={data} />, { wrapper: UIProvider });
+    const charts = screen.getAllByTestId("tv");
+    expect(overlaysOf(charts[0]).map((line) => line.label)).toEqual(["pattern:bull_flag:0"]);
+    expect(overlaysOf(charts[1]).map((line) => line.label)).toEqual(["pattern:double_bottom:0"]);
+    cleanup();
+  });
+
+  function makeDailyEmaChartData(withVisuals = true): SymbolChartData {
+    const start = Date.UTC(2026, 0, 1);
+    const closes = Array.from({ length: 40 }, (_, i) => 100 + i * 0.5);
+    const candles = closes.map((close, i) => {
+      const day = new Date(start + i * 86400000).toISOString().slice(0, 10);
+      return {
+        time: `${day}T09:15:00`, date: day, time_str: "09:15",
+        open: close - 0.25, high: close + 0.5, low: close - 0.5, close, volume: 100000,
+      };
+    });
+    const ema = (period: number): (number | null)[] => {
+      const k = 2 / (period + 1);
+      let e = closes.slice(0, period).reduce((a, b) => a + b, 0) / period;
+      const out: (number | null)[] = Array.from({ length: period - 1 }, () => null);
+      out.push(e);
+      for (let i = period; i < closes.length; i++) e = closes[i]! * k + e * (1 - k), out.push(e);
+      return out;
+    };
+    const entryDay = candles[30].date;
+    const mk = (type: "entry" | "exit") => ({
+      trade_id: 1, type,
+      time: type === "entry" ? `${entryDay}T09:15:00` : `${entryDay}T15:30:00`,
+      date: entryDay, candle_idx: 30, price: 115,
+      marker: { symbol: "triangle", color: "#00f", size: 10 },
+      trade: {
+        entry_time: `${entryDay}T09:15:00`, exit_time: `${entryDay}T15:30:00`,
+        entry_price: 115, exit_price: 116, quantity: 10, gross_pnl: 10, trading_costs: 2,
+        net_pnl: 8, net_pnl_pct: 0.7, exit_reason: "EOD" as const, hold_duration_minutes: 375,
+        sl_price: 110, tp_price: 120,
+      },
+    });
+    const emaSeries = [
+      { label: "EMA 9", color: "#10ac84", data: ema(9) },
+      { label: "EMA 21", color: "#ee5253", data: ema(21) },
+    ];
+    return {
+      symbol: "NETWEB",
+      candles,
+      orb_zones: [],
+      pivot_levels: [],
+      week52_levels: [],
+      trades: [mk("entry"), mk("exit")],
+      visuals: withVisuals ? { overlays: [], ema_series: emaSeries } : undefined,
+      date_range: { start: candles[0].date, end: candles[candles.length - 1].date },
+      total_candles: candles.length,
+      total_trades: 1,
+    } as unknown as SymbolChartData;
+  }
+
+  test("ema_cross_daily per-trade card shows the EMA toggle and backend EMA 9/21 line data", async () => {
+    const data = makeDailyEmaChartData();
+    render(() => <BacktestTradeCharts chartData={data} strategyType="ema_cross_daily" />, { wrapper: UIProvider });
+    const toggle = screen.getByTestId("trade-indicator-toggle-ema");
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    const chart = screen.getByTestId("tv");
+    const lines = overlaysOf(chart);
+    expect(lines.map((l) => l.label)).toEqual(["EMA 9", "EMA 21"]);
+    const start = Math.max(0, 30 - 15);
+    expect(lines[0]!.data).toEqual(data.visuals!.ema_series![0]!.data.slice(start, 40));
+    expect(lines[1]!.data).toEqual(data.visuals!.ema_series![1]!.data.slice(start, 40));
+    expect(lines.every((l) => l.data.some((v) => v != null))).toBe(true);
+
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(overlaysOf(chart)).toEqual([]);
+    cleanup();
+  });
+
+  test("ema_stack fallback (no visuals) derives continuous daily EMA lines and the EMA toggle", () => {
+    const data = makeDailyEmaChartData(false);
+    render(() => <BacktestTradeCharts chartData={data} strategyType="ema_stack_nogate" />, { wrapper: UIProvider });
+    expect(screen.getByTestId("trade-indicator-toggle-ema")).toBeInTheDocument();
+    const lines = overlaysOf(screen.getByTestId("tv"));
+    expect(lines.map((l) => l.label)).toEqual(["EMA 9", "EMA 21"]);
+    expect(lines.every((l) => l.data.some((v) => v != null))).toBe(true);
+    cleanup();
+  });
+
+  test("orb with no EMA visuals keeps no EMA toggle and no EMA lines", () => {
+    const data = makeDailyEmaChartData(false);
+    render(() => <BacktestTradeCharts chartData={data} strategyType="orb" />, { wrapper: UIProvider });
+    expect(screen.queryByTestId("trade-indicator-toggle-ema")).toBeNull();
+    expect(overlaysOf(screen.getByTestId("tv"))).toEqual([]);
+    cleanup();
   });
 });

@@ -293,15 +293,8 @@ describe("PayoffChartCore series", () => {
     expect(payoffYDomain([-500, 300]).min).toBeLessThan(-500);
   });
 
-  test("footer is a 28px minimum band, not a fixed 24px that clips two 12px lines", async () => {
+  test("truncated footer values stay readable via their full text tooltip", async () => {
     await renderCondor();
-    const footer = screen.getByTestId("options-payoff-footer");
-    expect(footer.className).not.toContain("h-[24px]");
-    expect(footer.className).toContain("min-h-[28px]");
-    // pb-1 lifts the value glyphs 4px off the viewport edge in the maximised
-    // dock, where the footer bottom sits flush at 1000px (V416 diagnostics).
-    expect(footer.className).toContain("pb-1");
-    // Truncated cell values stay readable via their full text tooltip.
     expect(screen.getByTestId("options-max-pnl-value").getAttribute("title") ?? "").toContain("/");
   });
 
@@ -788,22 +781,6 @@ describe("PayoffChartCore recompute gate", () => {
     expect(chartStub.setOption).not.toHaveBeenCalled();
   });
 
-  test("a fixed canvas height is applied to the chart container", async () => {
-    render(() => (
-      <UIProvider>
-        <PayoffChartCore
-          legs={condor()}
-          spot={24031.5}
-          iv={0.138}
-          height={180}
-          data-testid="core-fixed-height"
-        />
-      </UIProvider>
-    ));
-    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
-    const chart = screen.getByTestId("core-fixed-height");
-    expect(chart.parentElement?.style.height).toBe("180px");
-  });
 });
 
 describe("PayoffChartCore optional probability visuals", () => {

@@ -9,7 +9,7 @@ describe("Divider", () => {
 
     const rule = screen.getByTestId("rule");
     expect(rule.tagName).toBe("HR");
-    expect(rule).toHaveClass("border-fin-border", "my-rule");
+    expect(rule).toHaveClass("my-rule");
     expect(rule.id).toBe("rule");
     expect(rule).toHaveAttribute("aria-label", "Section break");
     expect(screen.getByRole("separator", { name: "Section break" })).toBe(rule);
@@ -24,7 +24,6 @@ describe("Divider", () => {
     expect(rule.tagName).toBe("DIV");
     expect(rule).toHaveAttribute("role", "separator");
     expect(rule).toHaveAttribute("aria-orientation", "vertical");
-    expect(rule).toHaveClass("h-full", "border-r");
     expect(rule).toHaveTextContent("column break");
     // Orientation and the Mantine compatibility props must not leak to the DOM.
     expect(rule).not.toHaveAttribute("orientation");

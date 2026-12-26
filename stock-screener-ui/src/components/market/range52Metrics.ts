@@ -3,9 +3,17 @@ import { typeSize } from "@/ui/typography";
 import { descriptorForCurrency } from "@/config/marketUniverses";
 import { displaySymbol, normalizeSymbol } from "@/config/tvSymbols";
 import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
+import { escapeHtml } from "@/utils/html";
 import type { Week52BulkResponse, Week52BulkRow } from "@/api/levels";
 import type { MarketRow } from "@/types/marketScreener";
 import { formatSignedPct, isFiniteNumber as finite, medianFinite, robustScaleMax } from "./vis/visScale";
+import {
+  visAxisLabel,
+  visAxisLine,
+  visGrid,
+  visSplitLine,
+  visTooltipChrome,
+} from "./vis/eChartsOption";
 
 /**
  * Pure data/metric layer for the 52-week range lab. The view owns layout and
@@ -1235,18 +1243,6 @@ export function selectRange52Points(rows: Range52Row[], side: Range52Side = "hig
   };
 }
 
-const escapeHtml = (value: string): string =>
-  value.replace(/[&<>"']/g, (ch) => {
-    const escaped: Record<string, string> = {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    };
-    return escaped[ch] ?? ch;
-  });
-
 const level = (value: number): string => (finite(value) && value !== 0 ? value.toFixed(2) : "n/a");
 const pct = (value: number | null): string => (value === null ? "n/a" : formatSignedPct(value));
 const daysText = (days: number | null): string => (days === null ? "n/a" : formatDays(days));
@@ -1785,8 +1781,8 @@ export function buildRange52QuadrantOption(
   narrow = false,
 ) {
   const { points, yMax } = selectRange52Points(rows, side);
-  const axisLabel = { color: VIZ_MUTED, fontSize: typeSize("micro") };
-  const splitLine = { show: true, lineStyle: { color: VIZ_GRID, type: "dashed" as const } };
+  const axisLabel = visAxisLabel();
+  const splitLine = visSplitLine();
   const markLabel = {
     show: !narrow,
     color: VIZ_MUTED,
@@ -1842,12 +1838,9 @@ export function buildRange52QuadrantOption(
   return {
     backgroundColor: VIZ_BG,
     animation: false,
-    grid: { left: 16, right: 28, top: 24, bottom: 24, containLabel: true },
+    grid: visGrid(16, 28, 24),
     tooltip: {
-      trigger: "item",
-      backgroundColor: VIZ_PANEL,
-      borderColor: VIZ_GRID,
-      textStyle: { color: VIZ_TEXT, fontSize: typeSize("micro") },
+      ...visTooltipChrome(),
       formatter: (params: { data?: Range52Point }) => {
         const point = params?.data;
         if (!point) return "";
@@ -1874,7 +1867,7 @@ export function buildRange52QuadrantOption(
       nameGap: 22,
       nameTextStyle: axisLabel,
       axisLabel: { ...axisLabel, formatter: "{value}%" },
-      axisLine: { lineStyle: { color: VIZ_GRID } },
+      axisLine: visAxisLine(),
       splitLine,
     },
     yAxis: {
@@ -1886,7 +1879,7 @@ export function buildRange52QuadrantOption(
       nameGap: 24,
       nameTextStyle: axisLabel,
       axisLabel,
-      axisLine: { lineStyle: { color: VIZ_GRID } },
+      axisLine: visAxisLine(),
       splitLine,
     },
     series: [

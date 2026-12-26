@@ -2,20 +2,19 @@
  * Market → Vis "Bar race" (registered after Relative volume).
  * ECharts bar-race form (apache/echarts-examples `bar-race-country`):
  * horizontal bars, `realtimeSort`, inverse category axis capped at the
- * displayed top-N, counting value labels. Design: docs/BAR_RACE_LIVE_PLAN.md
- * approach A. Frame = one settled poll snapshot (5 s in the app; the story
- * ticks faster); the tween plays inside the poll period, then the frame
- * holds still. No data is invented between polls.
+ * displayed top-N, counting value labels. Frame = one settled poll snapshot
+ * (5 s in the app; the story ticks faster); the tween plays inside the poll
+ * period, then the frame holds still. No data is invented between polls.
  */
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
-import { Box, Chip, SegmentedControl, Text, typeSize } from "@/ui";
+import { Box, Chip, SegmentedControl, Text, typeSize, useMediaQuery } from "@/ui";
 import { CHART_AXIS, CHART_GRID, CHART_LABEL, CHART_MUTED, VIZ_BG, VIZ_PANEL } from "@/ui/palette";
 import { displaySymbol } from "@/config/tvSymbols";
 import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
 import { loadEcharts } from "@/utils/loadEcharts";
 import { escapeHtml } from "@/utils/html";
+import { REDUCED_MOTION_QUERY } from "@/utils/motion";
 import { formatCurrencyCompact, formatTimeOnlyIst } from "@/utils/ui-helpers";
-import { prefersReducedMotion } from "@/pages/options-replay/replayMotion";
 import type { CurrencyCode } from "@/config/currency";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
@@ -87,9 +86,11 @@ export interface RaceFrame {
   pool: RaceEntry[];
   displayed: RaceEntry[];
   /**
-   * Stable category order for the axis: first-seen order, appended only.
-   * realtimeSort keys identity to these slots, so reordering them per
-   * frame (e.g. pool order) breaks bar identity mid-race.
+   * Stable category order for the axis within a race context: first-seen order;
+   * new symbols append, and only an absent trailing suffix is pruned.
+   * contextReset / universe jumps start a new context and rebuild categories.
+   * realtimeSort keys identity to these slots, so reordering them per frame
+   * (e.g. pool order) breaks bar identity mid-race.
    */
   categories: string[];
   /** Consecutive frames each category has been absent from the pool. */
@@ -629,7 +630,8 @@ export function BarRaceView(props: BarRaceViewProps) {
     }
   });
 
-  const reducedMotion = () => props.reducedMotion ?? prefersReducedMotion();
+  const systemReducedMotion = useMediaQuery(REDUCED_MOTION_QUERY, false);
+  const reducedMotion = () => props.reducedMotion ?? systemReducedMotion();
   const option = createMemo(() => {
     const frame = applied();
     if (!frame) return null;

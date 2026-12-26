@@ -10,6 +10,7 @@ import threading
 import time
 
 from fastapi import APIRouter, Query, HTTPException, Depends
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from api.screener import _sanitize_for_json
@@ -17,6 +18,7 @@ from api.auth import get_current_user
 from api.rate_limit import InFlightLimiter
 from api.upstox_token import get_upstox_token
 from common.async_utils import to_thread_guarded as _to_thread
+from backtest import jobs as backtest_jobs
 
 router = APIRouter(prefix="/api/backtest", tags=["backtest"])
 
@@ -25,10 +27,11 @@ from backtest.api import (
     handle_run_backtest, list_backtest_history, get_backtest_history_details,
     delete_backtest_history, build_backtest_inmem_cache, save_backtest_result,
     paginate_backtest_history, HISTORY_MAX_PAGE_SIZE,
+    reconstruct_history_chart_data, get_latest_history_details_for_symbol,
 )
 from backtest.walkforward_api import (
     handle_run_walkforward, build_walkforward_cache_key, build_walkforward_inmem_cache,
-    resolve_warmup_for_cache,
+    resolve_warmup_for_cache, _canonical_strategy_id,
 )
 from backtest.monte_carlo import simulate_monte_carlo
 
@@ -138,6 +141,37 @@ def _backtest_run_slot(user=Depends(get_current_user)) -> None:
         _backtest_in_flight.release(key)
 
 
+_BOOL_PARAM_TOKENS = {'true': True, 'false': False, '1': True, '0': False}
+
+
+def _coerce_boolean_params(strategy_id: str, params: dict) -> dict:
+    """Normalise declared boolean params before cache key and engine dispatch.
+
+    Strategies/adapters use ``bool(params.get(...))``, which treats ``"false"``
+    as True; walk-forward validation accepts those string tokens as booleans.
+    """
+    if not isinstance(params, dict) or not params:
+        return params
+    from backtest.strategies import get_strategy
+
+    strategy_cls = get_strategy(strategy_id)
+    if strategy_cls is None:
+        return params
+    boolean_keys = {p.key for p in strategy_cls.get_params() if p.type == 'boolean'}
+    if not boolean_keys:
+        return params
+    out = dict(params)
+    for key in boolean_keys.intersection(out):
+        value = out[key]
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, int) and value in (0, 1):
+            out[key] = bool(value)
+        elif isinstance(value, str) and value.strip().lower() in _BOOL_PARAM_TOKENS:
+            out[key] = _BOOL_PARAM_TOKENS[value.strip().lower()]
+    return out
+
+
 def _base_backtest_response(data: dict) -> dict:
     """Common dict builder for backtest run responses (and cache payloads).
 
@@ -172,6 +206,115 @@ def _base_backtest_response(data: dict) -> dict:
         'run_time': data.get('run_time'),
         'saved_uuid': data.get('saved_uuid'),
     }
+
+
+def _parse_stored_json(value):
+    if isinstance(value, (dict, list)):
+        return value
+    if isinstance(value, str):
+        try:
+            import json
+            return json.loads(value)
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _history_ist_timestamp(value):
+    """Convert a naive-UTC DB created_at into an ISO string stamped in IST."""
+    if not value:
+        return None
+    text = str(value)
+    try:
+        from datetime import datetime, timezone
+        import config as app_config
+
+        dt = datetime.fromisoformat(text.replace('Z', '+00:00'))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(app_config.IST).isoformat()
+    except (TypeError, ValueError):
+        return text
+
+
+def _build_history_response(row: dict, *, details: bool = False) -> dict:
+    """Normalize a DB history row (or cached response) to the frontend DTO.
+
+    Legacy DB rows without persisted candles can still rebuild their chart
+    payload from the saved raw trades + candles when available; nothing is
+    fabricated. Partial rows from older caches/tests pass through unchanged.
+    """
+    if not isinstance(row, dict) or not isinstance(row.get('metrics'), dict):
+        return row
+    out = dict(row)
+    params = dict(out.get('parameters') or {})
+    metrics = dict(out.get('metrics') or {})
+    saved_at = _history_ist_timestamp(out.get('created_at'))
+    if saved_at:
+        out['saved_at'] = saved_at
+        out['created_at'] = saved_at
+    out['saved_uuid'] = out.get('saved_uuid') or out.get('id')
+    out['id'] = out['saved_uuid']
+    out['strategy'] = out.get('strategy') or out.get('strategy_id')
+    out['params'] = {k: v for k, v in params.items() if k != 'days'}
+    out['days'] = params.get('days')
+    out['net_pnl'] = metrics.get('total_pnl')
+    out['net_pnl_pct'] = metrics.get('total_pnl_pct')
+    out['win_rate'] = metrics.get('win_rate')
+    out['total_trades'] = metrics.get('total_trades')
+    out['sharpe_ratio'] = metrics.get('sharpe_ratio')
+    out['max_drawdown_pct'] = metrics.get('max_drawdown_pct')
+    if not details:
+        return out
+
+    results = out.get('results') or []
+    totals = dict(out.get('totals') or {})
+    extra = _parse_stored_json(out.get('run_meta_json'))
+    if isinstance(extra, dict):
+        for key in ('stats', 'buy_hold', 'config', 'run_time', 'skipped_stocks'):
+            if key in extra and key not in out:
+                out[key] = extra[key]
+    stats = out.get('stats') if out.get('stats') is not None else totals.get('stats')
+    buy_hold = out.get('buy_hold') if out.get('buy_hold') is not None else totals.get('buy_hold')
+    if isinstance(stats, dict):
+        out['stats'] = stats
+        totals['stats'] = stats
+    if isinstance(buy_hold, dict):
+        out['buy_hold'] = buy_hold
+        totals['buy_hold'] = buy_hold
+    out['totals'] = totals
+
+    raw_chart = out.get('raw_chart_data') or out.get('chart_data') or {}
+    if not isinstance(raw_chart, dict):
+        raw_chart = {}
+    candles = _parse_stored_json(out.get('candles')) if isinstance(out.get('candles'), str) else (out.get('candles') or {})
+    if not isinstance(candles, dict):
+        candles = {}
+    if isinstance(results, list):
+        for entry in results:
+            if isinstance(entry, dict) and not entry.get('trade_list'):
+                raw_trades = (raw_chart.get(entry.get('symbol')) or {}).get('trades')
+                if raw_trades:
+                    entry['trade_list'] = raw_trades
+    out['results'] = results
+    out['candles'] = candles
+    if raw_chart:
+        out['raw_chart_data'] = raw_chart
+    built = out.get('built_chart_data') or {}
+    if isinstance(built, str):
+        built = _parse_stored_json(built) or {}
+    if not built and isinstance(out.get('chart_data'), dict) and 'candles' in out['chart_data']:
+        built = out['chart_data']
+    out['chart_data'] = reconstruct_history_chart_data({
+        'candles': candles,
+        'raw_chart_data': raw_chart,
+        'built_chart_data': built,
+        'config': out.get('config') or {},
+        'strategy': out.get('strategy') or '',
+    })
+    out.pop('built_chart_data', None)
+    out.pop('run_meta_json', None)
+    return out
 
 
 # Per-symbol worker errors mix parameter validation (e.g. "cooldown_bars must
@@ -566,10 +709,17 @@ class BacktestRunRequest(BaseModel):
     variation_id: Optional[str] = None
     symbols: List[str]
     params: Dict[str, Any] = {}
-    days: int = Field(default=90, ge=1, le=MAX_BACKTEST_DAYS)
+    days: int = Field(default=MAX_BACKTEST_DAYS, ge=1, le=MAX_BACKTEST_DAYS)
     include_costs: bool = True
     save_to_history: bool = False
     log_to_journal: bool = False
+
+
+class PortfolioRunRequest(BaseModel):
+    strategy: str = Field(..., description="Validated portfolio strategy id")
+    symbols: List[str] = Field(..., min_length=1, description="Universe symbols")
+    days: int = Field(default=MAX_BACKTEST_DAYS, ge=1, le=MAX_BACKTEST_DAYS)
+    params: Dict[str, Any] = Field(default_factory=dict)
 
 
 class WalkForwardRequest(BaseModel):
@@ -647,24 +797,120 @@ async def get_progress(current_user=Depends(get_current_user)):
     return _backtest_handler.progress_state
 
 
-@router.post("/run")
-async def run_backtest(
-    request: BacktestRunRequest,
-    include_chart_data: bool = Query(False, description="Include candle/chart data in response (default: False for smaller responses)"),
-    current_user=Depends(get_current_user),
-    _slot: None = Depends(_backtest_run_slot),
-):
-    import config as app_config
-    from api.upstox_token import get_upstox_token
+def _enqueue_backtest(body: dict, user_id, include_chart_data: bool) -> JSONResponse:
+    """Submit one bounded queue job and render its 202 / 429 response."""
+    try:
+        dto = backtest_jobs.submit(
+            dict(body), requested_by=user_id, include_chart_data=include_chart_data
+        )
+    except backtest_jobs.QueueFullError:
+        return JSONResponse(
+            status_code=429,
+            content={
+                "detail": "backtest job queue is full",
+                "code": "queue_full",
+                "queue_size": backtest_jobs.queue_size(),
+                "max_queue": backtest_jobs.BACKTEST_JOB_MAX_QUEUE,
+            },
+            headers={"Retry-After": "10"},
+        )
+    except backtest_jobs.UserQueueLimitError as exc:
+        return JSONResponse(
+            status_code=429,
+            content={
+                "detail": "too many concurrent backtest jobs for this user",
+                "code": "user_job_limit",
+                "in_flight": exc.in_flight,
+                "max_in_flight": exc.limit,
+            },
+            headers={"Retry-After": "10"},
+        )
+    job_id = dto["job_id"]
+    return JSONResponse(
+        status_code=202,
+        content={
+            "job_id": job_id,
+            "status": "queued",
+            "queue_position": dto.get("queue_position"),
+            "queue_size": backtest_jobs.queue_size(),
+        },
+        headers={"Location": f"/api/backtest/jobs/{job_id}"},
+    )
 
-    # Read-only analytics token is the only credential; no order scope.
-    get_upstox_token()
 
+def _complete_queued_response(
+    result: dict, *, include_chart_data: bool, save_to_history: bool, user_id,
+    cache_key: str | None = None, cached: dict | None = None,
+) -> dict:
+    """Shared finalization for the queued runner (cache + chart payload + sanitize)."""
     from cache.redis_client import cache_get, cache_set, is_cache_available
     from backtest.api import build_backtest_cache_key
 
-    body = request.model_dump()
-    user_id = body['user_id'] = current_user.id
+    if cached is not None:
+        _backtest_handler.backtest_cache[user_id] = build_backtest_inmem_cache(cached)
+    else:
+        _backtest_handler.apply_result_to_cache(result, user_id)
+        if is_cache_available() and (result.get('totals') or {}).get('trades', 0) > 0:
+            cache_data = _base_backtest_response(result)
+            cache_data['candles'] = result.get('candles', {})
+            cache_data['chart_data'] = result.get('chart_data', {})
+            cache_set(cache_key, cache_data, ttl=86400)
+
+    source = cached if cached is not None else result
+    response = _base_backtest_response(source)
+    if cached is not None:
+        response['from_cache'] = True
+        response['saved_uuid'] = None
+    if save_to_history:
+        saved_uuid = save_backtest_result(user_id, source)
+        response['saved_uuid'] = saved_uuid
+        if saved_uuid:
+            from cache.redis_client import cache_delete_pattern
+            cache_delete_pattern(f"backtest:{user_id}:history:list")
+    if include_chart_data:
+        candles = source.get('candles', {}) or {}
+        chart_data_raw = source.get('chart_data', {}) or {}
+        cfg = source.get('config', {}) or {}
+        params = cfg.get('params') or {}
+        or_minutes = params.get('or_minutes', 45)
+        timeframe = params.get('timeframe')
+        include_52w_line = source.get('strategy') == '52w_chaser'
+        response['candles'] = candles
+        full_chart_data = None
+        if cached is not None:
+            chart_cache_key = (cache_key, or_minutes, include_52w_line, timeframe)
+            full_chart_data = _formatted_chart_cache.get(chart_cache_key)
+        if full_chart_data is None:
+            full_chart_data = _build_full_chart_data(
+                candles, chart_data_raw, or_minutes, include_52w_line, timeframe=timeframe
+            )
+            if cached is not None:
+                _formatted_chart_cache.put(chart_cache_key, full_chart_data)
+        response['chart_data'] = full_chart_data
+    return _sanitize_for_json(response)
+
+
+def execute_queued_run(
+    body: dict,
+    *,
+    include_chart_data: bool = False,
+    progress_callback=None,
+) -> dict:
+    """Synchronous execution path for a worker thread of the bounded job queue.
+
+    Mirrors ``POST /api/backtest/run`` (cache hits, deduped-free single execution,
+    cache write and chart building) while reporting progress to ``progress_callback``.
+    """
+    from cache.redis_client import cache_get, is_cache_available
+    from backtest.api import build_backtest_cache_key
+    from backtest.candle_engine import INCLUDE_TRADE_METRICS_FLAG
+
+    body = dict(body or {})
+    user_id = body.get('user_id')
+    body['params'] = _coerce_boolean_params(body.get('strategy', 'orb'), body.get('params'))
+    if not isinstance(body.get('params'), dict):
+        body['params'] = {}
+    body['params'][INCLUDE_TRADE_METRICS_FLAG] = True
     save_to_history = bool(body.get('save_to_history', False))
 
     cache_key = build_backtest_cache_key(
@@ -672,7 +918,122 @@ async def run_backtest(
         strategy_id=body.get('strategy', 'orb'),
         symbols=body.get('symbols', []),
         params=body.get('params', {}),
-        days=body.get('days', 90),
+        days=body.get('days', MAX_BACKTEST_DAYS),
+        variation_id=body.get('variation_id'),
+        include_costs=body.get('include_costs', True),
+    )
+    cached = cache_get(cache_key) if is_cache_available() else None
+    if cached is not None:
+        if progress_callback is not None:
+            progress_callback(len(body.get('symbols') or []), len(body.get('symbols') or []), 'from_cache')
+        return _complete_queued_response(
+            cached, include_chart_data=include_chart_data,
+            save_to_history=save_to_history, user_id=user_id,
+            cache_key=cache_key, cached=cached,
+        )
+
+    # Only a real candle fetch needs the credential; cached runs stay secret-free.
+    get_upstox_token()
+
+    progress_state: dict = {'running': True, 'current': 0, 'total': len(body.get('symbols') or []), 'message': 'Starting...'}
+    stop = threading.Event()
+
+    def _report_progress():
+        while not stop.wait(0.4):
+            if progress_callback is None:
+                continue
+            progress_callback(progress_state.get('current', 0), progress_state.get('total', 0), progress_state.get('message'))
+
+    monitor = threading.Thread(target=_report_progress, daemon=True) if progress_callback is not None else None
+    if monitor is not None:
+        monitor.start()
+    try:
+        result = handle_run_backtest(body, progress_state)
+    finally:
+        stop.set()
+        if monitor is not None:
+            monitor.join(timeout=1.0)
+    if progress_callback is not None:
+        progress_callback(progress_state.get('total', 0), progress_state.get('total', 0), 'completed')
+    if not isinstance(result, dict):
+        raise _execution_failed('backtest_execution_failed')
+    if result.get('error'):
+        raise ValueError(_error_detail(result))
+    return _complete_queued_response(
+        result, include_chart_data=include_chart_data,
+        save_to_history=save_to_history, user_id=user_id, cache_key=cache_key,
+    )
+
+
+@router.post("/jobs", status_code=202, tags=["backtest"], summary="Submit an asynchronous backtest job")
+async def submit_backtest_job(
+    request: BacktestRunRequest,
+    include_chart_data: bool = Query(False, description="Include candle/chart data in the completed job result"),
+    current_user=Depends(get_current_user),
+):
+    """Enqueue a bounded backtest run and return immediately (202)."""
+    body = request.model_dump()
+    body['user_id'] = current_user.id
+    body['params'] = _coerce_boolean_params(body.get('strategy', 'orb'), body.get('params'))
+    return await _to_thread(_enqueue_backtest, body, current_user.id, include_chart_data)
+
+
+@router.get("/jobs", tags=["backtest"], summary="List recent backtest jobs")
+async def list_backtest_jobs(
+    limit: int = Query(50, ge=1, le=200, description="Maximum number of recent jobs"),
+    active: bool = Query(False, description="Return only queued/running jobs"),
+    current_user=Depends(get_current_user),
+):
+    return await _to_thread(
+        lambda: {"jobs": backtest_jobs.list_jobs(limit=limit, active_only=active)}
+    )
+
+
+@router.get("/jobs/{job_id}", tags=["backtest"], summary="Get backtest job status and result")
+async def get_backtest_job(job_id: str, current_user=Depends(get_current_user)):
+    dto = await _to_thread(backtest_jobs.get_job, job_id)
+    if not dto:
+        raise HTTPException(status_code=404, detail="backtest job not found")
+    return dto
+
+
+@router.post(
+    "/run",
+    responses={202: {"description": "Run queued asynchronously; poll GET /api/backtest/jobs/{job_id}"}},
+)
+async def run_backtest(
+    request: BacktestRunRequest,
+    include_chart_data: bool = Query(False, description="Include candle/chart data in response (default: False for smaller responses)"),
+    async_run: bool = Query(False, description="Delegate to the bounded job queue and return 202 with a job_id instead of blocking"),
+    current_user=Depends(get_current_user),
+    _slot: None = Depends(_backtest_run_slot),
+):
+    # Direct Python callers bypass FastAPI's default resolution and receive
+    # the Query FieldInfo object (truthy), so match the strict boolean only.
+    if async_run is True:
+        body = request.model_dump()
+        body['user_id'] = current_user.id
+        body['params'] = _coerce_boolean_params(body.get('strategy', 'orb'), body.get('params'))
+        return await _to_thread(_enqueue_backtest, body, current_user.id, include_chart_data)
+
+    from cache.redis_client import cache_get, cache_set, is_cache_available
+    from backtest.api import build_backtest_cache_key
+
+    body = request.model_dump()
+    user_id = body['user_id'] = current_user.id
+    body['params'] = _coerce_boolean_params(body.get('strategy', 'orb'), body.get('params'))
+    from backtest.candle_engine import INCLUDE_TRADE_METRICS_FLAG
+    if not isinstance(body.get('params'), dict):
+        body['params'] = {}
+    body['params'][INCLUDE_TRADE_METRICS_FLAG] = True
+    save_to_history = bool(body.get('save_to_history', False))
+
+    cache_key = build_backtest_cache_key(
+        user_id=user_id,
+        strategy_id=body.get('strategy', 'orb'),
+        symbols=body.get('symbols', []),
+        params=body.get('params', {}),
+        days=body.get('days', MAX_BACKTEST_DAYS),
         variation_id=body.get('variation_id'),
         include_costs=body.get('include_costs', True),
     )
@@ -714,6 +1075,9 @@ async def run_backtest(
                 _formatted_chart_cache.put(chart_cache_key, full_chart_data)
             response['chart_data'] = full_chart_data
         return await _to_thread(_sanitize_for_json, response)
+
+    # Read-only analytics token is the only credential; a cached run needs none.
+    get_upstox_token()
 
     dedupe_key = (
         cache_key,
@@ -774,15 +1138,41 @@ async def run_backtest(
     return await _to_thread(_sanitize_for_json, response)
 
 
+@router.post("/portfolio/run", tags=["backtest"],
+             summary="Run a first-class portfolio-level alpha backtest")
+async def run_portfolio(
+    request: PortfolioRunRequest,
+    current_user=Depends(get_current_user),
+    _slot: None = Depends(_backtest_run_slot),
+):
+    """Run one validated portfolio strategy on shared cached candles, costs ON."""
+    get_upstox_token()
+    from backtest.portfolio import run_portfolio_backtest as _run_portfolio_backtest
+
+    try:
+        result = await _to_thread(
+            _run_portfolio_backtest,
+            request.strategy,
+            request.symbols,
+            request.days,
+            request.params,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception:
+        logger.exception('Portfolio backtest failed (strategy=%s)', request.strategy)
+        raise _execution_failed('portfolio_execution_failed') from None
+    return await _to_thread(_sanitize_for_json, result)
+
+
 @router.post("/walkforward")
 async def run_walkforward(
     request: WalkForwardRequest,
     current_user=Depends(get_current_user),
     _slot: None = Depends(_backtest_run_slot),
 ):
-    # Read-only analytics token is the only credential; no order scope.
-    get_upstox_token()
-
     from cache.redis_client import cache_get, cache_set, is_cache_available
 
     body = request.model_dump()
@@ -797,6 +1187,13 @@ async def run_walkforward(
     if "score_preset" in fields_set and "score" not in fields_set and request.score_preset is not None:
         body['score'] = request.score_preset
     user_id = body['user_id'] = current_user.id
+    canonical_strategy = _canonical_strategy_id(
+        body.get('strategy_id') or body.get('strategy') or 'orb')
+    body['params'] = _coerce_boolean_params(canonical_strategy, body.get('params'))
+    body['param_grid'] = [
+        _coerce_boolean_params(canonical_strategy, entry)
+        for entry in (body.get('param_grid') or [])
+    ]
     # The handler deliberately rejects these flags, but the cache key below
     # excludes both — a repeat request must not leak a cached 200 past the
     # rejection, so mirror the handler check (same flag order/message)
@@ -842,6 +1239,9 @@ async def run_walkforward(
         response = await _to_thread(_sanitize_for_json, cached)
         response['from_cache'] = True
         return response
+
+    # Read-only analytics token is the only credential; no order scope.
+    get_upstox_token()
 
     try:
         # Same in-flight sharing as /run: identical concurrent requests fetch
@@ -895,6 +1295,69 @@ async def run_monte_carlo(
         raise _execution_failed('montecarlo_execution_failed') from None
 
 
+def _recompute_ema_visuals_for_tf(candles_df, cached_visuals, bt_config, chart_timeframe):
+    """Align cached ``ema_series`` with ``candles_df`` after a timeframe switch.
+
+    Cached EMA points belong to the native run candles, so replaying them on a
+    resampled frame leaves the x-axis and indicator lengths disagreeing.
+    Recompute on the displayed closes with the same SMA-seeded, session-aware EMA
+    used by ``ema_cross.py`` / ``ema_cross_daily.py``; on any failure return
+    ``(None, True)`` so the route drops visuals instead of emitting bad lengths.
+    """
+    if not isinstance(cached_visuals, dict) or not cached_visuals.get('ema_series'):
+        return cached_visuals, False
+    try:
+        import re
+
+        import pandas as pd
+        import config as app_config
+        from backtest.chart_data import format_candle_data, _index_is_intraday
+        from backtest.strategies.ema_cross import _session_ema_values
+        from trading.indicators import ema_sma_seed
+
+        rows = format_candle_data(candles_df)
+        closes = [float(r['close']) for r in rows]
+        if not closes or any(not (v == v) for v in closes):
+            raise ValueError('no usable closes for EMA recomputation')
+        ist_index = pd.DatetimeIndex(
+            [f"{r['date']}T{r['time_str']}:00" for r in rows], tz=app_config.IST
+        )
+        periodic = (
+            (chart_timeframe is not None and int(chart_timeframe) >= 1440)
+            or (chart_timeframe is None and not _index_is_intraday(ist_index))
+        )
+        params = (bt_config or {}).get('params') or {}
+        default_periods = (
+            int(params.get('ema_fast_period', 9)),
+            int(params.get('ema_slow_period', 21)),
+        )
+        recomputed = []
+        for idx, spec in enumerate(cached_visuals['ema_series']):
+            if not isinstance(spec, dict):
+                raise ValueError('malformed ema_series entry')
+            label = spec.get('label')
+            match = re.search(r'(\d+)', str(label or ''))
+            period = int(match.group(1)) if match else default_periods[min(idx, 1)]
+            if period < 1:
+                raise ValueError('invalid EMA period')
+            values = (
+                ema_sma_seed(closes, period, full=True)
+                if periodic
+                else _session_ema_values(closes, ist_index, period)
+            )
+            if len(values) != len(closes):
+                raise ValueError('recomputed EMA length does not match candles')
+            recomputed.append({
+                'label': label or f'EMA {period}',
+                'color': spec.get('color') or ('#10ac84' if idx == 0 else '#ee5253'),
+                'data': values,
+            })
+        return {**cached_visuals, 'ema_series': recomputed}, False
+    except Exception:
+        logger.warning('Chart EMA visuals incompatible with requested timeframe', exc_info=True)
+        return None, True
+
+
 @router.get("/chart/{symbol}")
 async def get_chart_data(
     symbol: str,
@@ -905,6 +1368,32 @@ async def get_chart_data(
     from backtest.chart_data import build_chart_data_for_symbol
 
     cache = _backtest_handler.backtest_cache.get(current_user.id, {})
+
+    if symbol not in cache.get('candles', {}) or symbol not in cache.get('chart_data', {}):
+        # After an API restart the in-memory cache is empty; restore the newest
+        # saved run containing this symbol from history rather than 404ing.
+        try:
+            saved = await _to_thread(
+                get_latest_history_details_for_symbol, current_user.id, symbol
+            )
+        except Exception:
+            # History restore is best-effort; an unavailable history DB must
+            # surface as the honest 404 below, not a 500 on a missing chart.
+            logger.warning('History restore failed for %s', symbol, exc_info=True)
+            saved = None
+        if saved:
+            details = _build_history_response(saved, details=True)
+            saved_candles = details.get('candles') or {}
+            raw_chart = details.get('raw_chart_data') or {}
+            symbol_raw = raw_chart.get(symbol) or {}
+            if saved_candles.get(symbol) and symbol_raw.get('trades'):
+                cache = _backtest_handler.backtest_cache.setdefault(current_user.id, {})
+                cache.setdefault('candles', {})[symbol] = saved_candles[symbol]
+                cache.setdefault('chart_data', {})[symbol] = symbol_raw
+                if not cache.get('config') and details.get('config'):
+                    cache['config'] = details['config']
+                if not cache.get('strategy') and details.get('strategy'):
+                    cache['strategy'] = details['strategy']
 
     if symbol not in cache.get('candles', {}):
         raise HTTPException(status_code=404, detail=f'No chart data for {symbol}')
@@ -923,6 +1412,8 @@ async def get_chart_data(
         strategy = cache.get('strategy', '')
 
         include_52w_line = strategy == '52w_chaser'
+        visuals = cached_visuals
+        visuals_incompatible_tf = False
         chart_cache_key = None
         tf_minutes = None
         tf_id = None
@@ -966,10 +1457,14 @@ async def get_chart_data(
                 trades_fp = hash(repr(trades))
             except Exception:
                 trades_fp = id(trades)
+            try:
+                visuals_fp = hash(repr(cached_visuals))
+            except Exception:
+                visuals_fp = id(cached_visuals)
             chart_cache_key = (
                 current_user.id, symbol.upper(), tf_minutes,
                 str(date_range_start), str(date_range_end),
-                or_minutes, include_52w_line, strategy, trades_fp,
+                or_minutes, include_52w_line, strategy, trades_fp, visuals_fp,
             )
             cached_chart = _chart_tf_cache.get(chart_cache_key)
             if cached_chart is not None:
@@ -1022,6 +1517,9 @@ async def get_chart_data(
                     )
                 candles_df = df_tf
                 chart_timeframe = tf_minutes
+            visuals, visuals_incompatible_tf = _recompute_ema_visuals_for_tf(
+                candles_df, cached_visuals, bt_config, chart_timeframe
+            )
         else:
             candles_df = native_candles_df
 
@@ -1029,9 +1527,22 @@ async def get_chart_data(
             build_chart_data_for_symbol,
             symbol, candles_df, trades, or_minutes,
             include_52w_line=include_52w_line,
-            visuals=cached_visuals,
+            visuals=visuals,
             timeframe=chart_timeframe,
         )
+        built_visuals = chart_data.get('visuals')
+        built_ema = (
+            built_visuals.get('ema_series')
+            if isinstance(built_visuals, dict) else None
+        )
+        if built_ema and any(
+            not isinstance(s, dict) or len(s.get('data') or []) != len(chart_data['candles'])
+            for s in built_ema
+        ):
+            chart_data['visuals'] = None
+            visuals_incompatible_tf = True
+        if visuals_incompatible_tf:
+            chart_data['visuals_incompatible_tf'] = True
         if chart_cache_key is not None:
             _chart_tf_cache.put(chart_cache_key, chart_data)
         return await _to_thread(_sanitize_for_json, chart_data)
@@ -1088,9 +1599,12 @@ async def list_history(
     _cached = await _to_thread(cache_get, _bh_key)
     if _cached is not None:
         result = _cached
+        rows = result.get('history') if isinstance(result, dict) else result
+        if isinstance(rows, list):
+            result = {**result, 'history': [_build_history_response(r) for r in rows]} if isinstance(result, dict) else [_build_history_response(r) for r in rows]
     else:
         history = await _to_thread(list_backtest_history, user_id)
-        result = _sanitize_for_json({'history': history})
+        result = _sanitize_for_json({'history': [_build_history_response(r) for r in history]})
         await _to_thread(cache_set, _bh_key, result, 30)
     if limit is None and offset == 0:
         return result
@@ -1107,11 +1621,11 @@ async def get_backtest_details(uuid: str, current_user=Depends(get_current_user)
     _bd_key = f"backtest:{current_user.id}:history:detail:{uuid}"
     _cached = await _to_thread(cache_get, _bd_key)
     if _cached is not None:
-        return _cached
+        return _build_history_response(_cached, details=True)
     details = await _to_thread(get_backtest_history_details, uuid, current_user.id)
     if not details:
         raise HTTPException(status_code=404, detail="Backtest not found")
-    result = _sanitize_for_json(details)
+    result = _sanitize_for_json(_build_history_response(details, details=True))
     await _to_thread(cache_set, _bd_key, result, 300)
     return result
 

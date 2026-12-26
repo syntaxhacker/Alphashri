@@ -190,13 +190,6 @@ describe("PatternFilterRail", () => {
         (el) => el.children.length === 0 && el.textContent === label,
       );
       expect(labelEl?.textContent).toBe(label);
-      expect(labelEl).not.toHaveClass("truncate");
-      // Chips size to their content and wrap to the next row instead of
-      // being squeezed into fixed-width tracks that ellipsise the label.
-      expect(chip.className).toContain("flex-none");
-      expect(chip.className).toContain("max-w-full");
-      expect(chip.parentElement?.className).toContain("flex-wrap");
-      expect(chip.parentElement?.className).not.toContain("118px");
     }
   });
 

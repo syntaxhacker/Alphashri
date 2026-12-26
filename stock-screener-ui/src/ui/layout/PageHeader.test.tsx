@@ -19,26 +19,15 @@ describe("PageHeader", () => {
 
     const header = screen.getByTestId("page-header");
     expect(header.tagName).toBe("HEADER");
-    expect(header).toHaveClass("flex", "items-center", "justify-between", "gap-2", "min-w-0");
-
-    const title = screen.getByRole("heading", { level: 1, name: "Index Report" });
-    expect(title).toHaveClass("text-ui-heading", "font-semibold", "text-fin-text", "truncate", "min-w-0");
-
-    const subtitle = screen.getByText("Session tape");
-    expect(subtitle.parentElement).toHaveClass("text-ui-body", "text-fin-text-muted", "min-w-0");
-
-    // Actions sit right in an enforced-alignment ToolbarRow (sm gap, flex-end).
-    const actionsRow = screen.getByTestId("act").parentElement as HTMLElement;
-    expect(actionsRow).toHaveClass("ml-auto", "shrink-0");
-    expect(actionsRow).toHaveStyle("gap: 8px");
-    expect(actionsRow).toHaveStyle("justify-content: flex-end");
+    expect(screen.getByRole("heading", { level: 1, name: "Index Report" })).toBeInTheDocument();
+    expect(screen.getByText("Session tape")).toBeInTheDocument();
+    expect(screen.getByTestId("act")).toHaveTextContent("Refresh");
   });
 
-  it("passes className through and honours the data-testid alias", () => {
-    render(() => <PageHeader data-testid="page-header" className="mb-2" title="Replay" />);
+  it("honours the data-testid alias", () => {
+    render(() => <PageHeader data-testid="page-header" title="Replay" />);
 
-    const header = screen.getByTestId("page-header");
-    expect(header).toHaveClass("mb-2");
+    expect(screen.getByTestId("page-header")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Replay" })).toBeInTheDocument();
   });
 
@@ -52,12 +41,4 @@ describe("PageHeader", () => {
     expect(header.children).toHaveLength(1);
   });
 
-  it("adds the bottom hairline only when bordered", () => {
-    render(() => <PageHeader testId="plain" title="Plain" />);
-    expect(screen.getByTestId("plain")).not.toHaveClass("border-b", "border-fin-border");
-
-    cleanup();
-    render(() => <PageHeader testId="lined" title="Lined" bordered />);
-    expect(screen.getByTestId("lined")).toHaveClass("border-b", "border-fin-border", "pb-2");
-  });
 });

@@ -82,16 +82,22 @@ import { paramsToPatternStrategy, patternComboExpression } from "../../config/pa
 import { timeframeLabel } from "../../config/backtestTimeframes";
 import {
   runBacktest,
+  runPortfolioBacktest,
+  portfolioRunParams,
+  isPortfolioAlphaStrategy,
   fetchStrategies,
   fetchVariations,
   fetchChartData,
   fetchProgress,
   getLastBacktestRunCapture,
+  isBacktestJobPolling,
+  type PortfolioBacktestResponse,
 } from "../../api/backtest";
-import type { BacktestStats, PooledRawTrade } from "../../types/backtest";
+import type { BacktestResponse, BacktestStats, PooledRawTrade, Trade } from "../../types/backtest";
 import { chartTradesToTrades } from "../../api/chartBuilder";
 import { getHolidayState, subscribeToHolidays, loadHolidays } from "../../state/holidays";
 import { formatCurrencyCompact } from "../../utils/ui-helpers";
+import { resolveVariation } from "../../utils/backtestVariationId";
 
 /** Stable empty slice: a fresh `[]` per read would invalidate memo consumers. */
 const EMPTY_POOLED_TRADES: PooledRawTrade[] = [];
@@ -502,7 +508,10 @@ function useBacktestActions(
   tradeFilters: () => TradeFilters,
   onRunComplete?: () => void,
 ) {
-  const [saveToHistory, setSaveToHistory] = createSignal(true);
+  // Saving is unconditional for UI runs; the config chip stays checked so its
+  // display agrees with what Run actually sends.
+  const [saveToHistory, setSaveToHistoryRaw] = createSignal(true);
+  const setSaveToHistory = (_enabled: boolean) => setSaveToHistoryRaw(true);
   const [selectedTf, setSelectedTf] = createSignal<string>("");
   const [selectedTradeId, setSelectedTradeId] = createSignal<number | null>(null);
   let tfRequestSeq = 0;
@@ -536,6 +545,7 @@ function useBacktestActions(
     results: ReturnType<typeof getBacktestState>["results"];
     stats: BacktestStats | null;
     pooledTrades: PooledRawTrade[];
+    portfolioRun: PortfolioBacktestResponse | null;
     submittedConfigKey: string | null;
     submittedSnapshot: SubmittedSnapshot | null;
     /** True when the results arrived from saved history rather than a run. */
@@ -611,6 +621,7 @@ function useBacktestActions(
         results: rows,
         stats: null,
         pooledTrades: [],
+        portfolioRun: null,
         submittedConfigKey: runConfigKey(s),
         submittedSnapshot: snapshotOf(s, null),
         fromHistory: true,
@@ -619,23 +630,36 @@ function useBacktestActions(
   );
 
   const runWithStats = async (save: boolean) => {
-    const keyAtRun = runConfigKey(getBacktestState());
-    const snapshotAtRun = snapshotOf(getBacktestState(), null);
+    const stateAtRun = getBacktestState();
+    const keyAtRun = runConfigKey(stateAtRun);
+    const snapshotAtRun = snapshotOf(stateAtRun, null);
+    const selectedVariationData = resolveVariation(stateAtRun.variations, stateAtRun.selectedVariation);
+    const strategyType = (selectedVariationData?.strategy_type ?? stateAtRun.selectedStrategy).toLowerCase();
+    const portfolioAlpha = isPortfolioAlphaStrategy(strategyType);
     // A new run responds with native candles; drop any display-TF override so
     // the chart never shows an old intraday selector label over daily data.
     tfRequestSeq += 1;
     setSelectedTf("");
     setSelectedTradeId(null);
-    const response = await runBacktest(save);
+    const response = portfolioAlpha
+      ? await runPortfolioBacktest({
+          strategy: strategyType,
+          symbols: [...stateAtRun.selectedSymbols],
+          days: stateAtRun.days,
+          params: portfolioRunParams(strategyType, stateAtRun.params),
+        })
+      : await runBacktest(save);
     if (response) {
+      const portfolioResponse = portfolioAlpha ? (response as PortfolioBacktestResponse) : null;
       // Results for keyAtRun are now displayed (api setResults already ran):
       // attach the artifacts to that exact array so a later history load or
       // run invalidates them, and advance the signature even if the user
       // edited mid-flight — current config then correctly reads stale.
       setRunArtifacts({
         results: getBacktestState().results,
-        stats: response.stats ?? null,
-        pooledTrades: response.pooled_trades ?? [],
+        stats: portfolioResponse ? portfolioResponse.stats ?? null : (response as BacktestResponse).stats ?? null,
+        pooledTrades: portfolioResponse ? [] : (response as BacktestResponse).pooled_trades ?? [],
+        portfolioRun: portfolioResponse,
         submittedConfigKey: keyAtRun,
         submittedSnapshot: {
           ...snapshotAtRun,
@@ -718,7 +742,8 @@ function useBacktestActions(
     highlightTradeRow(tradeNumber, document.querySelector('[data-testid="trade-history-table"]'), false);
   };
 
-  const handleRunBacktest = () => runWithStats(false);
+  // Every UI run is saved so History is populated without opting in.
+  const handleRunBacktest = () => runWithStats(saveToHistory());
   const handleRunAndSave = () => runWithStats(true);
 
   const handleViewChartAndTrades = (symbol: string) => {
@@ -780,7 +805,8 @@ function useBacktestActions(
 
   return {
     saveToHistory, setSaveToHistory, resultsSort, tradeSort, sortedResults, runStats,
-    runPooledTrades, historyLoaded, isResultsStale, submittedSnapshot, closedTradesSymbol,
+    runPooledTrades, portfolioRun: () => displayedArtifacts()?.portfolioRun ?? null,
+    historyLoaded, isResultsStale, submittedSnapshot, closedTradesSymbol,
     clearClosedTrades, closeTrades,
     handleRunBacktest, handleRunAndSave, handleViewChartAndTrades, handleZoomToTrade,
     revealTradeInWindow,
@@ -1094,6 +1120,8 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
   const errorRetryCountdown = createRetryCountdown(errorRetryAfterMs);
   const queryParams = useBacktestQueryParams();
   const [activeTab, setActiveTab] = createSignal<string>("results");
+  const [loadedHistorySavedAt, setLoadedHistorySavedAt] = createSignal<string | null>(null);
+  const historySavedAt = () => loadedHistorySavedAt() ?? props.historySavedAt;
   const [tradeFilters, setTradeFilters] = createSignal<TradeFilters>(DEFAULT_TRADE_FILTERS);
   // Default-closed: the equity strip is a summary, so it starts folded and
   // keeps whatever the user chose. It is deliberately NOT tied to chart mode.
@@ -1130,6 +1158,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
     if (opts?.focus !== false) focusStageHeading(id);
   };
   const actions = useBacktestActions(state, () => layout.chartMode(), tradeFilters, () => {
+    setLoadedHistorySavedAt(null);
     // A finished run stages Results only when the user was watching the chart;
     // an open analysis view is not yanked away.
     layout.setIndexOpen(true);
@@ -1217,8 +1246,8 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
     return p.total > 1 ? `${p.current}/${p.total} · ${message}` : message;
   });
 
-  // The run is one long request, so the page polls the backend's progress
-  // state while it runs; without this the overlay stays at "0/N Starting…".
+  // Sync runs still need the legacy progress poll; a queued job owns its own
+  // progress frames, so polling /progress alongside it would overwrite them.
   // Track only the running flag: the poll writes progress, and reading it here
   // would tear down and restart the timer on every tick (~2 requests/s).
   createEffect(
@@ -1226,6 +1255,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
       if (!running) return;
       let active = true;
       const poll = async () => {
+        if (isBacktestJobPolling()) return;
         const p = await fetchProgress();
         // Ignore the previous run's final state until this run flips `running`.
         if (!active || !p || !p.running || !getBacktestState().isRunning) return;
@@ -1256,7 +1286,10 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
     const sym = tradesSymbol();
     if (sym) {
       const cd = chartData().get(sym);
-      if (cd) return chartTradesToTrades(cd.trades ?? []);
+      if (cd) {
+        const canonical = (getBacktestState().results?.[0] as unknown as { trade_list?: Trade[] } | undefined)?.trade_list;
+        return chartTradesToTrades(cd.trades ?? [], canonical);
+      }
       return tradeHistorySymbol() === sym ? (tradeHistory() ?? []) : [];
     }
     return tradeHistory() ?? [];
@@ -1284,7 +1317,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
       if (!id) return undefined;
       return strategies().find((s: any) => s.id === id || s.id?.toLowerCase() === id.toLowerCase())?.name;
     };
-    const v = variations().find((x: any) => x.id === selectedVariation());
+    const v = resolveVariation(variations(), selectedVariation());
     if (v) {
       const typeName = v.strategy_type
         ? (nameFor(v.strategy_type) ?? humanizeStrategyId(v.strategy_type))
@@ -1309,24 +1342,17 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
       if (!id) return undefined;
       return strategies().find((s: any) => s.id === id || s.id?.toLowerCase() === id.toLowerCase())?.name;
     };
-    const v = snap.variationId
-      ? variations().find((x: any) => x.id === snap.variationId)
-      : undefined;
+    const v = resolveVariation(variations(), snap.variationId);
     const strategy = v
       ? v.name
       : (nameFor(snap.strategyId) ?? humanizeStrategyId(snap.strategyId));
     const tf = snap.timeframe
       ? (/^\d+$/.test(snap.timeframe) ? `${snap.timeframe}m` : snap.timeframe)
       : null;
-    // Results restored from saved history were not "Ran" now. History keeps
-    // the results but not the producer's run capture, and the saved timestamp
-    // lives on BacktestHistoryDetails, which this page never receives - so the
-    // lead is honest but the date/time still needs a BacktestHistory change.
+    // Results restored from saved history were not "Ran" now; the saved
+    // timestamp arrives from BacktestHistory through BacktestLeftPanel.
     const fromHistory = actions.historyLoaded();
-    // The saved timestamp is forwarded by BacktestHistory; BacktestLeftPanel
-    // currently drops it (reported), so the app renders the dateless label
-    // until that two-line forward lands.
-    const savedLabel = fromHistory ? formatHistorySavedAt(props.historySavedAt) : null;
+    const savedLabel = fromHistory ? formatHistorySavedAt(historySavedAt()) : null;
     const parts = [
       fromHistory ? "Loaded from history" : `Ran ${strategy}`,
       ...(savedLabel ? [savedLabel] : []),
@@ -1356,9 +1382,12 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
     return changed.join(", ");
   });
 
+  // Chart overlays describe the displayed results, so they follow the
+  // submitted run's strategy rather than the currently edited selector.
   const strategyType = createMemo(() => {
-    const v = variations().find((x: any) => x.id === selectedVariation());
-    return v?.strategy_type ?? selectedStrategy();
+    const snap = actions.submittedSnapshot();
+    const v = resolveVariation(variations(), snap ? snap.variationId : selectedVariation());
+    return v?.strategy_type ?? (snap ? snap.strategyId : selectedStrategy());
   });
 
   const activeChartData = createMemo(() => {
@@ -1982,6 +2011,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                 resultsSortDirection={actions.resultsSort.direction()}
                 onRowClick={actions.handleViewChartAndTrades}
                 onSort={actions.resultsSort.handleSort}
+                onHistoryLoad={(savedAt) => setLoadedHistorySavedAt(savedAt ?? null)}
               />
             </StageBody>
           </Show>

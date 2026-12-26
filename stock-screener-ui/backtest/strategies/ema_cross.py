@@ -1,15 +1,23 @@
 """
-EMA Crossover Strategy using NautilusTrader
+EMA Crossover Strategy (candle engine, C04 rule set).
 
 Backtest behavior:
-- Calculate fast and slow EMA from close prices
-- Enter long when fast EMA crosses above slow EMA
-- Enter short when fast EMA crosses below slow EMA (if enabled)
-- Manage with fixed SL/TP
-- Exit at EOD; force flat when the IST date changes (EMA history resets there)
+- Fast/slow EMA on session-reset eligible closes (09:15 <= IST time < 14:45);
+  bars 14:45..15:20 neither enter EMA history nor manage a position; the first
+  bar >= 15:25 exits any open position at EOD (exact C04 harness contract)
+- Long-only by default; shorts require explicit ``enable_shorts=True`` (no edge guarantee)
+- Bullish-cross entry requires close >= ``min_day_return_pct`` above the
+  session's first eligible close (default 1.0%)
+- Fixed SL/TP (default 1.0% / 2.0%, RR 1:2), causal trailing stop
+  (arm +0.2%, giveback 0.1%; ``trail_arm_pct <= 0`` disables trailing),
+  reverse-cross exit off by default (``exit_on_reverse_cross`` opts back in)
+- Optional ``no_entry_after_min`` blocks new entries at/after that IST minute
+  (e.g. 840 = 14:00) while open positions still exit to SL/TP/TRAIL/EOD;
+  default 925 (EOD) leaves entry times unrestricted
+- Force flat when the IST date changes (EMA history resets there)
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Dict, List
 
 import config
@@ -18,13 +26,35 @@ IST = config.IST
 import pandas as pd
 
 from .base import BaseStrategy, StrategyParam
+from .. import generic
+from ..candle_engine import allows_equal_sl_tp
 from ..stats import compute_stats
 from trading.indicators import ema as _calculate_ema
+from trading.indicators import ema_sma_seed as _calculate_ema_sma_seed
 
-from backtest.adapters import get_adapter, get_engine_name, register_adapter, validate_trades
-from backtest.adapters.ema_cross import EmaCrossCandleAdapter
+from backtest.adapters import DAILY_EMA_CROSS_ID, register_adapter
+from backtest.adapters.ema_cross import EmaCrossCandleAdapter, parse_no_entry_after_min
+from backtest.adapters.ema_cross_daily import EmaCrossDailyCandleAdapter
 
 register_adapter("ema_cross", EmaCrossCandleAdapter())
+register_adapter(DAILY_EMA_CROSS_ID, EmaCrossDailyCandleAdapter())
+
+_DAILY_TIMEFRAME_TOKENS = frozenset({
+    "1d", "1day", "1440", "1440m", "1440min", "1440minute", "daily", "d",
+})
+
+
+def is_daily_timeframe(raw) -> bool:
+    """True for 1D / >=1440-minute timeframe tokens (never for booleans)."""
+    if raw is None or isinstance(raw, bool):
+        return False
+    token = str(raw).strip().lower()
+    if token in _DAILY_TIMEFRAME_TOKENS:
+        return True
+    try:
+        return float(token) >= 1440
+    except (TypeError, ValueError, OverflowError):
+        return False
 
 
 def calculate_ema(prices: List[float], period: int) -> float:
@@ -40,8 +70,8 @@ def _max_eligible_bars_per_session(df: pd.DataFrame) -> int:
     EMA history resets on every IST date, so a crossover can only be
     evaluated once a single session supplies at least ``ema_slow_period + 1``
     eligible bars. 60m NSE candles, for example, give 6 eligible bars per
-    session (7 bars, the 15:15 one is past the EOD cutoff), which makes the
-    slow period's minimum of 10 impossible to reach.
+    session (the 15:15 bar is past the 14:45 EMA cutoff), which makes the slow
+    period's minimum of 10 impossible to reach.
     """
     if df is None or len(df) == 0:
         return 0
@@ -51,6 +81,10 @@ def _max_eligible_bars_per_session(df: pd.DataFrame) -> int:
     if index.tz is None:
         index = index.tz_localize('UTC')
     ist = index.tz_convert(IST)
+    # One bar per IST session is a daily frame: the intraday eligibility window
+    # does not apply (generic dispatches it to the continuous daily EMA adapter).
+    if len(df) > 1 and pd.unique(ist.date).size == len(df):
+        return len(df)
     minutes = ist.hour * 60 + ist.minute
     eligible = (minutes >= 9 * 60 + 15) & (minutes < 14 * 60 + 45)
     if not eligible.any():
@@ -144,170 +178,58 @@ def _session_ema_values(closes, ist_index, period: int):
         members = [i for i in range(run_start, run_end) if _chart_eligible(ist_index[i])]
         if members:
             any_eligible = True
-            segment = _calculate_ema([closes[i] for i in members], period, full=True)
+            segment = [closes[i] for i in members]
+            # Mirror the adapter: SMA-seeded recursion on clean closes, pandas-ta
+            # fallback for NaN closes or a non-positive period.
+            compute = (
+                _calculate_ema_sma_seed
+                if period >= 1 and all(v == v for v in segment)
+                else _calculate_ema
+            )
+            values = compute(segment, period, full=True)
             for pos, i in enumerate(members):
-                out[i] = segment[pos]
+                out[i] = values[pos]
         run_start = run_end
     if not any_eligible:
         return _calculate_ema(closes, period, full=True)
     return out
 
 
+def _local_result_extras_hook(result, stats, trades, *, daily=False):
+    """Local StrategySpec.result_extras_hook until the generic spec owns this strategy.
+
+    Daily long-hold dispatch reports reverse-cross / max-hold buckets instead of
+    the intraday EOD/trail buckets that ``generic._core_result_extras`` emits.
+    """
+    if daily and result is not None:
+        result.pop('eod_exits', None)
+        result['reverse_cross_exits'] = stats['exits'].get('REVERSE_CROSS', 0)
+        result['max_hold_exits'] = stats['exits'].get('MAX_HOLD', 0)
+    return result
+
+
+def _local_envelope_hook(out, params):
+    """Restore the wrapper-only envelope shape produced by the generic pipeline."""
+    if not out.get('success'):
+        return out
+    index = (out.get('candles') or {}).get('index') or []
+    daily = generic._is_daily_timeframe(params.get('timeframe')) or (
+        len(index) > 1 and len({str(ts)[:10] for ts in index}) == len(index)
+    )
+    if out.get('result') is not None:
+        out['result'] = _local_result_extras_hook(
+            out['result'], out['stats'], out['trade_list'], daily=daily
+        )
+    return generic.legacy_single_stock_envelope(out)
+
+
 def run_single_stock_backtest(args):
     """Run backtest for a single stock in isolation."""
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
+    params = params or {}
 
-    try:
-        from backtest.utils import get_upstox_client_from_db, get_upstox_client_with_token
-
-        ema_fast_period = int(params.get('ema_fast_period', 9))
-        ema_slow_period = int(params.get('ema_slow_period', 21))
-        sl_pct = float(params.get('stop_loss_pct', 0.5))
-        tp_pct = float(params.get('take_profit_pct', 1.5))
-        trade_size = int(params.get('trade_size', 100))
-        timeframe = int(params.get('timeframe', 5))
-        include_costs = bool(params.get('include_costs', True))
-        enable_shorts = bool(params.get('enable_shorts', False))
-        cooldown_bars = int(params.get('cooldown_bars', 3))
-
-        today = datetime.now(IST)
-        to_date = today.strftime('%Y-%m-%d')
-        from_date = (today - timedelta(days=days + 30)).strftime('%Y-%m-%d')
-
-        if access_token:
-            upstox_api, error = get_upstox_client_with_token(access_token, quiet=True)
-        else:
-            upstox_api, error = get_upstox_client_from_db(quiet=True)
-
-        if error or not upstox_api:
-            return {'symbol': symbol, 'success': False, 'error': error or 'Failed to get Upstox client'}
-
-        df = upstox_api.fetch_historical_data_v3(
-            symbol=symbol, unit="minutes", interval=timeframe, to_date=to_date, from_date=from_date
-        )
-
-        if df is None or df.empty:
-            return {'symbol': symbol, 'success': False, 'error': 'No data'}
-
-        try:
-            df_intraday = upstox_api.fetch_intraday_data_v3(symbol=symbol, interval=str(timeframe))
-            if df_intraday is not None and not df_intraday.empty:
-                df = pd.concat([df, df_intraday]).drop_duplicates(keep='last').sort_index()
-        except Exception:
-            pass
-
-        df_copy = df[['open', 'high', 'low', 'close', 'volume']].copy()
-        if not isinstance(df_copy.index, pd.DatetimeIndex):
-            df_copy.index = pd.to_datetime(df_copy.index)
-        if df_copy.index.tz is None:
-            df_copy.index = df_copy.index.tz_localize('UTC')
-        else:
-            df_copy.index = df_copy.index.tz_convert('UTC')
-
-        # A session that cannot hold slow+1 eligible bars can never produce a
-        # crossover; without this the run ended as success=True/trades=0 and
-        # the client saw only an empty result with no skip reason.
-        max_session_bars = _max_eligible_bars_per_session(df_copy)
-        if max_session_bars <= ema_slow_period:
-            return {
-                'symbol': symbol,
-                'success': False,
-                'error': (
-                    f"Insufficient bars for EMA crossover: {timeframe}m candles give at most "
-                    f"{max_session_bars} eligible bars per session (09:15-14:45 IST) but the "
-                    f"slow EMA period is {ema_slow_period}; use a smaller timeframe or shorter EMA periods"
-                ),
-            }
-
-        from ..candle_engine import CandleData
-
-        trades = get_adapter("ema_cross").run_on_candles(
-            CandleData.from_frame(df_copy),
-            {
-                'ema_fast_period': ema_fast_period,
-                'ema_slow_period': ema_slow_period,
-                'stop_loss_pct': sl_pct,
-                'take_profit_pct': tp_pct,
-                'trade_size': trade_size,
-                'timeframe': timeframe,
-                'enable_shorts': enable_shorts,
-                'cooldown_bars': cooldown_bars,
-            },
-            symbol,
-        )
-        if trades is None:
-            return {'symbol': symbol, 'success': False, 'error': 'No bars'}
-        trades = validate_trades(trades, context="ema_cross")
-
-        candle_data = {
-            # Keep a tz-aware index's offset: get_visuals needs it to know the
-            # true IST session, and format_candle_data converts it to IST.
-            # Naive stamps keep the historical format (run normalisation treats
-            # them as UTC).
-            'index': [
-                idx.isoformat() if getattr(idx, 'tzinfo', None) is not None
-                else (idx.strftime('%Y-%m-%dT%H:%M:%S') if hasattr(idx, 'strftime') else str(idx)[:19])
-                for idx in df.index
-            ],
-            'open': df['open'].tolist(),
-            'high': df['high'].tolist(),
-            'low': df['low'].tolist(),
-            'close': df['close'].tolist(),
-            'volume': df['volume'].tolist() if 'volume' in df.columns else [0] * len(df),
-        }
-
-        if not trades:
-            return {
-                'symbol': symbol,
-                'success': True,
-                'trades': 0,
-                'result': None,
-                'candles': candle_data,
-                'trade_list': [],
-            }
-
-        s = compute_stats(trades, include_costs=include_costs)
-        pf = round(s['profit_factor'], 2) if s['profit_factor'] is not None else None
-        total_trades = s['trades']
-
-        result = {
-            'symbol': symbol,
-            'trades': total_trades,
-            'wins': s['wins'],
-            'losses': s['losses'],
-            'breakeven': s['breakeven'],
-            'win_rate': round(s['win_rate'], 1),
-            'gross_pnl': s['gross_pnl'],
-            'total_costs': s['total_costs'],
-            'net_pnl': s['net_pnl'],
-            'pf': pf,
-            'profit_factor': pf,
-            'expectancy': s['expectancy'],
-            'avg_win': s['avg_win'],
-            'avg_loss': s['avg_loss'],
-            'gross_profit': s['gross_profit'],
-            'gross_loss': s['gross_loss'],
-            'max_drawdown': s['max_drawdown'],
-            'maxdd': s['max_drawdown']['abs_inr'],
-            'max_drawdown_pct': s['max_drawdown']['pct'],
-            'sharpe_ratio': s['sharpe_ratio'],
-            'net_pnl_pct': s['net_pnl_pct'],
-            'stats': s,
-            'tp_exits': s['exits'].get('TP', 0),
-            'sl_exits': s['exits'].get('SL', 0),
-            'eod_exits': s['exits'].get('EOD', 0),
-        }
-
-        return {
-            'symbol': symbol,
-            'success': True,
-            'trades': total_trades,
-            'result': result,
-            'candles': candle_data,
-            'trade_list': trades,
-        }
-    except Exception as e:
-        return {'symbol': symbol, 'success': False, 'error': str(e)}
+    out = generic.run_single_stock_generic(('ema_cross', symbol, params, days, access_token))
+    return _local_envelope_hook(out, params)
 
 
 class EMACrossStrategy(BaseStrategy):
@@ -319,7 +241,10 @@ class EMACrossStrategy(BaseStrategy):
 
     @classmethod
     def get_description(cls) -> str:
-        return "EMA Crossover strategy. Long when fast EMA crosses above slow EMA, short when fast crosses below."
+        return (
+            "EMA 9/21 crossover (C04): long-only, >=1% day return gate, RR 1:2 SL/TP, "
+            "15:25 EOD, causal trailing stop; reverse-cross exit and shorts opt-in only."
+        )
 
     @classmethod
     def get_params(cls) -> List[StrategyParam]:
@@ -346,7 +271,7 @@ class EMACrossStrategy(BaseStrategy):
                 key='stop_loss_pct',
                 label='Stop Loss %',
                 type='number',
-                default=0.5,
+                default=1.0,
                 min=0.1,
                 max=3.0,
                 step=0.1,
@@ -355,9 +280,9 @@ class EMACrossStrategy(BaseStrategy):
                 key='take_profit_pct',
                 label='Take Profit %',
                 type='number',
-                default=1.5,
+                default=2.0,
                 min=0.3,
-                max=5.0,
+                max=10.0,
                 step=0.1,
             ),
             StrategyParam(
@@ -399,6 +324,48 @@ class EMACrossStrategy(BaseStrategy):
                 type='boolean',
                 default=True,
             ),
+            StrategyParam(
+                key='min_day_return_pct',
+                label='Min Day Return %',
+                type='number',
+                default=1.0,
+                min=0.0,
+                max=10.0,
+                step=0.1,
+            ),
+            StrategyParam(
+                key='exit_on_reverse_cross',
+                label='Exit on Reverse Cross',
+                type='boolean',
+                default=False,
+            ),
+            StrategyParam(
+                key='trail_arm_pct',
+                label='Trailing Arm %',
+                type='number',
+                default=0.2,
+                min=0.0,
+                max=10.0,
+                step=0.1,
+            ),
+            StrategyParam(
+                key='trail_giveback_pct',
+                label='Trailing Giveback %',
+                type='number',
+                default=0.1,
+                min=0.0,
+                max=10.0,
+                step=0.1,
+            ),
+            StrategyParam(
+                key='no_entry_after_min',
+                label='No Entry After (IST Min)',
+                type='number',
+                default=925,
+                min=555,
+                max=925,
+                step=5,
+            ),
         ]
 
     def validate_params(self, params: Dict) -> List[str]:
@@ -406,14 +373,20 @@ class EMACrossStrategy(BaseStrategy):
 
         ema_fast = int(params.get('ema_fast_period', 9))
         ema_slow = int(params.get('ema_slow_period', 21))
-        sl_pct = float(params.get('stop_loss_pct', 0.5))
-        tp_pct = float(params.get('take_profit_pct', 1.5))
+        sl_pct = float(params.get('stop_loss_pct', 1.0))
+        tp_pct = float(params.get('take_profit_pct', 2.0))
+        raw_timeframe = params.get('timeframe', 5)
         try:
-            timeframe = int(params.get('timeframe', 5))
+            timeframe = int(raw_timeframe)
         except (TypeError, ValueError):
             timeframe = -1  # fails the range check below instead of raising
         trade_size = int(params.get('trade_size', 100))
         cooldown_bars = int(params.get('cooldown_bars', 3))
+        min_day_return_pct = float(params.get('min_day_return_pct', 1.0))
+        trail_arm_pct = float(params.get('trail_arm_pct', 0.2))
+        trail_giveback_pct = float(params.get('trail_giveback_pct', 0.1))
+        raw_no_entry_after_min = params.get('no_entry_after_min')
+        no_entry_after_min = parse_no_entry_after_min(raw_no_entry_after_min)
 
         if ema_fast >= ema_slow:
             errors.append("Fast EMA Period must be less than Slow EMA Period")
@@ -423,16 +396,25 @@ class EMACrossStrategy(BaseStrategy):
             errors.append("Slow EMA Period must be between 10 and 200")
         if sl_pct < 0.1 or sl_pct > 3.0:
             errors.append("Stop Loss % must be between 0.1 and 3.0")
-        if tp_pct < 0.3 or tp_pct > 5.0:
-            errors.append("Take Profit % must be between 0.3 and 5.0")
-        if sl_pct >= tp_pct:
+        if tp_pct < 0.3 or tp_pct > 10.0:
+            errors.append("Take Profit % must be between 0.3 and 10.0")
+        if sl_pct > tp_pct or (sl_pct == tp_pct and not allows_equal_sl_tp(params)):
             errors.append("Stop Loss must be less than Take Profit")
-        if timeframe < 1 or timeframe > 60:
+        if not is_daily_timeframe(raw_timeframe) and (timeframe < 1 or timeframe > 60):
             errors.append("Timeframe must be between 1 and 60 minutes")
         if trade_size < 1 or trade_size > 10000:
             errors.append("Trade Size must be between 1 and 10000")
         if cooldown_bars < 1 or cooldown_bars > 20:
             errors.append("Cooldown Bars must be between 1 and 20")
+        if min_day_return_pct < 0.0 or min_day_return_pct > 10.0:
+            errors.append("Min Day Return % must be between 0.0 and 10.0")
+        if trail_arm_pct < 0.0 or trail_arm_pct > 10.0:
+            errors.append("Trailing Arm % must be between 0.0 and 10.0")
+        if trail_giveback_pct < 0.0 or trail_giveback_pct > 10.0:
+            errors.append("Trailing Giveback % must be between 0.0 and 10.0")
+        if raw_no_entry_after_min is not None and raw_no_entry_after_min != '':
+            if no_entry_after_min is None or not (555 <= no_entry_after_min <= 925):
+                errors.append("No Entry After (IST min) must be between 555 and 925")
 
         return errors
 
@@ -554,11 +536,11 @@ class EMACrossStrategy(BaseStrategy):
 
         ema_fast_period = int(params.get('ema_fast_period', 9))
         ema_slow_period = int(params.get('ema_slow_period', 21))
-        # Same session reset and 09:15-14:45 eligibility as the signal path:
-        # a continuous whole-frame EMA would leak warm-up across days and draw
-        # pre-open/post-EOD bars the strategy never evaluates.
-        ema_fast = [None if v is None else round(v, 2) for v in _session_ema_values(closes, ist_index, ema_fast_period)]
-        ema_slow = [None if v is None else round(v, 2) for v in _session_ema_values(closes, ist_index, ema_slow_period)]
+        # Same session reset, 09:15-14:45 eligibility and raw unrounded EMA
+        # values as the signal path: rounding plotted EMAs to 2dp can collapse
+        # a near-tie cross into a visual tie that disagrees with the entry.
+        ema_fast = _session_ema_values(closes, ist_index, ema_fast_period)
+        ema_slow = _session_ema_values(closes, ist_index, ema_slow_period)
 
         return {
             'ema_series': [

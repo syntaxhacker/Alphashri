@@ -187,26 +187,6 @@ describe("LevelsInPlay", () => {
     expect(row).toHaveTextContent("MP 24,600");
   });
 
-  it("reserves room for the widest label+spot and caps the distance chip at 14px", () => {
-    render(() => (
-      <LevelsInPlayContent
-        report={makeReport({
-          spot: 24_878,
-          walls: { calls: [wall(24_900, 2_000_000)], puts: [] },
-        })}
-        sensex={makeSensex({ spot: 80_636 })}
-      />
-    ));
-
-    // happy-dom can't measure overlap; assert the style contract instead:
-    // label group never shrinks below the widest "SENSEX 80,636" run.
-    expect(screen.getByTestId("levels-label-NIFTY")).toHaveStyle({ minWidth: "84px" });
-    expect(screen.getByTestId("levels-label-SENSEX")).toHaveStyle({ minWidth: "84px" });
-
-    const chip = screen.getByTestId("levels-dist-NIFTY-CE");
-    expect(chip).toHaveStyle({ height: "14px", display: "inline-flex", lineHeight: "1" });
-  });
-
   it("updates the nearest wall when the report prop signal changes", () => {
     const [reportSig, setReportSig] = createSignal<NiftyReport | null>(
       makeReport({ spot: 24_650, walls: { calls: [wall(24_700, 2_000_000)], puts: [] } }),

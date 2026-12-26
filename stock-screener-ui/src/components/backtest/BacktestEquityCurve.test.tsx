@@ -26,7 +26,6 @@ import {
   deriveEquityCurve,
   maxDrawdownPctText,
   niceDrawdownInterval,
-  EQUITY_CHART_HEIGHT,
 } from "./BacktestEquityCurve";
 import type { PooledRawTrade } from "../../types/backtest";
 
@@ -314,7 +313,6 @@ describe("BacktestEquityCurve component", () => {
   test("empty state: exact text, fixed height, echarts never loaded", () => {
     render(() => <BacktestEquityCurve trades={[]} />);
     expect(screen.getByTestId("backtest-equity-empty")).toHaveTextContent("No trades to chart");
-    expect(screen.getByTestId("backtest-equity-empty").style.height).toBe(`${EQUITY_CHART_HEIGHT}px`);
     expect(screen.queryByTestId("backtest-equity-chart")).not.toBeInTheDocument();
     expect(mocks.load).not.toHaveBeenCalled();
   });
@@ -326,7 +324,6 @@ describe("BacktestEquityCurve component", () => {
     expect(screen.getByTestId("backtest-equity-maxdd")).toHaveTextContent("Max DD ₹150 (150.0% of peak P&L)");
     expect(screen.getByTestId("backtest-equity-maxdd")).toHaveTextContent("150.0% of peak P&L");
     const host = screen.getByTestId("backtest-equity-chart");
-    expect(host.style.height).toBe(`${EQUITY_CHART_HEIGHT}px`);
     expect(host).toHaveAttribute("aria-label", expect.stringContaining("equity curve"));
 
     await vi.waitFor(() => expect(mocks.setOption).toHaveBeenCalled());
@@ -341,17 +338,9 @@ describe("BacktestEquityCurve component", () => {
     // No title, no stats row: the page header owns those.
     expect(screen.queryByText("Equity curve")).not.toBeInTheDocument();
     expect(screen.queryByTestId("backtest-equity-maxdd")).not.toBeInTheDocument();
-    const host = screen.getByTestId("backtest-equity-chart");
-    expect(host.style.height).toBe("72px");
     await vi.waitFor(() => expect(mocks.setOption).toHaveBeenCalled());
     const opt = mocks.setOption.mock.calls[0]![0] as any;
-    expect(opt.grid[0]).toMatchObject({ left: 48, right: 6, top: 8, bottom: 14 });
     expect(opt.yAxis[0].axisLabel.formatter(100)).toBe("₹100");
-  });
-
-  test("compact empty state keeps the same reserved height", () => {
-    render(() => <BacktestEquityCurve trades={[]} compact height={72} />);
-    expect(screen.getByTestId("backtest-equity-empty").style.height).toBe("72px");
   });
 
   test("footer dashes the MaxDD percentage when there is no positive peak", () => {

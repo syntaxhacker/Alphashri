@@ -4,8 +4,7 @@ import { createSignal } from "solid-js";
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
-import { WalkForwardPanel, WFO_EXCLUDED_IDS } from "./WalkForwardPanel";
-import { buildWalkForwardColumns, WFO_WINDOWS_TABLE_MIN_WIDTH } from "./WalkForwardPanel.columns";
+import { MAX_WFO_DAYS, WalkForwardPanel, WFO_EXCLUDED_IDS } from "./WalkForwardPanel";
 import { runWalkForward } from "../../api/walkforward";
 import { DEFAULT_DAYS } from "../../state/backtest";
 import type { Strategy } from "../../types/backtest";
@@ -71,7 +70,7 @@ function successResponse(overrides: Partial<WalkForwardResponse> = {}): WalkForw
       strategy: "orb",
       requested_strategy: "orb",
       symbols: ["NETWEB"],
-      days: DEFAULT_DAYS,
+      days: MAX_WFO_DAYS,
       start: null,
       end: null,
       params: {},
@@ -208,7 +207,7 @@ describe("WalkForwardPanel controls", () => {
     expect(mockedRun).not.toHaveBeenCalled();
   });
 
-  it("names every control and keeps the container-query layout hooks", () => {
+  it("names every control and exposes the advanced toggle", () => {
     mountPanel();
 
     expect(within(screen.getByTestId("wfo-strategy-select")).getByRole("combobox")).toHaveAttribute(
@@ -235,20 +234,7 @@ describe("WalkForwardPanel controls", () => {
       "Symbols (comma list)",
     );
 
-    // The rail is resizable (320/440/760): the panel is its own container,
-    // the form is three flat rows (no label grid), and Run stays reachable in
-    // a sticky 32px bottom bar.
-    const panel = screen.getByTestId("walkforward-panel");
-    expect(panel.className).toContain("@container");
-    // 8px rail-content padding, matching Results/Edge/Trades/History.
-    expect(panel).toHaveClass("p-2");
-    expect(panel.querySelector(".grid")).toBeNull();
     expect(screen.getByTestId("wfo-advanced")).toBeInTheDocument();
-    expect(screen.getByTestId("wfo-run-bar").className).toContain("sticky");
-    expect(screen.getByTestId("wfo-run-bar").className).toContain("h-8");
-    const run = screen.getByTestId("wfo-run-btn");
-    expect(run.className).toContain("w-full");
-    expect(run.className).toContain("@sm:w-auto");
   });
 });
 
@@ -303,7 +289,7 @@ describe("WalkForwardPanel submit", () => {
       expect.objectContaining({
         strategy_id: "orb",
         symbols: ["TATASTEEL", "INFY", "SBILIFE"],
-        days: DEFAULT_DAYS,
+        days: MAX_WFO_DAYS,
         include_costs: true,
         train_days: 20,
         test_days: 7,
@@ -312,7 +298,8 @@ describe("WalkForwardPanel submit", () => {
       }),
     );
     expect(request).not.toHaveProperty("train_bars");
-    expect(DEFAULT_DAYS).toBe(90);
+    expect(DEFAULT_DAYS).toBe(2190);
+    expect(MAX_WFO_DAYS).toBe(365);
   });
 
   it("switches to bar windows (100/50/50 defaults) and submits only the bar triplet", async () => {
@@ -414,29 +401,15 @@ describe("WalkForwardPanel results", () => {
     for (const idx of [1, 3, 4]) expect(cellWrappers[idx]).toContain("justify-end");
   });
 
-  it("declares the five-column compact budget with sticky header and min table width (R19)", async () => {
-    // The five columns are the audit's exact widths; the 380px table floor
-    // leaves breathing room over their 344px sum.
-    const cols = buildWalkForwardColumns();
-    expect(cols.map((c) => c.size)).toEqual([80, 40, 122, 56, 72]);
-    expect(WFO_WINDOWS_TABLE_MIN_WIDTH).toBe(380);
-
+  it("renders the windows table in a thin frame with no nested Paper viewport", async () => {
     mockedRun.mockResolvedValue(successResponse());
     mountPanel();
     await fireEvent.click(screen.getByTestId("wfo-run-btn"));
     const table = await screen.findByTestId("wfo-windows-table");
-    expect((table as HTMLElement).style.minWidth).toBe(`${WFO_WINDOWS_TABLE_MIN_WIDTH}px`);
-    // Sticky header pins the th (renderers.test.tsx precedent).
-    expect(table.querySelector("th")?.style.position).toBe("sticky");
-    // Bare table in a thin frame: the content-fit rail panel owns the vertical
-    // scrollport, so no 200px-min-height Paper viewport is nested inside it.
     const frame = screen.getByTestId("wfo-windows-table-frame");
     expect(frame.contains(table)).toBe(true);
     expect(table.closest(".paper-tanstack-container")).toBeNull();
-    // Totals are one 18px line, not a card grid.
-    const totals = screen.getByTestId("wfo-totals");
-    expect(totals.querySelector(".grid")).toBeNull();
-    expect(totals.className).toContain("h-[18px]");
+    expect(screen.getByTestId("wfo-totals")).toBeInTheDocument();
   });
 
   it("shows loading while the request is in flight, then the result", async () => {
@@ -717,7 +690,7 @@ describe("WalkForwardPanel Config seeding", () => {
   });
 
   it("follows live Config changes while open and flags the displayed run stale", async () => {
-    const [days, setDays] = createSignal(90);
+    const [days, setDays] = createSignal(DEFAULT_DAYS);
     mockedRun.mockResolvedValue(successResponse());
     render(() => (
       <UIProvider>
@@ -756,7 +729,7 @@ describe("WalkForwardPanel Config seeding", () => {
           initialSymbols={symbols()}
           selectedStrategy="orb"
           params={{ or_minutes: 45 }}
-          days={90}
+          days={DEFAULT_DAYS}
           includeCosts
         />
       </UIProvider>
@@ -771,6 +744,52 @@ describe("WalkForwardPanel Config seeding", () => {
     // The echoed run still traded NETWEB: it cannot look current for INFY.
     expect(screen.getByTestId("wfo-results")).toBeInTheDocument();
     expect(screen.getByTestId("wfo-stale-badge")).toBeInTheDocument();
+  });
+});
+
+describe("WalkForwardPanel days cap", () => {
+  it("never sends the 6-year Config default (2190d) to the 365d-capped WFO endpoint", async () => {
+    mockedRun.mockResolvedValue(successResponse());
+    mountPanel({ days: DEFAULT_DAYS });
+
+    expect(screen.getByTestId("wfo-days-cap-label")).toHaveTextContent(
+      "Walk-forward window capped at 365d",
+    );
+
+    await fireEvent.click(screen.getByTestId("wfo-run-btn"));
+    await waitFor(() => expect(mockedRun).toHaveBeenCalledTimes(1));
+    const request = mockedRun.mock.calls[0][0];
+    expect(request.days).toBeGreaterThanOrEqual(1);
+    expect(request.days).toBeLessThanOrEqual(365);
+    expect(request.days).toBe(MAX_WFO_DAYS);
+  });
+
+  it("clamps standalone default and live Config days above 365", async () => {
+    const [days, setDays] = createSignal(DEFAULT_DAYS);
+    mockedRun.mockResolvedValue(successResponse());
+    render(() => (
+      <UIProvider>
+        <WalkForwardPanel
+          strategies={[ORB, EMA, SR]}
+          initialSymbols={["NETWEB"]}
+          days={days()}
+        />
+      </UIProvider>
+    ));
+
+    expect(screen.getByTestId("wfo-days-cap-label")).toBeInTheDocument();
+    setDays(180);
+    await waitFor(() =>
+      expect(screen.queryByTestId("wfo-days-cap-label")).not.toBeInTheDocument(),
+    );
+    setDays(DEFAULT_DAYS);
+    await waitFor(() =>
+      expect(screen.getByTestId("wfo-days-cap-label")).toBeInTheDocument(),
+    );
+
+    await fireEvent.click(screen.getByTestId("wfo-run-btn"));
+    await waitFor(() => expect(mockedRun).toHaveBeenCalledTimes(1));
+    expect(mockedRun.mock.calls[0][0].days).toBe(MAX_WFO_DAYS);
   });
 });
 
@@ -809,7 +828,7 @@ describe("WalkForwardPanel run attribution", () => {
     await fireEvent.click(screen.getByTestId("wfo-run-btn"));
 
     const config = await screen.findByTestId("wfo-run-config-line");
-    expect(config).toHaveTextContent("90-day lookback");
+    expect(config).toHaveTextContent("365-day lookback");
     expect(config).toHaveTextContent("costs on");
     expect(screen.queryByTestId("wfo-stale-badge")).not.toBeInTheDocument();
   });

@@ -1059,7 +1059,7 @@ class TestBacktestTokenResolver:
 
 
 class TestBacktestDaysValidationAndCacheKey:
-    """days is Field(ge=1, le=3650); top-level include_costs enters the cache key."""
+    """days is Field(ge=1, le=2190); top-level include_costs enters the cache key."""
 
     def _mock_run_and_cache(self, monkeypatch, seen_keys):
         import cache.redis_client as rc
@@ -1088,7 +1088,7 @@ class TestBacktestDaysValidationAndCacheKey:
     def test_days_above_range_rejected(self, auth_client):
         resp = auth_client.post(
             "/api/backtest/run",
-            json={'strategy': 'orb', 'symbols': ['RELIANCE'], 'params': {}, 'days': 3651},
+            json={'strategy': 'orb', 'symbols': ['RELIANCE'], 'params': {}, 'days': 2191},
         )
         assert resp.status_code == 422
 

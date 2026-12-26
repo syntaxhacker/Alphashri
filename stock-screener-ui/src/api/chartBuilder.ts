@@ -342,49 +342,135 @@ function normalizeTradeTimeToDate(time: string): string {
   return `${datePart}T00:00`;
 }
 
-export function chartTradesToTrades(chartTrades: ChartTrade[]): Trade[] {
-  const trades: Trade[] = [];
-  chartTrades
-    .filter((ct) => ct.type === "entry")
-    .forEach((ct) => {
-      trades.push({
-        entry_price: ct.trade.entry_price,
-        exit_price: ct.trade.exit_price,
-        // The marker `time` is always present; `trade.entry_time` can be absent on
-        // open trades, and `Trade` requires both timestamps.
-        entry_time: ct.trade.entry_time ?? ct.time,
-        exit_time: ct.trade.exit_time ?? ct.time,
-        quantity: ct.trade.quantity,
-        gross_pnl: ct.trade.gross_pnl,
-        // Only null/undefined fall back to 0; `||` would also clobber NaN/"".
-        gross_pnl_pct: ct.trade.gross_pnl_pct ?? 0,
-        trading_costs: ct.trade.trading_costs,
-        net_pnl: ct.trade.net_pnl,
-        net_pnl_pct: ct.trade.net_pnl_pct,
-        exit_reason: ct.trade.exit_reason,
-        hold_duration_minutes: ct.trade.hold_duration_minutes,
-        date: ct.date,
-        ema_fast: ct.trade.ema_fast,
-        ema_slow: ct.trade.ema_slow,
-        or_high: ct.trade.or_high,
-        or_low: ct.trade.or_low,
-        pp: ct.trade.pp,
-        r1: ct.trade.r1,
-        s1: ct.trade.s1,
-        r2: ct.trade.r2,
-        s2: ct.trade.s2,
-        "52w_high": ct.trade["52w_high"],
-        trailing_active: ct.trade.trailing_active,
-        side: ct.trade.side,
-        sl_price: (ct.trade as { sl_price?: number | null }).sl_price,
-        tp_price: (ct.trade as { tp_price?: number | null }).tp_price,
-        pattern_id: ct.trade.pattern_id,
-        pattern_name: ct.trade.pattern_name,
-        matched_patterns: ct.trade.matched_patterns,
-        matched_pattern_names: ct.trade.matched_pattern_names,
-        match_mode: ct.trade.match_mode,
-        signal_date: ct.trade.signal_date,
-      });
-    });
-  return trades;
+type LooseTrade = Partial<Trade> & Record<string, unknown>;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value != null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Unwrap `{trade: {...}}` envelopes (including double-wrapped marker payloads). */
+function unwrapTrade(value: unknown): LooseTrade {
+  let current: unknown = value;
+  for (let depth = 0; depth < 3 && isRecord(current); depth++) {
+    if (isRecord(current.trade)) {
+      current = current.trade;
+      continue;
+    }
+    return current as LooseTrade;
+  }
+  return {};
+}
+
+/** First defined, non-null, non-empty value wins; 0 and false stay defined. */
+function mergeTradeLayers(...layers: (LooseTrade | undefined)[]): LooseTrade {
+  const out: LooseTrade = {};
+  for (const layer of layers) {
+    if (!layer) continue;
+    for (const [key, value] of Object.entries(layer)) {
+      if (value === undefined || value === null || value === "") continue;
+      if (!(key in out)) out[key] = value;
+    }
+  }
+  return out;
+}
+
+function toTradeRow(
+  merged: LooseTrade,
+  fallbackEntryTime?: string,
+  fallbackExitTime?: string,
+  fallbackDate?: string,
+): Trade {
+  const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : (undefined as unknown as number));
+  const rest = { ...merged };
+  for (const key of ["type", "trade_id", "marker", "price", "candle_idx"]) delete rest[key];
+  return {
+    ...rest,
+    entry_price: num(merged.entry_price),
+    exit_price: num(merged.exit_price),
+    // The marker `time` is always present; `trade.entry_time` can be absent on
+    // open trades, and `Trade` requires both timestamps.
+    entry_time: typeof merged.entry_time === "string" ? merged.entry_time : (fallbackEntryTime ?? ""),
+    exit_time: typeof merged.exit_time === "string" ? merged.exit_time : (fallbackExitTime ?? ""),
+    quantity: num(merged.quantity),
+    gross_pnl: num(merged.gross_pnl),
+    // Only null/undefined fall back to 0; `||` would also clobber NaN/"".
+    gross_pnl_pct: typeof merged.gross_pnl_pct === "number" && Number.isFinite(merged.gross_pnl_pct)
+      ? merged.gross_pnl_pct
+      : 0,
+    trading_costs: num(merged.trading_costs),
+    net_pnl: num(merged.net_pnl),
+    net_pnl_pct: num(merged.net_pnl_pct),
+    exit_reason: merged.exit_reason as Trade["exit_reason"],
+    hold_duration_minutes: num(merged.hold_duration_minutes),
+    date: typeof merged.date === "string" ? merged.date : (fallbackDate ?? ""),
+  } as Trade;
+}
+
+/**
+ * Project entry/exit marker pairs (or flat raw trade rows) into one blotter row
+ * per trade. Backend `/run` sends `chart_data.trades` as entry+exit envelopes
+ * whose nested `trade` can be empty when built markers were rebuilt; the
+ * marker's own `price`/`time` and the canonical `results[].trade_list` fill
+ * those gaps so prices, P&L, side, quantity and exit reason never blank out.
+ */
+export function chartTradesToTrades(chartTrades: ChartTrade[], fallbackTrades?: Trade[]): Trade[] {
+  const entries = new Map<number, LooseTrade>();
+  const exits = new Map<number, LooseTrade>();
+  const flat = new Map<number, LooseTrade>();
+
+  chartTrades.forEach((raw, idx) => {
+    if (!isRecord(raw)) return;
+    const marker = raw as unknown as LooseTrade & { price?: number; time?: string };
+    const inner = unwrapTrade(marker);
+    const type = marker.type;
+    const id = typeof marker.trade_id === "number" && Number.isFinite(marker.trade_id)
+      ? marker.trade_id
+      : idx + 1;
+    if (type !== "entry" && type !== "exit") {
+      if (inner.entry_price != null) flat.set(id, inner);
+      return;
+    }
+    const fromMarker: LooseTrade = {
+      ...(type === "entry"
+        ? { entry_price: marker.price, entry_time: marker.time }
+        : { exit_price: marker.price, exit_time: marker.time }),
+      ...(marker.date ? { date: marker.date } : {}),
+    };
+    const layered = mergeTradeLayers(inner, fromMarker);
+    (type === "entry" ? entries : exits).set(id, layered);
+  });
+
+  const canonical = Array.isArray(fallbackTrades) ? fallbackTrades : [];
+  const canonicalById = new Map<number, LooseTrade>();
+  canonical.forEach((t, idx) => {
+    const id = typeof (t as LooseTrade).trade_id === "number"
+      ? ((t as LooseTrade).trade_id as number)
+      : idx + 1;
+    canonicalById.set(id, t as LooseTrade);
+  });
+
+  // Exit-only ids are orphan markers (no entry half), not blotter rows.
+  const ids = new Set<number>([...entries.keys(), ...flat.keys()]);
+  const out: Trade[] = [];
+  ids.forEach((id) => {
+    const entry = entries.get(id);
+    const exit = exits.get(id);
+    const raw = flat.get(id);
+    // marker date on an exit can be the exit date, so entry wins over exit.
+    const canon = canonicalById.get(id);
+    const merged = mergeTradeLayers(entry, exit, raw, canon);
+    const entryTime = typeof merged.entry_time === "string" ? merged.entry_time : "";
+    const matchFromList = canonical.find((t) =>
+      t.entry_price === merged.entry_price &&
+      (!entryTime || t.entry_time === entryTime),
+    ) as LooseTrade | undefined;
+    const resolved = mergeTradeLayers(merged, matchFromList);
+    out.push(toTradeRow(
+      resolved,
+      entry?.entry_time as string | undefined,
+      (exit?.exit_time ?? entry?.entry_time) as string | undefined,
+      entry?.date as string | undefined,
+    ));
+  });
+  return out;
 }

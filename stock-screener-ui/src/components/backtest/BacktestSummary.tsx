@@ -3,20 +3,27 @@ import { Text, Stack } from "@/ui";
 import { FOCUS_RING_INSET } from "@/ui/selection";
 import { IconChevronDown, IconChevronRight } from "@/components/common/Icons";
 import * as palette from "@/ui/palette";
-import type { BacktestTotals, SkippedStock } from "../../types/backtest";
-import { formatPnl as formatPnlShared, getPnLTextColor } from "../../utils/ui-helpers";
+import type { BacktestTotals, BuyHoldBenchmark, SkippedStock } from "../../types/backtest";
+import type { PortfolioDetailCarrier, PortfolioEquityPoint, PortfolioSymbolContribution } from "../../api/backtest";
+import { formatCurrencyCompact, formatPnl as formatPnlShared, getPnLTextColor } from "../../utils/ui-helpers";
+
+type TotalsWithPortfolio = BacktestTotals & { portfolio_detail?: PortfolioDetailCarrier | null };
 
 interface BacktestSummaryProps {
   totals: BacktestTotals | null;
   /** Explicit skipped list; falls back to the normaliser-attached `totals.skipped_stocks`. */
   skippedStocks?: SkippedStock[];
+  /** Additive benchmark; falls back to `totals.buy_hold` carried by the FE normaliser. */
+  buyHold?: BuyHoldBenchmark | null;
+  /** Portfolio-alpha detail; falls back to `totals.portfolio_detail`. */
+  portfolioDetail?: PortfolioDetailCarrier | null;
 }
 
 /**
  * A missing/non-finite metric is missing, not zero: the `?? 0` fallbacks made
  * an omitted net P&L, cost or trade count render as a real zero.
  */
-export function finiteNumber(value: number | null | undefined): number | null {
+export function finiteNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
@@ -183,6 +190,8 @@ const METRIC_DEFINITIONS: Array<{ term: string; definition: string }> = [
   { term: "Gross", definition: "P&L before trading costs" },
   { term: "Win / loss P&L", definition: "summed net P&L of winning / losing trades" },
   { term: "Avg win / Avg loss", definition: "mean net P&L of winning / losing trades" },
+  { term: "Capital", definition: "capital allocated to the run (₹)" },
+  { term: "Pts / Ticks", definition: "index points and ticks (0.05 pts/tick by default), not share counts" },
 ];
 
 function toneFor(value: number | null | undefined): string | undefined {
@@ -260,6 +269,79 @@ const Metric = (props: {
   </Stack>
 );
 
+export interface BuyHoldComparison {
+  strategyNetPnl: number | null;
+  holdNetPnl: number;
+  holdPctReturn: number | null;
+  delta: number | null;
+  beatHold: boolean;
+  capitalBasis: string;
+}
+
+/** Strategy net P&L minus the fixed-qty hold net P&L over the same window. */
+export function resolveBuyHoldComparison(
+  totals: BacktestTotals | null | undefined,
+  buyHold: BuyHoldBenchmark | null | undefined,
+): BuyHoldComparison | null {
+  const holdNetPnl = finiteNumber(buyHold?.net_pnl);
+  if (holdNetPnl == null) return null;
+  const strategyNetPnl = finiteNumber(totals?.net_pnl);
+  const delta = strategyNetPnl == null ? null : strategyNetPnl - holdNetPnl;
+  return {
+    strategyNetPnl,
+    holdNetPnl,
+    holdPctReturn: finiteNumber(buyHold?.pct_return),
+    delta,
+    beatHold: delta != null && delta > 0,
+    capitalBasis: buyHold?.capital_basis ?? "",
+  };
+}
+
+/** Normalized SVG polyline points for the portfolio equity curve. */
+export function portfolioEquityPath(
+  curve: ReadonlyArray<PortfolioEquityPoint>,
+  width = 200,
+  height = 28,
+): string | null {
+  const values = curve
+    .map((point) => finiteNumber(point.equity ?? point.value))
+    .filter((value): value is number => value !== null);
+  if (values.length === 0) return null;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min;
+  return values
+    .map((value, index) => {
+      const x = values.length === 1 ? width / 2 : (index / (values.length - 1)) * width;
+      const y = span === 0 ? height / 2 : height - 1 - ((value - min) / span) * (height - 2);
+      return `${index === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+}
+
+export function portfolioContributionRows(
+  detail: PortfolioDetailCarrier | null | undefined,
+): PortfolioSymbolContribution[] {
+  const rows = detail?.per_symbol ?? [];
+  return [...rows]
+    .sort(
+      (a, b) =>
+        (finiteNumber(b.net_pnl ?? b.pnl) ?? Number.NEGATIVE_INFINITY) -
+        (finiteNumber(a.net_pnl ?? a.pnl) ?? Number.NEGATIVE_INFINITY),
+    )
+    .slice(0, 8);
+}
+
+function portfolioCashSwitches(detail: PortfolioDetailCarrier): number {
+  return detail.portfolio_trades.filter(
+    (trade) =>
+      trade.exposure === 0 ||
+      trade.exposure_after === 0 ||
+      trade.cash === true ||
+      /cash/i.test(String(trade.action ?? "")),
+  ).length;
+}
+
 export function BacktestSummary(props: BacktestSummaryProps) {
   // Rail-UX redesign: the 16-cell grid (~324px) behind internal scroll hid
   // WR/Costs/Gross below the fold at 720p. Primary KPIs + a compact second
@@ -332,6 +414,32 @@ export function BacktestSummary(props: BacktestSummaryProps) {
           t.n_signals != null && t.n_unfilled_friday != null
             ? `${t.n_signals} signals · ${t.n_unfilled_friday} unfilled (Fri)`
             : null;
+        const capital = finiteNumber(t.capital);
+        const totalPoints = finiteNumber(t.total_points);
+        const totalTicks = finiteNumber(t.total_ticks);
+        const totalLots = finiteNumber(t.total_lots);
+        const indexCaption =
+          totalPoints != null || totalTicks != null || totalLots != null
+            ? [
+                totalPoints != null ? `${totalPoints > 0 ? "+" : ""}${totalPoints.toFixed(2)} pts` : null,
+                totalTicks != null ? `${totalTicks} ticks` : null,
+                totalLots != null ? `${totalLots} lots` : null,
+              ].filter(Boolean).join(" · ")
+            : null;
+        const comparison = resolveBuyHoldComparison(t, props.buyHold ?? t.buy_hold);
+        const detail = props.portfolioDetail ?? (t as TotalsWithPortfolio).portfolio_detail ?? null;
+        const equityPath = detail ? portfolioEquityPath(detail.equity_curve) : null;
+        const equityUp = detail
+          ? (finiteNumber(detail.equity_curve.at(-1)?.equity ?? detail.equity_curve.at(-1)?.value) ?? 0) >=
+            (finiteNumber(detail.equity_curve[0]?.equity ?? detail.equity_curve[0]?.value) ?? 0)
+          : true;
+        const contributionRows = portfolioContributionRows(detail);
+        const cashSwitches = detail ? portfolioCashSwitches(detail) : 0;
+        const portfolioSharpe = finiteNumber(detail?.stats?.sharpe)
+          ?? finiteNumber(detail?.stats?.sharpe_ratio)
+          ?? finiteNumber(t.sharpe_ratio);
+        const portfolioMddPct = finiteNumber(detail?.stats?.max_drawdown_pct)
+          ?? finiteNumber(t.max_drawdown?.pct);
         const wlbeCounts = [t.wins, t.losses, t.breakeven];
         const wlbe =
           wlbeCounts.every((n) => n == null)
@@ -356,6 +464,91 @@ export function BacktestSummary(props: BacktestSummaryProps) {
               >
                 {skippedText}
               </div>
+            </Show>
+            <Show when={capital != null || indexCaption}>
+              <div
+                data-testid="summary-capital-strip"
+                className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-2 py-0.5 text-ui-micro"
+                style={{ color: palette.TEXT_MUTED }}
+              >
+                <Show when={capital != null}>
+                  <span data-testid="summary-capital" title={`Run capital: ${formatCurrencyCompact(capital)}`}>
+                    Capital: <span class="font-mono tabular-nums" style={{ color: palette.TEXT }}>{formatCurrencyCompact(capital)}</span>
+                  </span>
+                </Show>
+                <Show when={indexCaption}>
+                  <span data-testid="summary-index-points" title="Index points / ticks / lots over the run">
+                    {indexCaption}
+                  </span>
+                </Show>
+              </div>
+            </Show>
+            <Show when={comparison} keyed>
+              {(cmp) => (
+                <div
+                  data-testid="summary-buy-hold-strip"
+                  data-beat-hold={String(cmp.beatHold)}
+                  role="note"
+                  title={`Strategy vs Buy & Hold — ${cmp.capitalBasis}`}
+                  className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-fin-border bg-fin-surface px-2 py-0.5 text-ui-micro"
+                >
+                  <Text span size="xs" fw={600} c="dimmed">
+                    Strategy vs Buy & Hold
+                  </Text>
+                  <Text span size="xs" fw={700} c={toneFor(cmp.delta) ?? "dimmed"}>
+                    {cmp.delta == null
+                      ? "Buy & Hold comparison"
+                      : cmp.beatHold ? "Beat Buy & Hold" : "Trail Buy & Hold"}
+                  </Text>
+                  <span style={{ color: palette.TEXT_MUTED }}>
+                    Strategy{" "}
+                    <span
+                      class="font-mono tabular-nums"
+                      style={{ color: palette.TEXT }}
+                      data-testid="summary-buy-hold-strategy"
+                    >
+                      {cmp.strategyNetPnl == null ? "—" : formatPnlDisplay(cmp.strategyNetPnl)}
+                    </span>
+                    {" · "}Hold{" "}
+                    <span
+                      class="font-mono tabular-nums"
+                      style={{ color: palette.TEXT }}
+                      data-testid="summary-buy-hold-net-pnl"
+                    >
+                      {formatPnlDisplay(cmp.holdNetPnl)}
+                    </span>
+                    <Show when={cmp.holdPctReturn != null}>
+                      {" "}(<span
+                        class="font-mono tabular-nums"
+                        data-testid="summary-buy-hold-pct"
+                      >{formatSignedPercent(cmp.holdPctReturn!)}</span>)
+                    </Show>
+                  </span>
+                  <span style={{ color: palette.TEXT_MUTED }}>
+                    Δ{" "}
+                    <Text
+                      span
+                      size="xs"
+                      fw={700}
+                      c={toneFor(cmp.delta)}
+                      className="font-mono tabular-nums"
+                      data-testid="summary-buy-hold-delta"
+                    >
+                      {cmp.delta == null ? "—" : formatPnlDisplay(cmp.delta)}
+                    </Text>
+                  </span>
+                  <Text
+                    span
+                    size="xs"
+                    c="dimmed"
+                    className="truncate"
+                    title={cmp.capitalBasis}
+                    data-testid="summary-buy-hold-basis"
+                  >
+                    {cmp.capitalBasis}
+                  </Text>
+                </div>
+              )}
             </Show>
             <div
               className="grid min-w-0 w-full grid-cols-2 gap-1 border-b border-fin-border bg-fin-surface @sm:grid-cols-4"
@@ -398,6 +591,92 @@ export function BacktestSummary(props: BacktestSummaryProps) {
                 compact
               />
             </div>
+            <Show when={detail}>
+              {(portfolio) => (
+                <div
+                  className="min-w-0 border-b border-fin-border bg-fin-surface px-2 py-0.5"
+                  data-testid="summary-portfolio-section"
+                >
+                  <div
+                    className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-ui-micro"
+                    style={{ color: palette.TEXT_MUTED }}
+                  >
+                    <Text span size="xs" fw={600} c="dimmed" className="truncate">
+                      {portfolio().strategy.replace(/_/g, " ")}
+                    </Text>
+                    <Show when={portfolioSharpe != null}>
+                      <span className="font-mono tabular-nums" data-testid="portfolio-sharpe">
+                        Sharpe {portfolioSharpe!.toFixed(2)}
+                      </span>
+                    </Show>
+                    <Show when={portfolioMddPct != null}>
+                      <span className="font-mono tabular-nums" data-testid="portfolio-mdd">
+                        MDD {portfolioMddPct!.toFixed(2)}%
+                      </span>
+                    </Show>
+                  </div>
+                  <div
+                    data-testid="portfolio-exposure-switch"
+                    className="text-ui-micro font-mono tabular-nums"
+                    style={{ color: palette.TEXT_MUTED }}
+                  >
+                    Exposure: {cashSwitches} cash switch{cashSwitches === 1 ? "" : "es"} · {portfolio().equity_curve.length} sessions
+                  </div>
+                  <Show when={equityPath}>
+                    <svg
+                      data-testid="portfolio-equity-curve"
+                      viewBox="0 0 200 28"
+                      className="block w-full"
+                      style={{ height: "28px" }}
+                      role="img"
+                      aria-label="Portfolio equity curve"
+                    >
+                      <polyline
+                        data-testid="portfolio-equity-path"
+                        points={equityPath ?? ""}
+                        fill="none"
+                        stroke={equityUp ? palette.VIZ_UP : palette.VIZ_DOWN}
+                        stroke-width={1.5}
+                      />
+                    </svg>
+                  </Show>
+                  <Show when={contributionRows.length > 0}>
+                    <table
+                      data-testid="portfolio-contribution-table"
+                      className="w-full border-collapse text-ui-micro"
+                    >
+                      <thead>
+                        <tr style={{ color: palette.TEXT_MUTED }}>
+                          <th className="py-0.5 text-left font-semibold">Symbol</th>
+                          <th className="py-0.5 text-right font-semibold">Net P&amp;L</th>
+                          <th className="py-0.5 text-right font-semibold">Contribution</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <For each={contributionRows}>
+                          {(row) => (
+                            <tr data-testid={`portfolio-row-${row.symbol}`}>
+                              <td className="py-0.5 text-left font-mono">{row.symbol}</td>
+                              <td
+                                className="py-0.5 text-right font-mono tabular-nums"
+                                style={{ color: (finiteNumber(row.net_pnl ?? row.pnl) ?? 0) < 0 ? palette.NEGATIVE : palette.POSITIVE }}
+                              >
+                                {formatPnlDisplay(finiteNumber(row.net_pnl ?? row.pnl) ?? 0)}
+                              </td>
+                              <td className="py-0.5 text-right font-mono tabular-nums">
+                                {finiteNumber(row.contribution_pct) != null
+                                  ? formatSignedPercent(row.contribution_pct!)
+                                  : "—"}
+                              </td>
+                            </tr>
+                          )}
+                        </For>
+                      </tbody>
+                    </table>
+                  </Show>
+                </div>
+              )}
+            </Show>
             <div className="flex min-w-0 items-center">
               <button
                 type="button"

@@ -16,6 +16,7 @@ import { IconArrowsMaximize } from "@/ui/icons";
 import { displaySymbol } from "@/config/tvSymbols";
 import { fetchThemeMembership } from "@/api/sector";
 import { VIS_EMPTY_FILL_CLASS } from "./vis/VisFrame";
+import { linearPercentileOfSorted } from "./vis/scatterMath";
 import type { HeatmapStock } from "@/api/heatmap";
 import {
   buildStockTreemapOption,
@@ -26,6 +27,7 @@ import {
 } from "@/components/heatmap/stockTreemap";
 import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
 import { loadEcharts } from "@/utils/loadEcharts";
+import { REDUCED_MOTION_QUERY } from "@/utils/motion";
 import { getRawMetricValue } from "@/components/heatmap/heatmapUtils";
 import * as palette from "@/ui/palette";
 import {
@@ -409,8 +411,6 @@ export function tileLogoSizePx(input: {
   return size;
 }
 
-// Linear-interpolation percentile over an ascending array (matches the
-// backend `_percentile_sorted` convention the relvol probe used).
 /**
  * Content signature of exactly what the treemap builders read from a row:
  * identity fields plus every metric value. Fresh poll arrays with identical
@@ -467,19 +467,10 @@ function withLivePrices(
   };
 }
 
-function percentileOfSorted(sorted: number[], p: number): number {
-  if (!sorted.length) return 0;
-  const rank = p * (sorted.length - 1);
-  const lo = Math.floor(rank);
-  const hi = Math.ceil(rank);
-  if (lo === hi) return sorted[lo]!;
-  return sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (rank - lo);
-}
-
 function relVolSizeNoteText(values: number[]): string {
   if (!values.length) return "size ∝ √RelVol";
   const sorted = [...values].sort((a, b) => a - b);
-  return `size ∝ √RelVol · median ${percentileOfSorted(sorted, 0.5).toFixed(1)}× · p99 ${percentileOfSorted(sorted, 0.99).toFixed(1)}×`;
+  return `size ∝ √RelVol · median ${linearPercentileOfSorted(sorted, 0.5).toFixed(1)}× · p99 ${linearPercentileOfSorted(sorted, 0.99).toFixed(1)}×`;
 }
 
 /**
@@ -505,7 +496,7 @@ function MarketTreemapCanvas(props: {
   /** Painted tile logos; anything but explicit false keeps today's behaviour. */
   logosEnabled?: boolean;
 }) {
-  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
   let disposed = false;
@@ -1124,7 +1115,7 @@ function SectorTreemapCanvas(props: {
   testId: string;
   emptyTestId: string;
 }) {
-  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
   let disposed = false;

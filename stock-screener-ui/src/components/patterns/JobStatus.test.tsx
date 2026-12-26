@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import type { JobDTO } from "@/types/chartPatterns";
@@ -313,5 +313,40 @@ describe("JobStatus", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     // The visible text is kept.
     expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("Scan broke.");
+  });
+
+  test("a failed job leaves failure logging to PatternsErrorCopy", () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(() => (
+      <JobStatus
+        job={{ ...JOB, status: "failed", error: "job-status fixture: upstream exploded" }}
+        queuePosition={null}
+        scanning={false}
+      />
+    ));
+    expect(err).not.toHaveBeenCalled();
+    err.mockRestore();
+  });
+
+  test("a credential failure shows fixed copy and an actionable hint, not raw detail", () => {
+    render(() => (
+      <JobStatus
+        job={{
+          ...JOB,
+          status: "failed",
+          error: "503 upstox_credential_missing: Upstox isn't connected, so live data can't load.",
+          error_code: "upstox_credential_missing",
+          retryable: false,
+        }}
+        queuePosition={null}
+        scanning={false}
+      />
+    ));
+    const status = screen.getByTestId("patterns-job-status");
+    expect(status).toHaveTextContent("Upstox isn't connected.");
+    expect(status).not.toHaveTextContent("upstox_credential_missing");
+    expect(screen.getByTestId("patterns-job-status-hint")).toHaveTextContent(
+      "Connect Upstox in Settings → Brokers",
+    );
   });
 });

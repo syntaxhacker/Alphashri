@@ -36,7 +36,7 @@ from trading.week52.defaults import CHASER_ADX_MIN, CHASER_RSI_HI, CHASER_VOLUME
 from trading.week52_utils import Week52HighTracker  # noqa: F401  (tracker semantics reference)
 from trading.week52_utils import get_date_from_ns
 
-from backtest.candle_engine import CandleData, build_trade_record
+from backtest.candle_engine import CandleData, build_trade_record, resolve_trade_context
 
 # Legacy logger name, so handlers/levels for the sim path apply identically.
 logger = logging.getLogger("backtest.strategies.week52_chaser")
@@ -282,6 +282,7 @@ class Week52ChaserCandleAdapter:
                     },
                     sl_price=None,
                     tp_price=None,
+                    params=resolve_trade_context(params, symbol),
                 )
                 # Bar-count hold under an explicit name; hold_duration_minutes
                 # is the real elapsed time the shared builder computes.

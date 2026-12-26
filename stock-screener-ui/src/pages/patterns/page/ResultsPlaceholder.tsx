@@ -40,6 +40,9 @@ export type ResultsPlaceholderModel = Pick<
   // Raw universe id: `universe` above is the display label, but the last job
   // carries the id it scanned, so the empty copy can match the two.
   scopeUniverse?: PatternsPageModel["universe"];
+  // Scan-level facts for the active universe+timeframe; `scanned === 0`
+  // distinguishes an unscanned scope from filters excluding existing hits.
+  summary?: PatternsPageModel["summary"];
 };
 
 export interface ResultsPlaceholderProps {
@@ -144,14 +147,6 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
   // (PatternsPage `displayUniverse`); `isLiveUniverse` covers every form.
   const liveScope = () => isLiveUniverse(props.model.universe());
   const searchText = () => normalizeSearchQuery(props.model.filters?.().q);
-  // An empty set under a restrictive filter (search included) is caused by
-  // the filter, not by a missing scan — claiming "run a scan" sends the user
-  // to re-scan results that already exist. The chip-derived fallback keeps
-  // model doubles without the memo honest (sort alone never restricts).
-  const restrictiveEmpty = () =>
-    !props.model.emptyCustom() &&
-    (props.model.restrictiveFilters?.() ??
-      props.model.activeChips().some((chip) => chip.group !== "Sort"));
   // Name the actual cause in the headline: a first run has no scan yet, a
   // restrictive empty set is filter-caused, and the live scope updates by
   // itself. When the live loop is paused/disabled its own state outranks the
@@ -170,6 +165,24 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
     if (job.timeframe && job.timeframe !== props.model.timeframe()) return null;
     return job;
   };
+  // The scope summary is the proof that no scan has ever run for this
+  // universe/timeframe. Without it, active filters cannot be blamed for an
+  // empty result set — even when the URL carries restrictive filters.
+  const noScanForScope = () => {
+    if (liveScope() || props.model.emptyCustom() || lastScan() != null) return false;
+    const summary = props.model.summary?.();
+    if (!summary) return false;
+    return summary.scanned === 0 || (summary.scanned == null && summary.last_scan_at == null);
+  };
+  // An empty set under a restrictive filter (search included) is caused by
+  // the filter, not by a missing scan — claiming "run a scan" sends the user
+  // to re-scan results that already exist. The chip-derived fallback keeps
+  // model doubles without the memo honest (sort alone never restricts).
+  const restrictiveEmpty = () =>
+    !props.model.emptyCustom() &&
+    !noScanForScope() &&
+    (props.model.restrictiveFilters?.() ??
+      props.model.activeChips().some((chip) => chip.group !== "Sort"));
   const headline = () =>
     livePaused()
       ? liveCopy()!.headline
@@ -289,14 +302,16 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
                   {`${chip.group}: ${chip.label}`}
                 </Chip>
               )}</For>
-              <Button
-                size="xs"
-                variant="subtle"
-                onClick={props.model.resetFilters}
-                data-testid="patterns-empty-reset"
-              >
-                Clear all
-              </Button>
+              <Show when={!noScanForScope()}>
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  onClick={props.model.resetFilters}
+                  data-testid="patterns-empty-reset"
+                >
+                  Clear all
+                </Button>
+              </Show>
             </Box>
           ) : null}
           <Box className="flex flex-wrap items-center justify-center gap-2">
@@ -338,6 +353,16 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
                 >
                   Scan {props.model.timeframe()} now
                 </Button>
+                <Show when={noScanForScope() && props.model.activeChips().length > 0}>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={props.model.resetFilters}
+                    data-testid="patterns-empty-reset-filters"
+                  >
+                    Reset filters
+                  </Button>
+                </Show>
                 <Button size="xs" variant="outline" onClick={props.model.refresh}>
                   Refresh
                 </Button>

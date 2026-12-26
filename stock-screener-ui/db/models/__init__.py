@@ -26,6 +26,7 @@ from .chat import ChatConversation, ChatMessage
 from .replay_saved_config import ReplaySavedConfig
 from .user_saved_config import UserSavedConfig
 from .chart_patterns import PatternComputeJob, PatternHit, PatternImage, PatternTimeframeConfig
+from .backtest import BacktestComputeJob
 from .option_snapshot import OptionChainSnapshot
 from .options_paper import OptionPaperPosition, OptionPaperLeg
 
@@ -77,6 +78,7 @@ __all__ = [
     "PatternHit",
     "PatternImage",
     "PatternTimeframeConfig",
+    "BacktestComputeJob",
     "OptionChainSnapshot",
     "OptionPaperPosition",
     "OptionPaperLeg",

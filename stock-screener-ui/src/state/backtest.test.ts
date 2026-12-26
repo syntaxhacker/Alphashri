@@ -29,6 +29,12 @@ import {
   setTradeHistory,
   resetBacktestState,
   triggerRerender,
+  backtestConfigSignature,
+  DEFAULT_BACKTEST_CONFIG_SIGNATURE,
+  isBacktestUrlConfigPinned,
+  pinBacktestUrlConfig,
+  unpinBacktestUrlConfigIfEdited,
+  resetBacktestForHomeNav,
 } from "./backtest";
 import type {
   BacktestResult,
@@ -61,7 +67,7 @@ describe("backtest state", () => {
     expect(state.selectedVariation).toBeNull();
     expect(state.selectedStrategy).toBe("orb");
     expect(state.selectedSymbols).toEqual(["NETWEB", "SBILIFE"]);
-    expect(DEFAULT_DAYS).toBe(90);
+    expect(DEFAULT_DAYS).toBe(2190);
     expect(state.days).toBe(DEFAULT_DAYS);
     expect(state.includeCosts).toBe(true);
     expect(state.results).toBeNull();
@@ -176,6 +182,21 @@ describe("setSelectedVariationId", () => {
     expect(getState().selectedVariation).toBe("v1");
   });
 
+  it("normalizes a known legacy UUID to its short id", () => {
+    setVariations([{
+      id: "uuid-orb",
+      internal_id: 11,
+      name: "ORB",
+      strategy_type: "ORB",
+      description: "",
+      is_template: false,
+      is_default: true,
+    }]);
+    setSelectedVariationId("uuid-orb");
+    expect(getState().selectedVariation).toBe("11");
+    expect(getState().selectedStrategy).toBe("orb");
+  });
+
   it("accepts null", () => {
     setSelectedVariationId(null);
     expect(getState().selectedVariation).toBeNull();
@@ -211,7 +232,7 @@ describe("setSelectedVariation", () => {
     setSelectedVariation("v1");
 
     const state = getState();
-    expect(state.selectedVariation).toBe("v1");
+    expect(state.selectedVariation).toBe("1");
     expect(state.selectedStrategy).toBe("orb");
     expect(state.params.or_minutes).toBe(30);
     // DB sl_pct/tp_pct land on the backend get_params keys (sl_pct /
@@ -354,11 +375,110 @@ describe("setSelectedVariation", () => {
     expect(state.params.trade_size).toBe(100);
   });
 
+  it("selects a known variation by its short id and maps strategy/params", () => {
+    setVariations([{
+      id: "v1",
+      internal_id: 1,
+      name: "ORB 30min",
+      strategy_type: "ORB",
+      description: "",
+      is_template: false,
+      is_default: true,
+      or_minutes: 30,
+      sl_pct: 0.5,
+    }]);
+    setSelectedVariation("1");
+    const state = getState();
+    expect(state.selectedVariation).toBe("1");
+    expect(state.selectedStrategy).toBe("orb");
+    expect(state.params.or_minutes).toBe(30);
+    expect(state.params.sl_pct).toBe(0.5);
+  });
+
   it("sets only variation id when variation not found", () => {
     setVariations([]);
     setSelectedVariation("nonexistent");
     const state = getState();
     expect(state.selectedVariation).toBe("nonexistent");
+  });
+
+  it("merges seeded C04 params_json into run params without leaking locked", () => {
+    const seeded = {
+      risk_reward: "1:2",
+      min_day_return_pct: 1.0,
+      exit_on_reverse_cross: false,
+      trail_arm_pct: 0.2,
+      trail_giveback_pct: 0.1,
+      timeframe: 5,
+      trade_size: 100,
+      cooldown_bars: 3,
+      capital: 100000,
+      locked: true,
+    };
+    setVariations([{
+      id: "v-c04",
+      internal_id: 42,
+      name: "Locked EMA 9/21 (1:2)",
+      strategy_type: "ema_cross",
+      description: "",
+      is_template: true,
+      is_default: false,
+      params_json: seeded,
+    }]);
+    setSelectedVariation("42");
+
+    const state = getState();
+    expect(state.selectedVariation).toBe("42");
+    expect(state.selectedStrategy).toBe("ema_cross");
+    expect(state.params.risk_reward).toBe("1:2");
+    expect(state.params.min_day_return_pct).toBe(1.0);
+    expect(state.params.exit_on_reverse_cross).toBe(false);
+    expect(state.params.trail_arm_pct).toBe(0.2);
+    expect(state.params.trail_giveback_pct).toBe(0.1);
+    expect(state.params.timeframe).toBe(5);
+    expect(state.params.trade_size).toBe(100);
+    expect(state.params.cooldown_bars).toBe(3);
+    expect(state.params.capital).toBe(100000);
+    expect(state.params.ema_fast_period).toBe(9);
+    expect(state.params.ema_slow_period).toBe(21);
+    expect(state.params.enable_shorts).toBe(false);
+    expect(state.params.locked).toBeUndefined();
+  });
+
+  it("accepts params_json as a JSON string and keeps parity for variations without params_json", () => {
+    setVariations([{
+      id: "v-c04-str",
+      internal_id: 43,
+      name: "Locked EMA 9/21 (1:2)",
+      strategy_type: "ema_cross",
+      description: "",
+      is_template: true,
+      is_default: false,
+      params_json: JSON.stringify({ risk_reward: "1:2", capital: 250000, locked: true }),
+    }, {
+      id: "v-plain",
+      internal_id: 44,
+      name: "EMA 8/20",
+      strategy_type: "ema_cross",
+      description: "",
+      is_template: false,
+      is_default: false,
+      ema_fast_period: 8,
+      ema_slow_period: 20,
+    }]);
+    setSelectedVariation("43");
+    expect(getState().params.risk_reward).toBe("1:2");
+    expect(getState().params.capital).toBe(250000);
+    expect(getState().params.locked).toBeUndefined();
+
+    setSelectedVariation("44");
+    const plain = getState().params;
+    expect(plain.ema_fast_period).toBe(8);
+    expect(plain.ema_slow_period).toBe(20);
+    expect(plain.risk_reward).toBeUndefined();
+    expect(plain.capital).toBeUndefined();
+    expect(plain.locked).toBeUndefined();
+    expect(plain.min_day_return_pct).toBe(1.0);
   });
 });
 
@@ -681,5 +801,41 @@ describe("getBacktestState", () => {
 
   it("returns same state as getState", () => {
     expect(getBacktestState()).toBe(getState());
+  });
+});
+
+describe("backtest URL config pin", () => {
+  beforeEach(() => {
+    resetBacktestState();
+  });
+
+  it("resets unpinned session state on home nav and keeps pinned state", () => {
+    setSelectedStrategy("ema_cross");
+    setSelectedSymbols(["CUPID"]);
+    resetBacktestForHomeNav();
+    expect(getState().selectedStrategy).toBe("orb");
+    expect(getState().selectedSymbols).toEqual(["NETWEB", "SBILIFE"]);
+
+    setSelectedStrategy("ema_cross");
+    setSelectedSymbols(["CUPID"]);
+    pinBacktestUrlConfig(backtestConfigSignature(getState()));
+    expect(isBacktestUrlConfigPinned()).toBe(true);
+    resetBacktestForHomeNav();
+    expect(getState().selectedStrategy).toBe("ema_cross");
+
+    unpinBacktestUrlConfigIfEdited(backtestConfigSignature(getState()));
+    expect(isBacktestUrlConfigPinned()).toBe(true);
+    setSelectedSymbols(["TCS"]);
+    unpinBacktestUrlConfigIfEdited(backtestConfigSignature(getState()));
+    expect(isBacktestUrlConfigPinned()).toBe(false);
+    resetBacktestForHomeNav();
+    expect(getState().selectedStrategy).toBe("orb");
+    expect(backtestConfigSignature(getState())).toBe(DEFAULT_BACKTEST_CONFIG_SIGNATURE);
+  });
+
+  it("unpins on resetBacktestState", () => {
+    pinBacktestUrlConfig(backtestConfigSignature(getState()));
+    resetBacktestState();
+    expect(isBacktestUrlConfigPinned()).toBe(false);
   });
 });

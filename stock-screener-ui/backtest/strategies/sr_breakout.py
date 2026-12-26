@@ -30,9 +30,9 @@ _project_root_dir = os.path.dirname(_ui_dir)
 if _project_root_dir not in sys.path:
     sys.path.insert(0, _project_root_dir)
 
-from backtest.adapters import get_adapter, register_adapter, validate_trades
+from backtest.adapters import get_adapter, register_adapter
 from backtest.adapters.sr_breakout import SrBreakoutCandleAdapter
-from backtest.candle_engine import CandleData
+from backtest.candle_engine import allows_equal_sl_tp
 
 register_adapter("sr_breakout", SrBreakoutCandleAdapter())
 
@@ -85,124 +85,15 @@ def get_previous_day_data(df: pd.DataFrame, current_date) -> Optional[tuple]:
 
 
 def run_single_stock_backtest(args):
-    """Run backtest for a single stock in isolation."""
+    """Run backtest for a single stock through the generic pipeline."""
+    from ..generic import legacy_single_stock_envelope, run_single_stock_generic
+    from . import adapter_lookup_in_generic
+
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
-
-    try:
-        from backtest.utils import get_upstox_client_from_db, get_upstox_client_with_token
-
-        pivot_type = str(params.get('pivot_type', 'classic'))
-        breakout_buffer_pct = float(params.get('breakout_buffer_pct', 0.1))
-        sl_pct = float(params.get('stop_loss_pct', 0.5))
-        tp_pct = float(params.get('take_profit_pct', 1.5))
-        trade_size = int(params.get('trade_size', 100))
-        timeframe = int(params.get('timeframe', '5'))
-        include_costs = bool(params.get('include_costs', True))
-        enable_shorts = bool(params.get('enable_shorts', False))
-        cooldown_bars = int(params.get('cooldown_bars', 3))
-
-        today = datetime.now(IST)
-        to_date = today.strftime('%Y-%m-%d')
-        from_date = (today - timedelta(days=days + 30)).strftime('%Y-%m-%d')
-
-        if access_token:
-            api, error = get_upstox_client_with_token(access_token, quiet=True)
-        else:
-            api, error = get_upstox_client_from_db(quiet=True)
-        
-        if error or not api:
-            return {'symbol': symbol, 'success': False, 'error': error or 'No API client'}
-
-        df = api.fetch_historical_data_v3(
-            symbol=symbol, unit="minutes", interval=timeframe, to_date=to_date, from_date=from_date
+    with adapter_lookup_in_generic(get_adapter):
+        return legacy_single_stock_envelope(
+            run_single_stock_generic(('sr_breakout', symbol, params, days, access_token))
         )
-
-        if df is None or df.empty:
-            return {'symbol': symbol, 'success': False, 'error': 'No data'}
-
-        try:
-            df_intraday = api.fetch_intraday_data_v3(symbol=symbol, interval=str(timeframe))
-            if df_intraday is not None and not df_intraday.empty:
-                df = pd.concat([df, df_intraday]).drop_duplicates(keep='last').sort_index()
-        except Exception:
-            pass
-
-        # Column-select once. The candle engine normalises the index itself
-        # (CandleData.from_frame: naive -> UTC, tz-aware -> UTC).
-        df_copy = df[['open', 'high', 'low', 'close', 'volume']].copy()
-
-        trades = get_adapter("sr_breakout").run_on_candles(
-            CandleData.from_frame(df_copy),
-            {
-                'pivot_type': pivot_type,
-                'breakout_buffer_pct': breakout_buffer_pct,
-                'stop_loss_pct': sl_pct,
-                'take_profit_pct': tp_pct,
-                'trade_size': trade_size,
-                'enable_shorts': enable_shorts,
-                'cooldown_bars': cooldown_bars,
-            },
-            symbol,
-        )
-        if trades is None:
-            return {'symbol': symbol, 'success': False, 'error': 'No bars'}
-        trades = validate_trades(trades, context="sr_breakout")
-
-        # Output candles with IST times (from original df, not UTC-localized df_copy)
-        candle_data = {
-            'index': [idx.strftime('%Y-%m-%dT%H:%M:%S') if hasattr(idx, 'strftime') else str(idx)[:19] for idx in df.index],
-            'open': df['open'].tolist(),
-            'high': df['high'].tolist(),
-            'low': df['low'].tolist(),
-            'close': df['close'].tolist(),
-            'volume': df['volume'].tolist() if 'volume' in df.columns else [0] * len(df),
-        }
-
-        if not trades:
-            return {
-                'symbol': symbol,
-                'success': True,
-                'trades': 0,
-                'result': None,
-                'candles': candle_data,
-                'trade_list': [],
-            }
-
-        from ..stats import compute_stats
-
-        stats = compute_stats(trades, include_costs=include_costs)
-        profit_factor = stats['profit_factor']
-
-        tp_exits = sum(1 for t in trades if t['exit_reason'] == 'TP')
-        sl_exits = sum(1 for t in trades if t['exit_reason'] == 'SL')
-        eod_exits = sum(1 for t in trades if t['exit_reason'] == 'EOD')
-
-        result = {
-            'symbol': symbol,
-            'trades': stats['trades'],
-            'wins': stats['wins'],
-            'losses': stats['losses'],
-            'win_rate': round(stats['win_rate'], 1),
-            'gross_pnl': stats['gross_pnl'],
-            'total_costs': stats['total_costs'],
-            'net_pnl': stats['net_pnl'],
-            'pf': round(profit_factor, 2) if profit_factor is not None else None,
-            'profit_factor': round(profit_factor, 2) if profit_factor is not None else None,
-            'tp_exits': tp_exits,
-            'sl_exits': sl_exits,
-            'eod_exits': eod_exits,
-        }
-
-        return {
-            'symbol': symbol,
-            'success': True,
-            'trades': stats['trades'],
-            'result': result,
-            'candles': candle_data,
-            'trade_list': trades,
-        }
-    except Exception as e:
-        return {'symbol': symbol, 'success': False, 'error': str(e)}
 
 
 class SRBreakoutStrategy(BaseStrategy):
@@ -295,7 +186,9 @@ class SRBreakoutStrategy(BaseStrategy):
 
         if str(params.get('pivot_type', 'classic')) not in {'classic', 'fibonacci', 'camarilla'}:
             errors.append("Pivot Type must be one of classic, fibonacci, camarilla")
-        if float(params.get('stop_loss_pct', 0.5)) >= float(params.get('take_profit_pct', 1.5)):
+        _sl_pct = float(params.get('stop_loss_pct', 0.5))
+        _tp_pct = float(params.get('take_profit_pct', 1.5))
+        if _sl_pct > _tp_pct or (_sl_pct == _tp_pct and not allows_equal_sl_tp(params)):
             errors.append("Stop Loss must be less than Take Profit")
         if str(params.get('timeframe', '5')) not in {'1', '5', '15'}:
             errors.append("Timeframe must be one of 1, 5, 15")

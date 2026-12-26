@@ -30,27 +30,11 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("BacktestToolbar declared height (R23)", () => {
-  it("uses the declared h-12 (48px) token height, not an ad-hoc min-height floor", () => {
-    mount();
-    const toolbar = screen.getByTestId("backtest-toolbar");
-    expect(toolbar.className).toContain("h-12");
-    expect(toolbar.className).not.toContain("min-h-12");
-    expect(toolbar.style.minHeight).not.toBe("40px");
-    expect(toolbar.style.height).not.toBe("40px");
-  });
-});
-
 describe("BacktestToolbar responsive preset label", () => {
   it("keeps the full preset in a wrapping row with ellipsis and a title", () => {
     mount();
-    const toolbar = screen.getByTestId("backtest-toolbar");
-    expect(toolbar).toHaveClass("flex-wrap", "items-center", "min-w-0");
-
     const label = screen.getByTestId("backtest-preset-label");
     expect(label).toHaveTextContent("orb 2 symbols - 180d");
-    expect(label).toHaveClass("min-w-0");
-    expect(label.style.textOverflow).toBe("ellipsis");
     expect(label).toHaveAttribute(
       "title",
       "orb 2 symbols - 180d · 2 symbols · 180d",

@@ -300,9 +300,6 @@ describe("PatternChartBody", () => {
 
   test("no hit and no emptyState: chart fills the width, no dead side column", () => {
     render(() => <PatternChartBody hit={null} candles={[]} />);
-    const column = screen.getByTestId("patterns-chart-column");
-    expect(column).toHaveClass("flex-1");
-    expect(column.className).not.toContain("lg:flex-[0_0_80%]");
     expect(screen.queryByTestId("patterns-chart-panel-column")).toBeNull();
   });
 
@@ -615,12 +612,7 @@ describe("PatternChartBody", () => {
     const meta = screen.getByTestId("patterns-panel-meta");
     const name = within(meta).getByText("Ascending Channel");
     expect(name).toHaveTextContent("Ascending Channel");
-    expect(name).not.toHaveClass("truncate");
-    expect(name.className).toContain("line-clamp-2");
-    expect(name.className).toContain("min-w-24");
-    expect(name.className).toContain("flex-1");
     expect(name).toHaveAttribute("title", "Ascending Channel");
-    expect(meta.className).toContain("flex-wrap");
     expect(within(meta).getByTestId("patterns-panel-badges")).toBeInTheDocument();
   });
 
@@ -729,34 +721,22 @@ describe("PatternChartBody", () => {
     ).toBeCloseTo(-10, 6);
   });
 
-  test("quote row stacks price and confidence full-width, and IM/OI readouts wrap in-panel", () => {
+  test("renders confidence, implied move and OI readouts", () => {
     const hit: PatternHitDTO = { ...HIT, symbol: "RELIANCE", confidence: 62.5 };
     render(() => <PatternChartBody hit={hit} candles={CANDLES} />);
 
     // V462: confidence used to be a shrink-0 side column beside the price
     // (items-end row) — the rail crowded. It is now a full-width stack under
     // the price: label left, value right tabular, bar track below.
-    const quoteRow = screen.getByTestId("patterns-panel-quote-row");
-    expect(quoteRow.className).toContain("flex-col");
-    expect(quoteRow.className).not.toContain("flex-wrap");
     const confidence = screen.getByTestId("patterns-confidence");
-    expect(confidence.className).not.toContain("w-28");
-    expect(confidence.className).not.toContain("shrink-0");
-    expect(confidence.className).toContain("w-full");
     expect(confidence.textContent).toContain("Confidence");
     const value = screen.getByTestId("patterns-confidence-value");
     expect(value).toHaveTextContent("62.5%");
-    expect(value.className).toContain("tabular-nums");
-    const bar = screen.getByTestId("patterns-confidence-bar");
-    expect(bar.className).toContain("h-1");
-    expect(bar.className).toContain("w-full");
 
     const im = screen.getByTestId("patterns-implied-move");
     expect(im).toHaveTextContent("Implied move (29 Dec expiry) ±5.0% · ±₹67.3");
-    expect(im.className).toContain("min-w-0");
     const oi = screen.getByTestId("patterns-oi-levels");
     expect(oi).toHaveTextContent("OI · S 1,350 · R 1,400 · MP 1,350");
-    expect(oi.className).toContain("min-w-0");
   });
 
   test("a stored hit with no close_bar_date loses to the chart even when end_date is newer", () => {

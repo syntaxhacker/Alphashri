@@ -15,18 +15,27 @@ import bisect
 
 from trading.pivot_utils import calculate_pivot_points
 
-from backtest.candle_engine import CandleData, build_trade_record, is_daily_bar_frame
+from backtest.candle_engine import (
+    CandleData,
+    build_trade_record,
+    is_daily_bar_frame,
+    resolve_adapter_sl_tp,
+    resolve_trade_context,
+)
 
 
 class SrBreakoutCandleAdapter:
     """Array-engine port of the legacy SR breakout strategy (plug-and-play adapter)."""
 
     def run_on_candles(self, candles: CandleData, params: dict, symbol: str) -> list[dict]:
-        params = params or {}
+        params = resolve_trade_context(params or {}, symbol)
         pivot_type = str(params.get("pivot_type", "classic"))
         breakout_buffer_pct = float(params.get("breakout_buffer_pct", 0.1))
         sl_pct = float(params.get("stop_loss_pct", params.get("sl_pct", 0.5)))
         tp_pct = float(params.get("take_profit_pct", params.get("tp_pct", 1.5)))
+        _rr_sl_tp = resolve_adapter_sl_tp(params, 0.5, 1.5)
+        if _rr_sl_tp is not None:
+            sl_pct, tp_pct = _rr_sl_tp
         trade_size = int(params.get("trade_size", 100))
         enable_shorts = bool(params.get("enable_shorts", False))
         cooldown_bars = int(params.get("cooldown_bars", 3))
@@ -110,6 +119,7 @@ class SrBreakoutCandleAdapter:
                 extra=pp_data,
                 sl_price=sl_price,
                 tp_price=tp_price,
+                params=params,
             )
             # Legacy _exit stored unrounded _calc_pnl_and_costs floats; restore
             # them exactly (trading_costs itself is already 2dp from costs calc).

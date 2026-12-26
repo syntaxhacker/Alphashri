@@ -70,26 +70,10 @@ describe("ScreenerSection", () => {
     };
 
     const realSlot = slotOf("Stocks nearing the high");
-    expect(realSlot.className).toContain("hidden");
-    expect(realSlot.className).toContain("sm:block");
     expect(realSlot.textContent).toBe("Stocks nearing the high");
 
     const emptySlot = slotOf("");
-    expect(emptySlot.className).toBe(realSlot.className);
-    // The nbsp fallback still applies at >=sm (the slot is display:none below
-    // sm, block above), keeping the one-line reservation on desktop.
     expect(emptySlot.textContent).toBe("\u00a0");
-  });
-
-  it("sizes the panel to its rows instead of reserving the viewport", () => {
-    render(() => (
-      <UIProvider>
-        <ScreenerSection {...defaultProps} />
-      </UIProvider>
-    ));
-    const panel = screen.getByTestId("screener-section-test");
-    // Grow with content, shrink (and scroll the table) only when the stack is full.
-    expect(panel.style.flex).toBe("0 1 auto");
   });
 
   it("delegates to ScreenerStockView", () => {

@@ -1,7 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { Box, Text, ToolbarRow, typeSize } from "@/ui";
 import {
-  alpha,
   VIZ_BG,
   VIZ_GRID,
   VIZ_MUTED,
@@ -13,10 +12,23 @@ import { contrastRatio, parseColor } from "@/utils/contrast";
 import { loadEcharts } from "@/utils/loadEcharts";
 import { displaySymbol } from "@/config/tvSymbols";
 import { hasLogo, logoUrl } from "@/config/logos";
+import { escapeHtml } from "@/utils/html";
+import { createLogoHrefResolver } from "@/utils/logoHref";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VisEmpty, VisFrame, VisToolbar } from "./vis/VisFrame";
 import { formatSignedPct, pnlRampCss, robustScaleMax } from "./vis/visScale";
+import {
+  visAxisLabel,
+  visAxisLine,
+  visGrid,
+  visRestoreToolbox,
+  visScatterDataZoom,
+  visSplitLine,
+  visTooltipChrome,
+} from "./vis/eChartsOption";
+
+const resolveLogoHref = createLogoHrefResolver();
 
 /**
  * Market → Vis "RSI × ADX": a D3-gallery *Scatterplot* rendered with ECharts.
@@ -174,35 +186,6 @@ interface RsiAdxPoint {
   itemStyle: { color: string };
 }
 
-const escapeHtml = (value: string): string =>
-  String(value ?? "").replace(/[&<>"']/g, (ch) => {
-    const escaped: Record<string, string> = {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    };
-    return escaped[ch] ?? ch;
-  });
-
-/**
- * Absolute logo hrefs, resolved once per (origin, logoid). The builder used
- * to run `new URL(...)` for every logo point on every build — on the poll
- * path that is hundreds of throwaway URL parses per tick for the same
- * ~300 slugs. The cache is bounded by the universe's slug set.
- */
-const logoHrefCache = new Map<string, string>();
-const resolveLogoHref = (logoid: string): string => {
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const key = `${origin}|${logoid}`;
-  const cached = logoHrefCache.get(key);
-  if (cached !== undefined) return cached;
-  const href = origin ? new URL(logoUrl(logoid), origin).href : logoUrl(logoid);
-  logoHrefCache.set(key, href);
-  return href;
-};
-
 export const RSI_ADX_NARROW_WIDTH = 480;
 /**
  * Narrow rail: 1px border + 4px top padding + 16px header + four 20px rows.
@@ -265,8 +248,8 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
       },
     ];
   });
-  const axisLabel = { color: VIZ_MUTED, fontSize: typeSize("micro") };
-  const splitLine = { show: true, lineStyle: { color: VIZ_GRID, type: "dashed" as const } };
+  const axisLabel = visAxisLabel();
+  const splitLine = visSplitLine();
   const markLabel = {
     show: !narrow,
     color: RSI_ADX_MARK_LABEL_COLOR,
@@ -281,56 +264,13 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
     // containLabel reserves room for ticks; the offsets leave the axis names
     // (nameGap below) inside the canvas and keep the plot off the card edge.
     // Bottom is deep enough that the x-slider below cannot cover axis labels.
-    grid: { left: 16, right: 12, top: 24, bottom: RSI_ADX_GRID_BOTTOM, containLabel: true },
+    grid: visGrid(16, 12, RSI_ADX_GRID_BOTTOM),
     // Built-in ECharts pan/zoom: wheel zooms, drag pans. animation:false above
     // keeps zoom instant on poll/option updates — no tween, no extra library.
-    dataZoom: [
-      {
-        type: "inside",
-        xAxisIndex: 0,
-        zoomOnMouseWheel: true,
-        moveOnMouseMove: true,
-        moveOnMouseWheel: false,
-        preventDefaultMouseMove: true,
-      },
-      {
-        type: "inside",
-        yAxisIndex: 0,
-        zoomOnMouseWheel: true,
-        moveOnMouseMove: true,
-        moveOnMouseWheel: false,
-        preventDefaultMouseMove: true,
-      },
-      {
-        type: "slider",
-        xAxisIndex: 0,
-        height: RSI_ADX_SLIDER_HEIGHT,
-        bottom: 6,
-        showDetail: false,
-        brushSelect: false,
-        borderColor: VIZ_GRID,
-        fillerColor: alpha(VIZ_MUTED, 0.15),
-        handleStyle: { color: VIZ_MUTED, borderColor: VIZ_GRID },
-        textStyle: { color: VIZ_MUTED, fontSize: typeSize("micro") },
-      },
-    ],
-    toolbox: {
-      right: 8,
-      top: 2,
-      itemSize: 14,
-      itemGap: 6,
-      feature: {
-        restore: {
-          title: "Reset view",
-          iconStyle: { borderColor: VIZ_MUTED },
-        },
-      },
-    },
+    dataZoom: visScatterDataZoom(RSI_ADX_SLIDER_HEIGHT),
+    toolbox: visRestoreToolbox(),
     tooltip: {
-      trigger: "item",
-      backgroundColor: VIZ_PANEL,
-      borderColor: VIZ_GRID,
-      textStyle: { color: VIZ_TEXT, fontSize: typeSize("micro") },
+      ...visTooltipChrome(),
       formatter: (params: { data?: RsiAdxPoint }) => {
         const point = params?.data;
         if (!point) return "";
@@ -353,7 +293,7 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
       nameGap: 22,
       nameTextStyle: axisLabel,
       axisLabel,
-      axisLine: { lineStyle: { color: VIZ_GRID } },
+      axisLine: visAxisLine(),
       splitLine,
     },
     yAxis: {
@@ -367,7 +307,7 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
       // Tick labels end 28px left of the axis so a mid-height tick can never
       // strike through the rotated ADX name (nameGap 18 + glyph half-width).
       axisLabel: { ...axisLabel, margin: 28 },
-      axisLine: { lineStyle: { color: VIZ_GRID } },
+      axisLine: visAxisLine(),
       splitLine,
     },
     series: [

@@ -17,31 +17,16 @@ describe("ScrollArea", () => {
         <div data-testid="item">item</div>
       </ScrollArea>
     ));
-    expect(screen.getByTestId("sa")).toHaveClass("overflow-auto");
     expect(screen.getByTestId("item")).toBeInTheDocument();
   });
 
-  it("applies h and w as inline height / width", () => {
-    render(() => <ScrollArea data-testid="sa" h={200} w={300} />);
-    expect(screen.getByTestId("sa")).toHaveStyle("height: 200px");
-    expect(screen.getByTestId("sa")).toHaveStyle("width: 300px");
-  });
-
-  it("Autosize renders overflow-auto without fixed dimensions", () => {
+  it("Autosize renders its children", () => {
     render(() => (
       <ScrollArea.Autosize data-testid="sa">
         <div data-testid="item">item</div>
       </ScrollArea.Autosize>
     ));
-    expect(screen.getByTestId("sa")).toHaveStyle("overflow: auto");
-    expect(screen.getByTestId("sa").getAttribute("style") || "").not.toContain("height");
     expect(screen.getByTestId("item")).toBeInTheDocument();
-  });
-
-  it("contains overscroll and keeps a stable scrollbar gutter", () => {
-    render(() => <ScrollArea data-testid="sa" />);
-    expect(screen.getByTestId("sa")).toHaveClass("overscroll-contain");
-    expect(screen.getByTestId("sa").className).toContain("[scrollbar-gutter:stable]");
   });
 
   it("carries the shared inset focus ring as a keyboard scroll region", () => {

@@ -14,13 +14,27 @@ import {
 } from "@/ui";
 import { IconPlayerPlay, IconChevronDown, IconRefresh } from "@/components/common/Icons";
 import type { Strategy, StrategyVariation } from "../../types/backtest";
-import { DEFAULT_DAYS, MAX_BACKTEST_DAYS } from "../../state/backtest";
+import {
+  DEFAULT_DAYS,
+  MAX_BACKTEST_DAYS,
+  isLockedVariation,
+  parseVariationParamsJson,
+} from "../../state/backtest";
 import { BACKEND_STRATEGY_PARAM_SCHEMA } from "../../config/backtestDefaults";
 import { patternStrategyToParams } from "../../config/patternStrategy";
 import type { SavedPatternStrategy } from "../../types/patternStrategy";
 import { ParamInput } from "./ParamInput";
+import {
+  RiskRewardControl,
+  normalizeRiskReward,
+  riskRewardRatio,
+  usesPresetRiskReward,
+  type RiskRewardMode,
+} from "./RiskRewardControl";
 import { SymbolChips } from "./SymbolChips";
 import { LazyBoundary } from "@/components/common/LazyBoundary";
+import { resolveVariation, variationMatches } from "../../utils/backtestVariationId";
+import { isPortfolioAlphaStrategy } from "../../api/backtest";
 
 // Pattern-trade is not the default strategy, so the whole pattern strategy
 // editor (panel + builder) stays out of the route chunk until that strategy is
@@ -62,6 +76,9 @@ interface BacktestConfigProps {
 // The form keeps a 30-day floor (test-pinned); the URL decoder follows the
 // API's wider 1..MAX bound. See useBacktestQueryParams.normalizeDays.
 const MIN_CONFIG_DAYS = 30;
+const DEFAULT_CAPITAL = 100000;
+const MIN_CAPITAL = 1;
+const CAPITAL_STEP = 1000;
 
 export interface ParamsRowRect {
   /** Row top in the scrollport's content coordinate space. */
@@ -154,14 +171,19 @@ function shortBooleanLabel(label: string, key: string): string {
 const ADVANCED_PARAM_KEY = /^(trade_size|cooldown_bars|cooldown_days|max_hold|max_holding_days)$/;
 
 export function BacktestConfig(props: BacktestConfigProps) {
-  const selectedVariationData = createMemo(() => props.variations.find((v) => v.id === props.selectedVariation));
+  const selectedVariationData = createMemo(() => resolveVariation(props.variations, props.selectedVariation));
 
   // Only variations whose strategy the backtest engine can actually run. The bot
   // strategies list is broader (e.g. adx_trend), and selecting an unsupported one
   // previously produced a 200 with a null payload.
   const supportedIds = createMemo(() => new Set(props.strategies.map((s) => s.id.toLowerCase())));
   const runnableVariations = createMemo(() =>
-    props.variations.filter((v) => supportedIds().has((v.strategy_type || "").toLowerCase())),
+    props.variations.filter((v) => {
+      const id = (v.strategy_type || "").toLowerCase();
+      // Portfolio alphas run through their own endpoint and need not appear in
+      // the single-stock /api/backtest/strategies list.
+      return supportedIds().has(id) || isPortfolioAlphaStrategy(id);
+    }),
   );
 
   // Every backtestable strategy must be selectable — including ones with no saved
@@ -199,8 +221,8 @@ export function BacktestConfig(props: BacktestConfigProps) {
         .map((v) => ({ value: v.id, label: v.name })),
       ...strategyOptions(),
       ...(activeOption ? [activeOption] : []),
-      // Keep a label (instead of a raw UUID) if a persisted selection is no longer runnable.
-      ...(props.selectedVariation && !runnableVariations().some((v) => v.id === props.selectedVariation)
+      // Keep a label (instead of a raw id/UUID) if a persisted selection is no longer runnable.
+      ...(props.selectedVariation && !runnableVariations().some((v) => variationMatches(v, props.selectedVariation))
         ? [{
             value: props.selectedVariation,
             label: `${selectedVariationData()?.name ?? selectedVariationData()?.strategy_type ?? "Selection"} (unavailable)`,
@@ -209,20 +231,31 @@ export function BacktestConfig(props: BacktestConfigProps) {
     ];
   });
 
-  const selectValue = createMemo(() =>
-    props.selectedVariation
-      ?? (props.selectedStrategy ? `strategy:${props.selectedStrategy}` : undefined),
-  );
+  // Option values stay UUIDs for other consumers; normalize short ids and
+  // legacy UUID selections onto the matching option before handing them to Select.
+  const selectValue = createMemo(() => {
+    if (!props.selectedVariation) {
+      return props.selectedStrategy ? `strategy:${props.selectedStrategy}` : undefined;
+    }
+    const match = selectedVariationData();
+    return match && selectData().some((option) => option.value === match.id)
+      ? match.id
+      : props.selectedVariation;
+  });
 
   // The Select input clips its value at narrow rail widths (no text-overflow
   // of its own), so the field carries the full label as a hover title.
   const selectLabel = createMemo(() => {
     const value = selectValue();
     if (!value) return "";
-    return selectData().find((option) => option.value === value)?.label ?? value;
+    return selectData().find((option) => option.value === value)?.label
+      ?? selectedVariationData()?.name
+      ?? value;
   });
 
+  let pendingParamsLoad = false;
   const handleVariationChange = (value: string | null) => {
+    pendingParamsLoad = true;
     if (value && value.startsWith("strategy:")) {
       props.onStrategyChange(value.slice("strategy:".length));
       return;
@@ -292,6 +325,34 @@ export function BacktestConfig(props: BacktestConfigProps) {
     () => (props.selectedStrategy || "").toLowerCase() === "pattern_trade",
   );
 
+  const isPortfolioAlpha = createMemo(() =>
+    isPortfolioAlphaStrategy(selectedVariationData()?.strategy_type ?? props.selectedStrategy),
+  );
+
+  // Read the lock from the selected variation's params_json so `locked` never
+  // has to travel in the run params. Portfolio alphas are always locked.
+  const isLocked = createMemo(
+    () => isPortfolioAlpha() || isLockedVariation(selectedVariationData(), props.params),
+  );
+  const lockedSummary = createMemo(() => {
+    const seeded = parseVariationParamsJson(selectedVariationData()?.params_json);
+    const params = { ...props.params, ...seeded };
+    if (isPortfolioAlpha()) {
+      if ((selectedVariationData()?.strategy_type ?? props.selectedStrategy).toLowerCase() === "momentum12_rotation") {
+        return `12M momentum · skip ${params.skip_recent ?? 5}d · rebalance every ${params.rebalance_every ?? 5}d · top ${params.top_k ?? 10}`;
+      }
+      return `DD dip band · peak ${params.lookback_peak ?? 120}d · cash in [${params.dd_low_pct ?? 2}%-${params.dd_high_pct ?? 6}%] DD · ${params.rebalance ?? "month_start"} rebalance`;
+    }
+    const fast = params.ema_fast_period ?? 9;
+    const slow = params.ema_slow_period ?? 21;
+    const rr = params.risk_reward ?? "1:2";
+    const dayReturn = params.min_day_return_pct ?? 1.0;
+    const arm = params.trail_arm_pct ?? 0.2;
+    const giveback = params.trail_giveback_pct ?? 0.1;
+    const direction = params.enable_shorts === true ? "long + short" : "long-only";
+    return `EMA ${fast}/${slow} · RR ${rr} · ${direction} · day-return ≥${dayReturn}% · trailing ${arm}/${giveback}`;
+  });
+
   const handleApplyPatternStrategy = (strategy: SavedPatternStrategy) => {
     if (props.onApplyPatternStrategy) {
       props.onApplyPatternStrategy(strategy);
@@ -312,9 +373,19 @@ export function BacktestConfig(props: BacktestConfigProps) {
   // the top-level include_costs request field, so a per-param control
   // (ema_cross declares include_costs in get_params) would be a second,
   // misleading control. The top-level checkbox below is the sole control.
+  // `risk_reward` is stripped only when the Risk section owns it via
+  // RiskRewardControl (string-mode presets or undeclared legacy RR). A numeric
+  // backend declaration (smc 1.5) stays here as a ParamInput so the preset
+  // string "1:2" is never sent to float() in smc.py.
+  // include_costs is owned by the top-level costs chip.
+  const usesPresetRR = createMemo(() =>
+    usesPresetRiskReward(BACKEND_STRATEGY_PARAM_SCHEMA[props.selectedStrategy] ?? []),
+  );
   const visibleParams = createMemo(() =>
     (BACKEND_STRATEGY_PARAM_SCHEMA[props.selectedStrategy] ?? []).filter(
-      (param) => param.key !== "include_costs",
+      (param) =>
+        !["include_costs", "capital"].includes(param.key) &&
+        (param.key !== "risk_reward" || !usesPresetRR()),
     ),
   );
 
@@ -330,17 +401,78 @@ export function BacktestConfig(props: BacktestConfigProps) {
   const slParam = createMemo(() => coreParams().find((p) => /^(stop_loss_pct|sl_pct)$/.test(p.key)));
   const tpParam = createMemo(() => coreParams().find((p) => /^(take_profit_pct|tp_pct)$/.test(p.key)));
   const hasSlTp = () => Boolean(slParam() && tpParam());
+  const riskRewardMode = createMemo<RiskRewardMode>(() =>
+    normalizeRiskReward(props.params.risk_reward),
+  );
+  const isCustomRiskReward = () => usesPresetRR() && riskRewardMode() === "custom";
+  const isOneToOneRiskReward = () => riskRewardMode() === "1:1";
+  const derivedTp = createMemo(() => {
+    const sl = slParam();
+    const ratio = riskRewardRatio(riskRewardMode());
+    if (!sl || ratio == null) return null;
+    const slValue = Number(props.params[sl.key] ?? sl.default);
+    if (!Number.isFinite(slValue) || slValue <= 0) return null;
+    return Math.round(slValue * ratio * 100) / 100;
+  });
+  const customTpDefault = (slValue: number) => Math.round(slValue * 2 * 100) / 100;
+  const handleRiskRewardChange = (mode: RiskRewardMode) => {
+    const sl = slParam();
+    const tp = tpParam();
+    const slValue = sl ? Number(props.params[sl.key] ?? sl.default) : NaN;
+    const ratio = riskRewardRatio(mode);
+    // Keep TP consistent with the chosen ratio even when a later backend path
+    // reads tp_pct directly; the engine still derives TP from SL × ratio.
+    if (sl && tp && Number.isFinite(slValue) && slValue > 0) {
+      if (ratio != null) {
+        props.onParamChange(tp.key, Math.round(slValue * ratio * 100) / 100);
+      } else {
+        // Custom rejects SL >= TP, so never inherit an equal/lower TP from a
+        // preset (notably 1:1); a valid explicit TP is left untouched.
+        const tpValue = Number(props.params[tp.key]);
+        if (!Number.isFinite(tpValue) || tpValue <= slValue) {
+          props.onParamChange(tp.key, customTpDefault(slValue));
+        }
+      }
+    }
+    props.onParamChange("risk_reward", mode);
+  };
   // The backend rejects SL >= TP ("Stop Loss must be less than Take Profit"):
-  // surface that beside the inputs instead of only after a failed run.
+  // only Custom owns both inputs, so surface the check there.
   const slTpError = createMemo(() => {
     const sl = slParam();
     const tp = tpParam();
-    if (!sl || !tp) return null;
+    if (!isCustomRiskReward() || !sl || !tp) return null;
     const slValue = Number(props.params[sl.key]);
     const tpValue = Number(props.params[tp.key]);
     if (!Number.isFinite(slValue) || !Number.isFinite(tpValue)) return null;
     return slValue >= tpValue ? "Stop Loss must be less than Take Profit" : null;
   });
+  // Variation/strategy switches replace params in one patch. When Custom is
+  // active and a loaded template has SL >= TP (e.g. variation 7, sl=1/tp=1),
+  // lift TP to SL × 2 while keeping the user's SL. Gating on the load key
+  // leaves manual SL/TP edits (and their inline slTpError) untouched.
+  let lastSelectionKey = `${props.selectedStrategy}|${props.selectedVariation ?? ""}`;
+  createEffect(() => {
+    const selectionKey = `${props.selectedStrategy}|${props.selectedVariation ?? ""}`;
+    void props.params;
+    const loaded = pendingParamsLoad || selectionKey !== lastSelectionKey;
+    lastSelectionKey = selectionKey;
+    pendingParamsLoad = false;
+    if (!loaded || !isCustomRiskReward()) return;
+    const sl = slParam();
+    const tp = tpParam();
+    if (!sl || !tp) return;
+    const slValue = Number(props.params[sl.key] ?? sl.default);
+    if (!Number.isFinite(slValue) || slValue <= 0) return;
+    const tpValue = Number(props.params[tp.key] ?? tp.default);
+    if (!Number.isFinite(tpValue) || tpValue <= slValue) {
+      props.onParamChange(tp.key, customTpDefault(slValue));
+    }
+  });
+  const tradeSizeDefault = createMemo(() =>
+    (BACKEND_STRATEGY_PARAM_SCHEMA[props.selectedStrategy] ?? []).find((p) => p.key === "trade_size")?.default,
+  );
+  const tradeSizeDisplay = () => props.params.trade_size ?? tradeSizeDefault() ?? 100;
   const gridParams = createMemo(() =>
     coreParams().filter((p) => p !== slParam() && p !== tpParam()),
   );
@@ -384,6 +516,33 @@ export function BacktestConfig(props: BacktestConfigProps) {
     }
     setDaysDraft(null);
     props.onDaysChange(numeric);
+  };
+
+  // Out-of-range capital stays visible while typed and is explained inline;
+  // only a positive finite amount is committed to params.capital.
+  const [capitalDraft, setCapitalDraft] = createSignal<string | null>(null);
+  createEffect(() => {
+    void props.params.capital;
+    setCapitalDraft(null);
+  });
+  const capitalError = createMemo(() => {
+    const raw = capitalDraft();
+    if (raw == null) return undefined;
+    const numeric = Number(raw);
+    if (raw.trim() === "" || !Number.isFinite(numeric) || numeric <= 0) {
+      return "Capital must be greater than 0.";
+    }
+    return undefined;
+  });
+  const handleCapitalChange = (value: number | string) => {
+    const raw = String(value ?? "");
+    const numeric = Number(raw);
+    if (raw.trim() === "" || !Number.isFinite(numeric) || numeric <= 0) {
+      setCapitalDraft(raw);
+      return;
+    }
+    setCapitalDraft(null);
+    props.onParamChange("capital", numeric);
   };
 
   // The params middle is the only scrolling region now (CollapsiblePanel's
@@ -510,7 +669,9 @@ export function BacktestConfig(props: BacktestConfigProps) {
               onChange={(v) => handleVariationChange(v)}
               data={selectData()}
               size="xs"
-              clearable
+              // The 12-stop Config tab budget leaves no room for a clear
+              // adornment once Risk:Reward and Capital are editable rows.
+              clearable={false}
               searchable
               disabled={props.isRunning}
               w="100%"
@@ -545,6 +706,22 @@ export function BacktestConfig(props: BacktestConfigProps) {
         </Section>
 
         <Section title="Parameters" testId="config-section-parameters">
+      <Show
+        when={!isLocked()}
+        fallback={
+          <Box
+            data-testid="locked-strategy-summary"
+            className="flex min-h-7 flex-col justify-center gap-1"
+          >
+            <Text size="xs" fw={600} className="truncate" title={lockedSummary()}>
+              {lockedSummary()}
+            </Text>
+            <Text size="xs" c="dimmed" data-testid="locked-strategy-note">
+              Locked strategy — select and run
+            </Text>
+          </Box>
+        }
+      >
       <Show
         when={!isPatternTrade()}
         fallback={
@@ -644,6 +821,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
           </Box>
         </Show>
       </Show>
+      </Show>
         </Section>
 
         <Section title="Risk" testId="config-section-risk">
@@ -652,8 +830,23 @@ export function BacktestConfig(props: BacktestConfigProps) {
             inert={props.isRunning || undefined}
             aria-disabled={props.isRunning || undefined}
           >
+            <Show when={!isLocked()}>
+            {/* Risk:reward presets replace manual TP entry unless Custom is chosen. */}
+            <Show when={!isPatternTrade() && hasSlTp() && usesPresetRR()}>
+              <Box className="flex h-7 min-w-0 items-center gap-2" data-param-row="risk_reward">
+                <Text size="xs" c="dimmed" fw={600} className="w-[96px] shrink-0 truncate">
+                  Risk : Reward
+                </Text>
+                <RiskRewardControl
+                  value={riskRewardMode()}
+                  onChange={handleRiskRewardChange}
+                  disabled={props.isRunning}
+                />
+              </Box>
+            </Show>
+
             {/* A paired SL/TP row reads as one decision and saves a row. */}
-            <Show when={!isPatternTrade() && hasSlTp()}>
+            <Show when={!isPatternTrade() && hasSlTp() && usesPresetRR()}>
               <Box className="flex h-7 min-w-0 items-center gap-2">
                 <Text size="xs" c="dimmed" fw={600} className="w-[96px] shrink-0 truncate">
                   SL / TP
@@ -666,7 +859,12 @@ export function BacktestConfig(props: BacktestConfigProps) {
                     width={64}
                   />
                 </span>
-                <span data-param-row={tpParam()!.key}>
+                <span
+                  data-param-row={tpParam()!.key}
+                  hidden={!isCustomRiskReward() || undefined}
+                  inert={!isCustomRiskReward() || undefined}
+                  aria-hidden={!isCustomRiskReward() || undefined}
+                >
                   <ParamInput
                     param={tpParam()!}
                     value={props.params[tpParam()!.key]}
@@ -674,6 +872,25 @@ export function BacktestConfig(props: BacktestConfigProps) {
                     width={64}
                   />
                 </span>
+                <Show when={!isCustomRiskReward()}>
+                  <Text
+                    size="xs"
+                    c="dimmed"
+                    className="min-w-0 truncate"
+                    data-testid="derived-tp-hint"
+                    title={
+                      isOneToOneRiskReward()
+                        ? "Take profit equals stop loss: breakeven target before costs"
+                        : "Take profit derived from Stop Loss × risk:reward ratio by the backtest engine"
+                    }
+                  >
+                    {isOneToOneRiskReward()
+                      ? "1:1 — equal SL/TP (breakeven target)"
+                      : derivedTp() != null
+                        ? `TP ${derivedTp()}%`
+                        : `TP = SL × ${riskRewardRatio(riskRewardMode())}`}
+                  </Text>
+                </Show>
                 <Show when={slTpError()}>
                   {(message) => (
                     <Text
@@ -687,6 +904,27 @@ export function BacktestConfig(props: BacktestConfigProps) {
                   )}
                 </Show>
               </Box>
+            </Show>
+
+            <Field label="Capital" htmlFor="capital-input" rowId="capital" className="min-w-0">
+              <NumberInput
+                id="capital-input"
+                data-testid="capital-input"
+                aria-label="Capital"
+                value={capitalDraft() ?? (props.params.capital ?? DEFAULT_CAPITAL)}
+                onChange={handleCapitalChange}
+                error={capitalError()}
+                min={MIN_CAPITAL}
+                step={CAPITAL_STEP}
+                hideControls
+                size="xs"
+                disabled={props.isRunning}
+                w={112}
+              />
+              <Text size="xs" c="dimmed" className="ml-2 min-w-0 truncate" data-testid="trade-size-display">
+                Qty {tradeSizeDisplay()} shares
+              </Text>
+            </Field>
             </Show>
             <Box className="flex h-7 items-center">
               <Chip

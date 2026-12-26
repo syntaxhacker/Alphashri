@@ -37,10 +37,9 @@ append-only ledger row**; the gate stated **before** the run.
 ---
 
 ## 4. Resource limits (learned the hard way)
-- **Size the wave to the machine**: **minimum 35 subagents in parallel** (keep the pool
-  full and refill it as lanes report, preferring to reuse owner sessions) on disjoint
-  file sets; if fewer than 35 disjoint write slices exist, fill the pool with read-only
-  research/verification slices — never overlap ownership. See
+- **Size the wave to the machine**: **maximum 3 active subagents in parallel** (user limit;
+  refill up to 3 as lanes report, preferring to reuse owner sessions) on disjoint
+  file sets; never overlap ownership. See
   `SUBAGENT_RULES.md §9`, the single source of truth for concurrency.
 - **Don't run your own heavy jobs** while the fleet is full; **batch** artifact regenerations
   (each `matplotlib`/build spawns processes).
@@ -83,7 +82,7 @@ Give each wave a theme so the ledger reads as a story. **Archive the agent code*
 ---
 
 ## 8. Cost control
-Default fleet agents to `opencode-go/muse-ember-1.1-free` (Muse Ember 1.1 Free), the default and only subagent model; run **minimum 35 subagents in parallel** (keep the pool full and refill it as lanes report, preferring to reuse an existing owner session over spawning a new one), sized on disjoint file sets; if fewer than 35 disjoint write slices exist, fill the pool with read-only research/verification slices — never overlap ownership; escalate a **single** agent only
+Default fleet agents to the **SESSION DEFAULT MODEL** (see `SUBAGENT_RULES.md §9`; another model only with explicit user approval); run **at most 3 active subagents in parallel** (refill up to 3 as lanes report, preferring to reuse an existing owner session over spawning a new one), sized on disjoint file sets; never overlap ownership; escalate a **single** agent only
 for correctness-critical work (adversarial verification / the final audit) and say why. **The gate,
 not the model, is what protects you.**
 

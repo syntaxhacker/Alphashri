@@ -13,14 +13,15 @@ from http.server import BaseHTTPRequestHandler
 from typing import Dict, Any, Optional, List
 
 from .adapters import INTRADAY_ONLY_IDS
-from .costs import get_cost_breakdown
+from .costs import calculate_trading_costs, get_cost_breakdown
 from .chart_data import build_chart_data_for_symbol
 
 from api.utils import _sanitize_for_json
 
-# Matches the 10-year daily-candle provider window; kept in one place for
-# handler validation and the Pydantic request schema.
-MAX_BACKTEST_DAYS = 3650
+# Standing default and cap: maximum available Upstox history up to 6 years
+# (2190 days); kept in one place for handler validation and the Pydantic
+# request schema.
+MAX_BACKTEST_DAYS = 2190
 
 
 def _nonfinite_number_errors(value: Any, path: str) -> List[str]:
@@ -209,6 +210,141 @@ def handle_get_costs() -> Dict:
     }
 
 
+# Bound saved chart/candle payloads so a long multi-symbol run cannot grow the
+# history table without limit. Trimming keeps the most recent bars (and never
+# invents prices or trades); a symbol dropped by the byte budget still keeps its
+# full trade rows in results_json.
+HISTORY_CANDLE_BAR_CAP = 2000
+HISTORY_PAYLOAD_BYTE_CAP = 4 * 1024 * 1024
+
+
+def _bound_candle_payload(payload: Any, cap: int = HISTORY_CANDLE_BAR_CAP) -> Any:
+    if not isinstance(payload, dict):
+        return payload
+    n = len(payload.get('index') or [])
+    if n <= cap:
+        return payload
+    return {
+        key: value[-cap:] if isinstance(value, list) and len(value) == n else value
+        for key, value in payload.items()
+    }
+
+
+def _bound_candles_map(candles: Dict, cap: int = HISTORY_CANDLE_BAR_CAP) -> Dict:
+    if not isinstance(candles, dict):
+        return {}
+    return {symbol: _bound_candle_payload(payload, cap) for symbol, payload in candles.items()}
+
+
+def _bound_built_chart_payload(payload: Dict, cap: int = HISTORY_CANDLE_BAR_CAP) -> Dict:
+    out = dict(payload)
+    candles = out.get('candles')
+    if isinstance(candles, list) and len(candles) > cap:
+        out['candles'] = candles[-cap:]
+        rsi = out.get('rsi')
+        if isinstance(rsi, dict) and isinstance(rsi.get('data'), list):
+            out['rsi'] = {**rsi, 'data': rsi['data'][-cap:]}
+    return out
+
+
+def _bounded_json(value: Any, max_bytes: int = HISTORY_PAYLOAD_BYTE_CAP) -> str:
+    text = json.dumps(value, default=str, ensure_ascii=False)
+    if len(text) <= max_bytes or not isinstance(value, dict):
+        return text
+    keys = list(value.keys())
+    while keys:
+        text = json.dumps({k: value[k] for k in keys}, default=str, ensure_ascii=False)
+        if len(text) <= max_bytes:
+            return text
+        keys.pop()
+    return '{}'
+
+
+def _build_history_chart_data(candles: Dict, chart_data_raw: Dict, params: Dict,
+                              strategy_id: str) -> Dict:
+    """Build SymbolChartData for every symbol with saved candles + raw trades."""
+    from backtest.chart_data import build_chart_data_for_symbol
+
+    built: Dict = {}
+    or_minutes = (params or {}).get('or_minutes', 45)
+    timeframe = (params or {}).get('timeframe')
+    include_52w_line = strategy_id == '52w_chaser'
+    for symbol, raw in (chart_data_raw or {}).items():
+        candles_for_symbol = (candles or {}).get(symbol)
+        trades = raw.get('trades') if isinstance(raw, dict) else None
+        if candles_for_symbol is None or not trades:
+            continue
+        try:
+            built[symbol] = _bound_built_chart_payload(build_chart_data_for_symbol(
+                symbol, candles_for_symbol, trades, or_minutes,
+                include_52w_line=include_52w_line,
+                visuals=raw.get('visuals'),
+                timeframe=timeframe,
+            ))
+        except Exception:
+            # One unbuildable symbol must not discard the rest of the run.
+            continue
+    return built
+
+
+def reconstruct_history_chart_data(details: Dict) -> Dict:
+    """Return built chart_data for a saved detail dict, rebuilding from saved candles when needed."""
+    if not isinstance(details, dict):
+        return {}
+    candles = details.get('candles') or {}
+    raw_chart = details.get('raw_chart_data') or details.get('chart_data') or {}
+    built = details.get('built_chart_data') or {}
+    if built and candles:
+        return built
+    if isinstance(raw_chart, dict) and any(
+        isinstance(v, dict) and v.get('trades') for v in raw_chart.values()
+    ):
+        cfg = details.get('config') or {}
+        rebuilt = _build_history_chart_data(
+            candles, raw_chart, cfg.get('params') or {},
+            details.get('strategy') or details.get('strategy_id') or '',
+        )
+        if rebuilt:
+            return rebuilt
+    return built or raw_chart
+
+
+def get_latest_history_details_for_symbol(user_id: int, symbol: str, max_rows: int = 20) -> Optional[Dict]:
+    """Newest saved detail containing ``symbol`` with persisted candles and trades."""
+    from db.database import SessionLocal
+    from db.models import BacktestResult
+
+    target = str(symbol).upper()
+    db = SessionLocal()
+    try:
+        rows = db.query(BacktestResult).filter(
+            BacktestResult.user_id == user_id
+        ).order_by(BacktestResult.created_at.desc()).limit(max_rows).all()
+        for row in rows:
+            try:
+                symbols = json.loads(row.symbols or '[]')
+            except (TypeError, ValueError):
+                symbols = []
+            if target not in [str(s).upper() for s in symbols]:
+                continue
+            details = row.to_dict(include_details=True)
+            raw = details.get('raw_chart_data') or details.get('chart_data') or {}
+            has_trades = bool(
+                (isinstance(raw, dict) and (raw.get(target) or {}).get('trades'))
+                or any(
+                    r.get('symbol', '').upper() == target and r.get('trade_list')
+                    for r in (details.get('results') or [])
+                    if isinstance(r, dict)
+                )
+            )
+            candles = details.get('candles') or {}
+            if candles.get(target) and has_trades:
+                return details
+        return None
+    finally:
+        db.close()
+
+
 def save_backtest_result(user_id: int, result: Dict) -> Optional[str]:
     """Save backtest result to database."""
     from db.database import SessionLocal
@@ -219,10 +355,10 @@ def save_backtest_result(user_id: int, result: Dict) -> Optional[str]:
     try:
         strategy_id = result.get('strategy', 'unknown')
         variation_id = result.get('variation_id')
-        config = result.get('config', {})
-        totals = result.get('totals', {})
-        results = result.get('results', [])
-        chart_data = result.get('chart_data', {})
+        config = result.get('config') or {}
+        totals = result.get('totals') or {}
+        results = result.get('results') or []
+        chart_data = result.get('chart_data') or {}
         
         # Extract name from strategy registry if possible (targeted lookup; avoids listing all).
         from .strategies import get_strategy as _get_strategy
@@ -295,12 +431,22 @@ def save_backtest_result(user_id: int, result: Dict) -> Optional[str]:
             if 'max_drawdown' not in totals_eff:
                 totals_eff['max_drawdown'] = _stats['max_drawdown']
 
+        candles = _bound_candles_map(result.get('candles') or {})
+        built_chart_data = _build_history_chart_data(
+            candles, chart_data, config.get('params') or {}, strategy_id
+        )
+        run_meta = {
+            key: result.get(key)
+            for key in ('stats', 'buy_hold', 'config', 'run_time', 'skipped_stocks')
+            if key in result
+        }
+
         backtest = BacktestResult(
             user_id=user_id,
             strategy_id=strategy_id,
             strategy_name=strategy_name,
             variation_id=variation_id,
-            parameters=json.dumps({**config.get('params', {}), 'days': config.get('days', 90)}),
+            parameters=json.dumps({**config.get('params', {}), 'days': config.get('days', MAX_BACKTEST_DAYS)}),
             symbols=json.dumps(config.get('symbols', [])),
             total_pnl=totals_eff.get('net_pnl', totals.get('net_pnl', 0.0) if isinstance(totals, dict) else 0.0),
             total_pnl_pct=_net_pnl_pct,
@@ -308,9 +454,12 @@ def save_backtest_result(user_id: int, result: Dict) -> Optional[str]:
             total_trades=totals_eff.get('trades', 0),
             sharpe_ratio=_sharpe,
             max_drawdown_pct=_maxdd_pct,
-            results_json=json.dumps(results),
-            totals_json=json.dumps(totals_eff),
-            chart_data_json=json.dumps(chart_data)
+            results_json=_bounded_json(results),
+            totals_json=_bounded_json(totals_eff),
+            chart_data_json=_bounded_json(chart_data),
+            candles_json=_bounded_json(candles),
+            built_chart_data_json=_bounded_json(built_chart_data),
+            run_meta_json=_bounded_json(run_meta),
         )
         db.add(backtest)
         db.commit()
@@ -367,7 +516,22 @@ def get_backtest_history_details(uuid: str, user_id: int) -> Optional[Dict]:
             BacktestResult.uuid == uuid, BacktestResult.user_id == user_id
         ).first()
         if backtest:
-            return backtest.to_dict(include_details=True)
+            details = backtest.to_dict(include_details=True)
+            raw_chart = details.get('chart_data') or {}
+            built = details.pop('built_chart_data', None) or {}
+            if raw_chart:
+                details['raw_chart_data'] = raw_chart
+            chart_data = reconstruct_history_chart_data({
+                'candles': details.get('candles') or {},
+                'raw_chart_data': raw_chart,
+                'built_chart_data': built,
+                'config': details.get('config') or {},
+                'strategy': details.get('strategy') or details.get('strategy_id') or '',
+            })
+            if chart_data:
+                details['chart_data'] = chart_data
+                details['built_chart_data'] = chart_data
+            return details
         return None
     finally:
         db.close()
@@ -478,6 +642,201 @@ def _fill_zero_trade_results(result: Dict, requested_symbols: List[str]) -> None
         present_symbols.add(key)
 
 
+DEFAULT_BUY_HOLD_TRADE_SIZE = 100
+
+
+def _buy_hold_closes(frame: Any) -> List[float]:
+    """Finite, positive closes in candle order (DataFrame or array-dict frame)."""
+    if frame is None:
+        return []
+    if hasattr(frame, "columns"):
+        if "close" not in frame.columns:
+            return []
+        raw = frame["close"].tolist()
+    elif isinstance(frame, dict):
+        raw = frame.get("close") or []
+    else:
+        return []
+    closes: List[float] = []
+    for value in raw:
+        try:
+            price = float(value)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if math.isfinite(price) and price > 0:
+            closes.append(price)
+    return closes
+
+
+def _buy_hold_trade_size(params: Dict) -> int:
+    raw = (params or {}).get("trade_size")
+    if raw is None:
+        return DEFAULT_BUY_HOLD_TRADE_SIZE
+    try:
+        size = int(float(raw))
+    except (TypeError, ValueError, OverflowError):
+        return DEFAULT_BUY_HOLD_TRADE_SIZE
+    return size if size > 0 else DEFAULT_BUY_HOLD_TRADE_SIZE
+
+
+def _compute_buy_hold_benchmark(result: Dict, params: Dict, include_costs: bool,
+                                strategy_id: str) -> Optional[Dict]:
+    """Buy at first eligible close, sell at last close of each symbol's run window.
+
+    Fixed-qty basis: ``trade_size`` shares per symbol (default 100, the strategy
+    fixed-size default), matching the strategy trade cost model. Raises on bad
+    frames so the caller can log and omit the benchmark instead of emitting
+    silent zeros.
+    """
+    candles = result.get('candles') or {}
+    config = result.get('config') or {}
+    symbols = config.get('symbols') or list(candles)
+    qty = _buy_hold_trade_size(params)
+    per_symbol: List[Dict] = []
+    skipped_symbols: List[str] = []
+    exact_nets: List[float] = []
+    exact_costs: List[float] = []
+    exact_notionals: List[float] = []
+
+    for symbol in dict.fromkeys(symbols):
+        closes = _buy_hold_closes(candles.get(symbol))
+        if len(closes) < 2:
+            skipped_symbols.append(str(symbol))
+            continue
+        entry, exit_ = closes[0], closes[-1]
+        gross = (exit_ - entry) * qty
+        costs = (
+            calculate_trading_costs(entry, exit_, qty)['total_costs']
+            if include_costs else 0.0
+        )
+        net = gross - costs
+        notional = entry * qty
+        exact_nets.append(net)
+        exact_costs.append(costs)
+        exact_notionals.append(notional)
+        per_symbol.append({
+            'symbol': str(symbol),
+            'entry_price': entry,
+            'exit_price': exit_,
+            'net_pnl': round(net, 2),
+            'pct_return': round((net / notional) * 100, 2) if notional > 0 else 0.0,
+        })
+
+    if not per_symbol:
+        return None
+    total_net = sum(exact_nets)
+    total_notional = sum(exact_notionals)
+    cost_note = (
+        f"costs via calculate_trading_costs ({qty} shares/symbol, "
+        f"params.trade_size, default {DEFAULT_BUY_HOLD_TRADE_SIZE})"
+        if include_costs else f"include_costs=false (no costs deducted, {qty} shares/symbol)"
+    )
+    return {
+        'net_pnl': round(total_net, 2),
+        'pct_return': round((total_net / total_notional) * 100, 2) if total_notional > 0 else 0.0,
+        'total_costs': round(sum(exact_costs), 2),
+        'positive_symbols': sum(1 for net in exact_nets if net > 0),
+        'total_symbols': len(per_symbol),
+        'quantity': qty,
+        'per_symbol': per_symbol,
+        'skipped_symbols': skipped_symbols,
+        'capital_basis': (
+            f"Buy & Hold: fixed {qty} shares per symbol, first to last close "
+            f"in the run window; {cost_note}; strategy={strategy_id}"
+        ),
+    }
+
+
+def _attach_buy_hold_benchmark(result: Dict, params: Dict, include_costs: bool,
+                               strategy_id: str) -> None:
+    try:
+        benchmark = _compute_buy_hold_benchmark(result, params, include_costs, strategy_id)
+    except Exception:
+        import logging
+
+        from api.log_redaction import redact_sensitive
+
+        logging.getLogger(__name__).exception(
+            "Buy & Hold benchmark failed (strategy=%s)",
+            redact_sensitive(strategy_id),
+        )
+        return
+    if benchmark is None:
+        return
+    result['buy_hold'] = benchmark
+    # api/backtest_routes.py:_base_backtest_response whitelists top-level keys;
+    # totals is the additive carrier that reaches /run, /jobs/{id} and the FE
+    # normaliser (src/api/backtest.ts spreads totals into the store).
+    if isinstance(result.get('totals'), dict):
+        result['totals']['buy_hold'] = benchmark
+
+
+_WEEK42_IDS = frozenset({
+    'accum_breakout', 'accum_adx_gated', 'gap_and_go', 'high52w_vol',
+    'failed_breakdown', 'ema_stack', 'ema_stack_nogate', 'adx_breakout',
+    'adx_breakout_nogate', 'rsi_thrust', 'base_20d', 'base_52w',
+})
+_DAILY_STRATEGY_IDS = frozenset({
+    '52w_chaser', '52w_target', 'ema_cross_daily',
+})
+
+
+def _prefetch_backtest_candles(symbols: List[str], strategy_id: str,
+                               params: Dict, days: int) -> float:
+    """Warm the shared disk candle cache in bounded parallel before strategy.run().
+
+    Returns the monotonic timestamp marking the start of the fetch window so
+    provider failure details can be attributed to this run.
+    """
+    from datetime import timedelta
+    import time as _time
+
+    import config as _config
+    from .utils import get_52w_backtest_dates, prefetch_candles
+
+    started = _time.monotonic()
+    if strategy_id in _WEEK42_IDS or strategy_id == 'pattern_trade':
+        # Week42 reads chart_patterns.candles, not backtest.utils' client.
+        return started
+    today = datetime.now(_config.IST)
+    to_date = today.strftime('%Y-%m-%d')
+    raw_tf = (params or {}).get('timeframe', 5)
+    try:
+        tf_int = int(raw_tf)
+    except (TypeError, ValueError, OverflowError):
+        tf_int = 5
+    if strategy_id in _DAILY_STRATEGY_IDS or tf_int >= 1440:
+        unit, interval = 'days', 1
+        include_intraday = False
+        if strategy_id in ('52w_chaser', '52w_target'):
+            _, from_date, _ = get_52w_backtest_dates(days)
+        else:
+            from_date = (today - timedelta(days=days + 30)).strftime('%Y-%m-%d')
+    else:
+        unit, interval = 'minutes', tf_int
+        include_intraday = True
+        from_date = (today - timedelta(days=days + 30)).strftime('%Y-%m-%d')
+    try:
+        prefetch_candles(symbols, unit, interval, to_date, from_date,
+                         include_intraday=include_intraday)
+    except Exception:
+        # Prefetch is an optimization; strategy.run still handles every symbol.
+        pass
+    return started
+
+
+def _rewrite_provider_errors(result: Dict, since_mono: float) -> None:
+    """Replace bare 'No data' skip errors with the typed provider failure detail."""
+    from .utils import get_recent_fetch_error
+
+    for item in (result.get('skipped_stocks') or []):
+        if not isinstance(item, dict) or str(item.get('error') or '') != 'No data':
+            continue
+        detail = get_recent_fetch_error(str(item.get('symbol') or ''), since_mono)
+        if detail:
+            item['error'] = detail
+
+
 def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
     """
     Handle POST /api/backtest/run
@@ -492,7 +851,7 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
     strategy_id = body.get('strategy', 'orb')
     symbols = body.get('symbols', [])
     params = body.get('params', {})
-    days = body.get('days', 90)
+    days = body.get('days', MAX_BACKTEST_DAYS)
     include_costs = body.get('include_costs', True)
     log_to_journal = body.get('log_to_journal', False)
     save_to_history = bool(body.get('save_to_history', False))
@@ -509,6 +868,10 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
         return {'error': 'Invalid parameters', 'details': _param_errors}
 
     params['include_costs'] = include_costs
+    # Live /api/backtest/run trade records carry additive capital/quantity/
+    # points/ticks metrics; parity-focused direct adapter calls omit the flag.
+    from .candle_engine import INCLUDE_TRADE_METRICS_FLAG
+    params[INCLUDE_TRADE_METRICS_FLAG] = True
 
     # Validate days at handler level (route model enforces 1..MAX_BACKTEST_DAYS
     # for HTTP, but the legacy handler/direct callers bypass it; mirrors
@@ -612,11 +975,23 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
         # Server requests must not fork a process Pool (nested spawn hangs under
         # uvicorn --reload); run symbols sequentially in this worker thread.
         from .strategies.base import PROCESS_POOL_ENABLED
+        from .candle_engine import (
+            DEFAULT_CAPITAL,
+            INCLUDE_TRADE_METRICS_FLAG,
+            LIVE_TRADE_METRICS,
+        )
+        _live_metrics = {INCLUDE_TRADE_METRICS_FLAG: True, "capital": params.get("capital") or DEFAULT_CAPITAL}
+        if params.get("risk_reward") is not None:
+            _live_metrics["risk_reward"] = params["risk_reward"]
         token = PROCESS_POOL_ENABLED.set(False)
+        metrics_token = LIVE_TRADE_METRICS.set(_live_metrics)
+        fetch_since = _prefetch_backtest_candles(symbols, strategy_id, params, days)
         try:
             result = strategy.run(symbols, days, params, progress_callback)
         finally:
+            LIVE_TRADE_METRICS.reset(metrics_token)
             PROCESS_POOL_ENABLED.reset(token)
+        _rewrite_provider_errors(result, fetch_since)
         _complete_week42_candles(strategy_id, result)
         # All-symbols-failed must surface as an aggregated error (routes turn
         # 'error' into HTTP 400), not a success-shaped 0-trade payload.
@@ -635,6 +1010,7 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
         if 'stats' not in result and isinstance(result.get('totals'), dict) and isinstance(result['totals'].get('stats'), dict):
             result['stats'] = result['totals']['stats']
         _fill_zero_trade_results(result, symbols)
+        _attach_buy_hold_benchmark(result, params, include_costs, strategy_id)
 
         # Optionally log trades to journal
         if log_to_journal and result.get('chart_data'):

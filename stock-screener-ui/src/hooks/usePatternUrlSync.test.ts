@@ -44,6 +44,25 @@ describe("parsePatternParams", () => {
     });
   });
 
+  it("parses the filtered grid URL to the exact selection + filter payload", () => {
+    const parsed = parsePatternParams(
+      new URLSearchParams(
+        "universe=all_equity_tradeable&avgvol=150&view=grid&tf=5m&direction=bullish",
+      ),
+    );
+    expect(parsed).toEqual({
+      universe: "all_equity_tradeable",
+      timeframe: "5m",
+      timeframes: ["5m"],
+      view: "grid",
+      indexGroup: null,
+      members: null,
+      lookback: null,
+      tab: null,
+      filters: { direction: ["bullish"], min_avg_volume_10d: 150 },
+    });
+  });
+
   it("trims q and ignores whitespace-only q", () => {
     expect(parsePatternParams(new URLSearchParams("q=%20%20bank%20")).filters.q).toBe("bank");
     expect(parsePatternParams(new URLSearchParams("q=%20%20%20")).filters.q).toBeUndefined();
@@ -108,6 +127,29 @@ describe("parsePatternParams", () => {
     expect(parsed.filters.family).toEqual(["reversal"]);
     expect(parsed.filters.direction).toEqual(["bullish"]);
     expect(parsed.filters.status).toEqual(["confirmed", "forming"]);
+  });
+
+  it("splits comma-separated plural aliases into individual values", () => {
+    const families = parsePatternParams(new URLSearchParams("families=reversal,continuation"));
+    expect(families.filters.family).toEqual(["reversal", "continuation"]);
+    const directions = parsePatternParams(new URLSearchParams("directions=bullish,bearish"));
+    expect(directions.filters.direction).toEqual(["bullish", "bearish"]);
+    const merged = parsePatternParams(
+      new URLSearchParams("families=reversal,continuation&family=harmonic&directions=BULLISH,NEUTRAL"),
+    );
+    expect(merged.filters.family).toEqual(["harmonic", "reversal", "continuation"]);
+    expect(merged.filters.direction).toEqual(["bullish", "neutral"]);
+  });
+
+  it("folds known direction values to lowercase and drops unknown direction tokens", () => {
+    expect(parsePatternParams(new URLSearchParams("direction=BULLISH")).filters.direction).toEqual(["bullish"]);
+    expect(
+      parsePatternParams(new URLSearchParams("direction=Bullish,bearish,NEUTRAL")).filters.direction,
+    ).toEqual(["bullish", "bearish", "neutral"]);
+    expect(
+      parsePatternParams(new URLSearchParams("directions=BULLISH,Bearish&direction=SIDEWAYS")).filters.direction,
+    ).toEqual(["bullish", "bearish"]);
+    expect(parsePatternParams(new URLSearchParams("direction=sideways")).filters.direction).toBeUndefined();
   });
 
   it("parses the comma-separated setup= state list", () => {
@@ -252,8 +294,12 @@ describe("parsePatternParams", () => {
 
   it("parses avgvol into the 10d avg volume filter and ignores blanks/non-numbers", () => {
     expect(parsePatternParams(new URLSearchParams("avgvol=150")).filters.min_avg_volume_10d).toBe(150);
+    expect(parsePatternParams(new URLSearchParams("avgvol=12.5")).filters.min_avg_volume_10d).toBe(12.5);
     expect(parsePatternParams(new URLSearchParams("avgvol=")).filters.min_avg_volume_10d).toBeUndefined();
     expect(parsePatternParams(new URLSearchParams("avgvol=abc")).filters.min_avg_volume_10d).toBeUndefined();
+    expect(parsePatternParams(new URLSearchParams("avgvol=0")).filters.min_avg_volume_10d).toBeUndefined();
+    expect(parsePatternParams(new URLSearchParams("avgvol=-5")).filters.min_avg_volume_10d).toBeUndefined();
+    expect(parsePatternParams(new URLSearchParams("avgvol=Infinity")).filters.min_avg_volume_10d).toBeUndefined();
   });
 
   it("parses hist into patterns-per-symbol and ignores blanks/non-positive", () => {

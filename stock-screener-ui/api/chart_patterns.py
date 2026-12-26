@@ -1878,6 +1878,46 @@ def _stored_overlays(
     return overlays
 
 
+def _overlay_identity(overlay: dict) -> tuple:
+    """Stable identity for an overlay across stored and live detections."""
+    lines = []
+    for line in (overlay.get("trendlines") or []):
+        if not isinstance(line, (list, tuple)):
+            lines.append(str(line))
+            continue
+        points = []
+        for point in line:
+            if not isinstance(point, dict):
+                points.append(str(point))
+                continue
+            price = point.get("price")
+            try:
+                price = round(float(price), 4)
+            except (TypeError, ValueError):
+                pass
+            points.append((str(point.get("t")), price))
+        lines.append(tuple(points))
+    return (
+        overlay.get("pattern_id"),
+        overlay.get("start_date"),
+        overlay.get("end_date"),
+        tuple(lines),
+    )
+
+
+def _merge_live_overlays(stored: list, live: list) -> list:
+    """Append live overlays absent from the stored set; stored keeps its DB id."""
+    merged = list(stored or [])
+    seen = {_overlay_identity(overlay) for overlay in merged}
+    for overlay in (live or []):
+        key = _overlay_identity(overlay)
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(overlay)
+    return merged
+
+
 def _pattern_block(df, symbol_u: str, timeframe: str, session: str) -> dict:
     """Hits for the live chart, pattern-hit-cache aware.
 
@@ -3602,6 +3642,23 @@ class _ResultsQuery(NamedTuple):
     lookback_bars: Optional[int]
 
 
+def _scope_defaults(job_id, universe, timeframe):
+    """Resolve the shared results/summary scope defaults. Never raises.
+
+    Bare calls default to the registry/UI scope instead of fanning candle
+    enrichment out over every timeframe (the 144s-cold tail). A job_id
+    already pins one scan's universe/timeframe, so it suppresses both
+    defaults; each side defaults independently, so a timeframe-scoped but
+    universe-less call still gets the default universe.
+    """
+    if not job_id:
+        if not (isinstance(universe, str) and universe.strip()):
+            universe = _DEFAULT_UNIVERSE
+        if not (isinstance(timeframe, str) and timeframe.strip()):
+            timeframe = _DEFAULT_TIMEFRAME
+    return universe, timeframe
+
+
 def _results_query(
     job_id: Optional[str] = Query(None),
     universe: Optional[str] = Query(None),
@@ -3639,16 +3696,7 @@ def _results_query(
     FastAPI hoists a dependency's query params in declaration order; both
     routes have no other query params.
     """
-    # Bare calls default to the registry/UI scope instead of fanning candle
-    # enrichment out over every timeframe (the 144s-cold tail). A job_id
-    # already pins one scan's universe/timeframe, so it suppresses both
-    # defaults; each side defaults independently, so a timeframe-scoped but
-    # universe-less call still gets the default universe.
-    if not job_id:
-        if not (isinstance(universe, str) and universe.strip()):
-            universe = _DEFAULT_UNIVERSE
-        if not (isinstance(timeframe, str) and timeframe.strip()):
-            timeframe = _DEFAULT_TIMEFRAME
+    universe, timeframe = _scope_defaults(job_id, universe, timeframe)
     return _ResultsQuery(
         filters=_build_filters(
             job_id, universe, timeframe, family, direction, status, quality,
@@ -3690,6 +3738,7 @@ def _summary_filters(
     min_confidence: Optional[float] = Query(None),
 ) -> dict:
     """Query params for ``/summary`` (same filter set, no paging/chart knobs)."""
+    universe, timeframe = _scope_defaults(job_id, universe, timeframe)
     return _build_filters(
         job_id, universe, timeframe, family, direction, status, quality,
         formed_within_bars, volume_confirmed, min_rr, symbol, pattern_id,
@@ -5875,7 +5924,7 @@ async def get_symbol_chart(
             )
             if detect_patterns:
                 hits_block = _pattern_block(cached_df, symbol_u, timeframe, session)
-                overlays.extend(hits_block["live_overlays"])
+                overlays = _merge_live_overlays(overlays, hits_block["live_overlays"])
             display_as_of = candles.frame_last_date(display_df) or as_of
             stale = _tail_frame_stale(
                 timeframe, display_df, market_open=market_open, now=now_ist,
@@ -6132,7 +6181,7 @@ async def get_symbol_chart(
     )
     if detect_patterns:
         hits_block = _pattern_block(base_df, symbol_u, timeframe, session)
-        overlays.extend(hits_block["live_overlays"])
+        overlays = _merge_live_overlays(overlays, hits_block["live_overlays"])
     payload = {
         "symbol": symbol_u,
         "timeframe": timeframe,
@@ -6844,7 +6893,9 @@ async def get_matrix(
 ):
     """One row per symbol, one compact cell per timeframe, from stored hits."""
     universe = _normalize_universe(universe)
-    if universe != "custom" and universe not in _valid_universe_ids():
+    # `live` is a read-only store scope (client-side live-loop hits), not a
+    # scannable universe; /results and /summary already answer 200 on it.
+    if universe not in ("custom", "live") and universe not in _valid_universe_ids():
         raise HTTPException(
             status_code=422,
             detail=f"unknown universe {universe!r}. Known: {sorted(_valid_universe_ids())}",

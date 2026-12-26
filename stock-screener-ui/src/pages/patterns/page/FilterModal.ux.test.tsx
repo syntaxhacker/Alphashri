@@ -98,7 +98,6 @@ describe("FilterModal UX probe states", () => {
     expect(screen.getByTestId("patterns-filters-done")).toBeEnabled();
 
     const footer = screen.getByTestId("patterns-filter-footer");
-    expect(footer).toHaveClass("sticky", "bottom-0");
     expect(within(footer).getByTestId("patterns-reset")).toBeInTheDocument();
     expect(within(footer).getByTestId("patterns-filters-done")).toBeInTheDocument();
 

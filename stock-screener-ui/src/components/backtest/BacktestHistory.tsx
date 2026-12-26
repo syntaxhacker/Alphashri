@@ -29,10 +29,15 @@ import {
   setDays,
   setChartDataBatch,
   setSelectedChartSymbol,
-  setSelectedVariationId,
+  setSelectedVariation,
+  setParamsKeepVariation,
+  parseVariationParamsJson,
   setIncludeCosts,
   getBacktestState,
+  subscribe,
 } from "../../state/backtest";
+import { resolveVariation } from "../../utils/backtestVariationId";
+import { useStoreSnapshot } from "../paper-trading/storeSnapshot";
 import { TanStackTable } from "../common/TanStackTable";
 import type { TableColumnDef } from "../common/TanStackTable";
 import { InlineLoader, EmptyState } from "../common/states";
@@ -56,14 +61,22 @@ const seedChartDataBatch = setChartDataBatch as unknown as (
   dataMap: Record<string, SymbolChartData | RawChartPayload>,
 ) => void;
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const IST_DATE_PARTS = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
 
-/** Compact, width-stable date for the 80px column; the title keeps the full locale stamp. */
+/** Compact, width-stable IST date for the 80px column; the title keeps the full IST stamp. */
 function formatCompactDate(date: Date): string {
-  const day = String(date.getDate()).padStart(2, "0");
-  const month = MONTHS[date.getMonth()] ?? "";
-  const year = String(date.getFullYear()).slice(-2);
-  return `${day} ${month} ${year}`;
+  const parts = Object.fromEntries(
+    IST_DATE_PARTS.formatToParts(date).map((part) => [part.type, part.value]),
+  );
+  return `${parts.day} ${parts.month} ${parts.year?.slice(-2)}`;
 }
 
 function hasChartCandles(entry: SymbolChartData | RawChartPayload): boolean {
@@ -81,12 +94,13 @@ function finiteMetric(value: unknown): number | null {
 }
 
 /**
- * History stores trades but often no candles, so seeding it verbatim leaves the
- * chart canvas blank. Fetch candles from the same endpoint a normal chart uses
- * (fetchChartData) and merge them back into the stored payload, which keeps the
- * saved trades while giving the chart something to draw. A symbol whose candles
- * cannot be fetched is deliberately not seeded: the chart then shows its
- * explicit "No chart data" state instead of an empty canvas.
+ * Saved history responses carry built chart_data (candles, marker trades,
+ * EMA visuals) reconstructed from the persisted candles + raw trade payload,
+ * so those entries seed the chart store directly with no network call. Only
+ * legacy rows without saved candles fall back to fetchChartData; merging the
+ * fetched candles keeps their saved trades. A symbol whose candles cannot be
+ * fetched is deliberately not seeded: the chart then shows its explicit
+ * "No chart data" state instead of an empty canvas.
  */
 async function seedHistoryChartData(
   chartData: Record<string, SymbolChartData | RawChartPayload>,
@@ -154,6 +168,9 @@ export function BacktestHistory(props: BacktestHistoryProps) {
   const [loadingRowId, setLoadingRowId] = createSignal<string | null>(null);
   // Active-tab toggles can overlap two history reads; only the newest may paint.
   let historyRequestId = 0;
+  const state = useStoreSnapshot(subscribe, getBacktestState);
+  const variationNameOf = (variationId: string | null | undefined) =>
+    resolveVariation(state().variations, variationId)?.name ?? null;
 
   const loadHistory = async () => {
     const requestId = ++historyRequestId;
@@ -268,21 +285,25 @@ export function BacktestHistory(props: BacktestHistoryProps) {
           typeof savedIncludeCosts === "boolean"
             ? savedIncludeCosts
             : savedTotalsStats?.include_costs;
-        setSelectedStrategy(details.strategy_id);
-        setParams(strategyParams);
+        // A locked variation's params_json is the authoritative source for its
+        // run parameters; setSelectedVariationId only pins the id and would
+        // leave the form/params with stale defaults. setSelectedVariation both
+        // selects the variation and seeds params_json (dropping the UI-only
+        // `locked` flag), then saved run overrides are layered on top.
+        const variation = resolveVariation(getBacktestState().variations, details.variation_id);
+        if (variation) {
+          setSelectedVariation(variation.id);
+          const { locked: _locked, ...variationRunParams } = parseVariationParamsJson(
+            variation.params_json,
+          );
+          setParamsKeepVariation({ ...strategyParams, ...variationRunParams });
+        } else {
+          setSelectedStrategy(details.strategy_id);
+          setParams(strategyParams);
+        }
         setDays(savedDays || DEFAULT_DAYS);
         if (typeof effectiveIncludeCosts === "boolean") {
           setIncludeCosts(effectiveIncludeCosts);
-        }
-
-        if (details.variation_id) {
-          const currentState = getBacktestState();
-          const variationExists = currentState.variations.some(
-            (v) => v.id === details.variation_id,
-          );
-          if (variationExists) {
-            setSelectedVariationId(details.variation_id);
-          }
         }
 
         setSelectedSymbols(details.symbols);
@@ -302,7 +323,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
           }
         }
 
-        props.onLoad?.(details.created_at);
+        props.onLoad?.((details as { saved_at?: string | null }).saved_at ?? details.created_at);
       } else {
         setRowError("Couldn't load that backtest: no details were returned.");
       }
@@ -330,7 +351,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       cell: ({ row }) => {
         const created = row.original.created_at ? new Date(row.original.created_at) : null;
         const valid = created && !Number.isNaN(created.getTime()) ? created : null;
-        const title = valid ? valid.toLocaleString() : "—";
+        const title = valid ? IST_DATE_PARTS.format(valid) : "—";
         const label = valid ? formatCompactDate(valid) : "—";
         return (
           <div class="flex min-w-0 items-center justify-start"><Text size="sm" ta="left" truncate title={title} className="min-w-0">{label}</Text></div>
@@ -442,7 +463,14 @@ export function BacktestHistory(props: BacktestHistoryProps) {
     const metrics = item.metrics;
     const symbols = item.symbols ?? [];
     const trades = finiteMetric(metrics.total_trades);
+    // The list payload carries variation_id (db/models/bot.py to_dict) even
+    // though BacktestHistoryItem only types the shared detail fields.
+    const variationId = (item as BacktestHistoryItem & { variation_id?: string | null }).variation_id;
+    const variation = variationNameOf(variationId);
+    const windowDays = finiteMetric(item.parameters?.days);
     const details = [
+      ...(variation ? [{ label: "Variation", value: variation }] : []),
+      ...(windowDays != null ? [{ label: "Window", value: `${windowDays}d` }] : []),
       { label: "Trades", value: trades == null ? "—" : String(trades) },
       { label: "Symbols", value: symbols.length === 0 ? "No symbols" : symbols.join(", ") },
       { label: "Win rate", value: formatPercentage(metrics.win_rate, 1, false) },
@@ -621,7 +649,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
             <EmptyState
               icon={<IconDatabase size={40} color={palette.TEXT_MUTED} />}
               title="No backtest history"
-              description="Run a backtest and save it to see it here."
+              description="Run a backtest to see it here."
             />
           </Box>
         </Match>

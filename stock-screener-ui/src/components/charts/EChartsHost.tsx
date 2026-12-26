@@ -181,24 +181,30 @@ export function EChartsHost(props: EChartsHostProps) {
 
   const resizeChart = (useCachedSize = true) => {
     if (!chart || !isAlive()) return;
-    if (useCachedSize && hasArea(lastSize)) {
-      // The observer re-delivers the same box after unrelated layout passes;
-      // resizing an already-sized canvas is a full ECharts/zrender re-layout.
-      if (
-        lastAppliedSize &&
-        lastAppliedSize.width === lastSize.width &&
-        lastAppliedSize.height === lastSize.height
-      ) {
+    try {
+      if (useCachedSize && hasArea(lastSize)) {
+        // The observer re-delivers the same box after unrelated layout passes;
+        // resizing an already-sized canvas is a full ECharts/zrender re-layout.
+        if (
+          lastAppliedSize &&
+          lastAppliedSize.width === lastSize.width &&
+          lastAppliedSize.height === lastSize.height
+        ) {
+          return;
+        }
+        chart.resize({ width: lastSize.width, height: lastSize.height });
+        lastAppliedSize = { width: lastSize.width, height: lastSize.height };
         return;
       }
-      lastAppliedSize = { width: lastSize.width, height: lastSize.height };
-      chart.resize({ width: lastSize.width, height: lastSize.height });
-      return;
+      // A live-measured resize owns the geometry ECharts just read; the next
+      // observer entry must be allowed to apply its own measurement.
+      lastAppliedSize = undefined;
+      chart.resize();
+    } catch (error) {
+      // A transient resize failure must not become an unhandled rAF error or
+      // poison lastAppliedSize; the next observer entry can retry the same box.
+      console.warn(`[EChartsHost] resize failed for ${props.label ?? props["data-testid"] ?? "chart"}`, error);
     }
-    // A live-measured resize owns the geometry ECharts just read; the next
-    // observer entry must be allowed to apply its own measurement.
-    lastAppliedSize = undefined;
-    chart.resize();
   };
 
   // Defer to a frame, coalescing bursts: a synchronous resize right after the

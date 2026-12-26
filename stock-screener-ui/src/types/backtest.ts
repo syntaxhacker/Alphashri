@@ -36,6 +36,8 @@ export interface StrategyVariation {
   description: string;
   is_template: boolean;
   is_default: boolean;
+  /** Seeded locked strategy params (dict from to_dict, or raw JSON string). */
+  params_json?: Record<string, unknown> | string | null;
   // Generic params bucket
   [key: string]: any;
 }
@@ -146,6 +148,36 @@ export interface BacktestResult {
   stats?: BacktestStats;
 }
 
+/** One symbol in the persistent "vs Buy & Hold" benchmark (backtest/api.py). */
+export interface BuyHoldSymbolResult {
+  symbol: string;
+  entry_price: number;
+  exit_price: number;
+  net_pnl: number;
+  /** Net return on that symbol's entry notional, in percent. */
+  pct_return: number;
+}
+
+/**
+ * Fixed-qty Buy & Hold over the exact run symbol set/date window: first
+ * eligible close → last close, trading costs deducted via calculate_trading_costs.
+ * Additive: absent on legacy payloads and when benchmark computation failed.
+ */
+export interface BuyHoldBenchmark {
+  net_pnl: number;
+  /** Aggregate net P&L ÷ summed entry notional, in percent. */
+  pct_return: number;
+  total_costs?: number;
+  positive_symbols: number;
+  /** Symbols with >= 2 eligible closes (the ones actually held). */
+  total_symbols: number;
+  quantity?: number;
+  per_symbol: BuyHoldSymbolResult[];
+  skipped_symbols?: string[];
+  /** Human-readable share/cost basis shown next to the comparison. */
+  capital_basis: string;
+}
+
 export interface BacktestTotals {
   gross_pnl: number;
   total_costs: number;
@@ -177,6 +209,16 @@ export interface BacktestTotals {
   max_drawdown_pct?: number | null;
   /** Exit-reason counts (stats.py exits). */
   exits?: Record<string, number>;
+  /** Run capital in ₹ (additive; absent on legacy payloads). */
+  capital?: number | null;
+  /** Instrument family of the run: "index" | "equity" (absent on legacy payloads). */
+  instrument_kind?: string | null;
+  /** Index-only run totals in points / ticks / lots (additive). */
+  total_points?: number | null;
+  total_ticks?: number | null;
+  total_lots?: number | null;
+  /** Index tick size in points; defaults to 0.05 for index runs. */
+  tick_size?: number | null;
   /** Week42-only signal-funnel extras. */
   n_signals?: number;
   n_unfilled_friday?: number;
@@ -189,6 +231,11 @@ export interface BacktestTotals {
    * only totals — can surface partial failures without a store change.
    */
   skipped_stocks?: SkippedStock[];
+  /**
+   * Additive pass-through carrier: route responses whitelist top-level keys,
+   * so the benchmark travels on totals to BacktestSummary (via the FE normaliser).
+   */
+  buy_hold?: BuyHoldBenchmark | null;
 }
 
 export interface BacktestResponse {
@@ -221,6 +268,8 @@ export interface BacktestResponse {
   candles?: Record<string, RawCandlePayload>;
   /** Null unless the run was saved to history. */
   saved_uuid?: string | null;
+  /** Persistent Buy & Hold benchmark over the same symbols/window (additive). */
+  buy_hold?: BuyHoldBenchmark | null;
 }
 
 // Chart data types — canonical shapes in ./shared (re-exported above);
@@ -334,6 +383,25 @@ export interface Trade {
   matched_pattern_names?: string[];
   match_mode?: string | null;
   signal_date?: string | null;
+  /** Capital allocated to this trade in ₹ (additive; absent on legacy payloads). */
+  capital?: number | null;
+  /** "index" | "equity" — drives points/ticks + lots vs shares + ₹ display. */
+  instrument_kind?: string | null;
+  /** Symbol on pooled trade records; the table's `symbol` prop is the fallback. */
+  symbol?: string;
+  /** Index tick size in points; defaults to 0.05 for index trades. */
+  tick_size?: number | null;
+  /** Signed move in index points (derived from entry→exit when absent). */
+  points?: number | null;
+  /** Move in index ticks (derived from points ÷ tick size when absent). */
+  ticks?: number | null;
+  /** Number of index lots, when known (`quantity` holds raw index units). */
+  lots?: number | null;
+  /** Contract / lot size in index units, when known. */
+  lot_size?: number | null;
+  /** Signed SL / TP distance in index points (derived from prices when absent). */
+  sl_points?: number | null;
+  tp_points?: number | null;
 }
 
 // Chart options

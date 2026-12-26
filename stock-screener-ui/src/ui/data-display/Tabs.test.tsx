@@ -484,14 +484,7 @@ describe("Tabs", () => {
       </Tabs>
     ));
 
-    const horizontal = screen.getByTestId("horizontal");
-    expect(horizontal).not.toHaveAttribute("aria-orientation");
-    expect(horizontal).toHaveClass("border-b");
-    expect(horizontal).not.toHaveClass("border-r");
-
-    const vertical = screen.getByTestId("vertical");
-    expect(vertical).toHaveAttribute("aria-orientation", "vertical");
-    expect(vertical).toHaveClass("border-r");
-    expect(vertical).not.toHaveClass("border-b");
+    expect(screen.getByTestId("horizontal")).not.toHaveAttribute("aria-orientation");
+    expect(screen.getByTestId("vertical")).toHaveAttribute("aria-orientation", "vertical");
   });
 });

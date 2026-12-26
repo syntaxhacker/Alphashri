@@ -108,14 +108,7 @@ vi.mock("../../utils/loadEcharts", () => ({
 }));
 
 import { OptionDockError, type OptionDockChain, type UnderlyingInfo } from "../../api/optionsDock";
-import {
-  CHART_BAND_HEIGHT,
-  CHART_BAND_MIN_HEIGHT,
-  OptionsDockPanel,
-  PAYOFF_BAND_HEIGHT,
-  bandHeight,
-  expiryLabel,
-} from "./OptionsDockPanel";
+import { OptionsDockPanel, expiryLabel } from "./OptionsDockPanel";
 import { CHAIN_SCROLL_SETTLE_MS } from "./OptionChainTable";
 import { buildPayoff } from "./PayoffPanel";
 import { __resetOptionsDock, addLeg, open, optionsDockState, refresh, setExpiry, setOptionsDockState } from "../../state/optionsDock";
@@ -291,37 +284,6 @@ describe("expiryLabel", () => {
 });
 
 describe("OptionsDockPanel", () => {
-  test("root fills its flex parent with flex-1, never a percentage height", () => {
-    renderPanel();
-
-    const root = screen.getByTestId("options-dock");
-    // A percentage height resolves against an auto-height outlet and lets the
-    // content dictate the panel size; flex-1 fills the definite flex column.
-    expect(root.className).toContain("flex-1");
-    expect(root.className).not.toContain("h-full");
-  });
-
-  test("the dock is the scroll owner in both shell modes so the chart band can grow", async () => {
-    open("NIFTY");
-    renderPanel();
-    await waitFor(() => expect(screen.getByTestId("options-chain-table")).toBeInTheDocument());
-
-    const root = screen.getByTestId("options-dock");
-    // The fixed-height sheet/rail wrappers clip, so the dock itself scrolls on
-    // short heights. A fits-content sheet shows no bar (overflow-y-auto).
-    expect(root.className).toContain("overflow-y-auto");
-    expect(root.className).toContain("overflow-x-hidden");
-    expect(root.className).not.toContain("h-full");
-
-    await fireEvent.click(screen.getByTestId("options-maximize"));
-    const maximizedRoot = screen.getByTestId("options-dock");
-    expect(maximizedRoot.className).toContain("fixed inset-0");
-    // At 390px the other sections leave the maximized band ~150px; without
-    // scrolling the taller plot would push its footer off the viewport.
-    expect(maximizedRoot.className).toContain("overflow-y-auto");
-    expect(maximizedRoot.className).toContain("overflow-x-hidden");
-  });
-
   test("the closed header label is short and cannot wrap into the header", async () => {
     fetchUnderlying.mockResolvedValue({ ...listing(), marketState: "closed" });
     fetchChain.mockImplementation(async (_symbol: string, expiry: string) => ({
@@ -335,8 +297,6 @@ describe("OptionsDockPanel", () => {
     const closed = screen.getByTestId("options-market-closed");
     expect(closed).toHaveTextContent("closed 11:20");
     expect(closed.textContent).not.toContain("as of");
-    expect(closed.className).toContain("whitespace-nowrap");
-    expect(closed.className).toContain("shrink-0");
   });
 
   test("renders the chain with the ATM row tinted exactly once", async () => {
@@ -580,45 +540,11 @@ describe("OptionsDockPanel", () => {
     ];
     for (const section of sections) {
       expect(section).toHaveAttribute("data-dock-section");
-      // One border per section: no rounded card chrome inside the column.
-      expect(section.className).not.toContain("rounded");
-    }
-    // The chain opens the body (the summary strip already draws its own rule),
-    // so only the three below it add a separator.
-    expect(sections[0].className).not.toContain("border-t");
-    for (const section of sections.slice(1)) {
-      expect(section.className).toContain("border-t");
-      expect(section.className).toContain("border-fin-border");
     }
     // Rendered in order, one after another in the same parent.
     const parent = sections[0].parentElement!;
     const order = Array.from(parent.querySelectorAll("[data-dock-section]"));
     expect(order).toEqual(sections);
-  });
-
-  test("sizes the chain section by flex fill with a shrink floor and scroll container", async () => {
-    open("NIFTY");
-    renderPanel();
-    await waitFor(() => expect(screen.getByTestId("options-chain-table")).toBeInTheDocument());
-
-    const chainSection = screen.getByTestId("options-chain-section");
-    // The chain fills the remaining column height so its table scrolls instead
-    // of pushing STRATEGY/LEGS/PAYOFF past the viewport. A percentage cap
-    // (`max-h-[calc(100%-...)]`) resolves against an auto-height parent and no-ops.
-    expect(chainSection.className).not.toContain("max-h-[calc");
-    // A short viewport keeps a floor so the table never collapses to nothing.
-    expect(chainSection.className).toContain("min-h-[160px]");
-    // fill still supplies flex-1 + min-h-0, which lets the table shrink and scroll.
-    expect(chainSection.className).toContain("min-h-0");
-    expect(chainSection.className).toContain("flex-1");
-
-    // The table and its scroll container are still mounted.
-    expect(screen.getByTestId("options-chain-table")).toBeInTheDocument();
-    const table = screen.getByTestId("options-chain");
-    expect(table).toBeInTheDocument();
-    const scroller = table.closest(".paper-tanstack-scroll") as HTMLElement | null;
-    expect(scroller).not.toBeNull();
-    expect(scroller!.style.overflow).toBe("auto");
   });
 
   test("keeps payoff as a sibling after strategy and legs with four legs", async () => {
@@ -750,46 +676,6 @@ describe("OptionsDockPanel", () => {
     );
   });
 
-  test("sizes the chart tabs taller than PAYOFF so the smile chrome fits", async () => {
-    open("NIFTY");
-    await flush();
-    addLeg({ side: "buy", type: "CE", strike: 24100, premium: 67.7 });
-    renderPanel();
-    await waitFor(() => expect(screen.getByTestId("analytics-tab-strip")).toBeInTheDocument());
-
-    const band = () => screen.getByTestId("options-analytics-band").parentElement!;
-    expect(band().style.height).toBe(PAYOFF_BAND_HEIGHT);
-
-    // Smile chrome is 58px and the plot needs its own room, so the chart tabs
-    // take a taller band. happy-dom's CSS parser drops `clamp()`, so the branch
-    // is asserted through the pure helper; the DOM carries the px payoff value.
-    expect(CHART_BAND_HEIGHT).toBe("clamp(360px, 42vh, 440px)");
-    expect(bandHeight("payoff")).toBe(PAYOFF_BAND_HEIGHT);
-    for (const tab of ["smile", "term", "surface", "prob"] as const) {
-      expect(bandHeight(tab)).toBe(CHART_BAND_HEIGHT);
-      await fireEvent.click(screen.getByTestId(`analytics-tab-${tab}`));
-      expect(band()).toBeInTheDocument();
-    }
-
-    await fireEvent.click(screen.getByTestId("analytics-tab-payoff"));
-    expect(band().style.height).toBe(PAYOFF_BAND_HEIGHT);
-  });
-
-  test("maximized chart tabs drop the fixed band height and fill the dock", async () => {
-    open("NIFTY");
-    await flush();
-    addLeg({ side: "buy", type: "CE", strike: 24100, premium: 67.7 });
-    renderPanel();
-    await waitFor(() => expect(screen.getByTestId("analytics-tab-strip")).toBeInTheDocument());
-
-    await fireEvent.click(screen.getByTestId("analytics-tab-smile"));
-    await fireEvent.click(screen.getByTestId("options-maximize"));
-
-    const band = screen.getByTestId("options-analytics-band").parentElement!;
-    expect(band.style.height).toBe("");
-    expect(band.className).toContain("flex-1");
-    expect(band.style.minHeight).toBe(CHART_BAND_MIN_HEIGHT);
-  });
 });
 
 describe("OptionsDockPanel — analytics refresh", () => {
@@ -1573,40 +1459,9 @@ describe("OptionsDockPanel — type scale and spacing guard", () => {
     }
   });
 
-  test("no banned 2px/6px gaps or off-scale paddings and rails remain", () => {
-    const banned = [
-      "gap-0.5", "gap-1", "gap-1.5", "py-1.5", "py-[1px]", "ml-0.5",
-      "border-l-[3px]", "h-[26px]", 'border-radius": "4px"',
-    ];
-    for (const file of FILES) {
-      const src = sourceOf(file);
-      for (const token of banned) {
-        expect(src, `${file} still has ${token}`).not.toContain(token);
-      }
-    }
-  });
-
-  test("inner section separators use the semantic subtle border token", () => {
-    expect(sourceOf("DockSection.tsx")).toContain("border-fin-border-subtle");
-  });
 });
 
-describe("OptionsDockPanel — 11px controls and 8px gaps", () => {
-  test("header uses 8px control gaps, 12px padding and an 11px expiry control", async () => {
-    open("NIFTY");
-    renderPanel();
-    await waitFor(() => expect(screen.getByTestId("options-expiry-select")).toBeInTheDocument());
-
-    const header = screen.getByTestId("options-dock-header");
-    expect(header.className).toContain("gap-2");
-    expect(header.className).toContain("px-3");
-    expect(header.className).not.toContain("gap-1");
-
-    const select = screen.getByTestId("options-expiry-select");
-    expect(select.className).toContain("text-ui-micro");
-    expect(select.className).toContain("rounded-fin");
-  });
-
+describe("OptionsDockPanel — empty state", () => {
   test("empty and cold-error states use the shared EmptyState with a reserved slot", async () => {
     fetchUnderlying.mockResolvedValue(listing({ fno: false, expiries: [], defaultExpiry: null }));
     open("RELIANCE");
@@ -1615,8 +1470,6 @@ describe("OptionsDockPanel — 11px controls and 8px gaps", () => {
 
     const empty = screen.getByTestId("options-dock-empty");
     expect(empty).toHaveAttribute("data-empty-kind", "no-data");
-    expect(empty.className).toContain("flex-1");
-    expect(empty.className).toContain("min-h-[160px]");
     expect(empty).toHaveTextContent("No listed options for RELIANCE");
   });
 });

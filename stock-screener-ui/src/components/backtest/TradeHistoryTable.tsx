@@ -35,6 +35,81 @@ export function tradePnlPctFor(t: Trade, costsIncluded: boolean): number | null 
   return tradePnlPct(t);
 }
 
+/** NSE/BSE index tick size in points (additive index display contract). */
+export const INDEX_TICK_SIZE = 0.05;
+
+const INDEX_SYMBOL_RE =
+  /^(?:BANKNIFTY|MIDCPNIFTY|FINNIFTY|NIFTY50|NIFTYIT|NIFTYBANK|NIFTYMIDCAP|NIFTY|SENSEX)(?:\d{2}[A-Z]{3}(?:FUT)?|I|FUT|IDX)?$/;
+
+export function isIndexSymbol(symbol: string): boolean {
+  const cleaned = String(symbol ?? "")
+    .toUpperCase()
+    .replace(/^(?:NSE|BSE|NFO|BFO|NSE_FO|BSE_FO)[:_]/, "")
+    .replace(/[^A-Z0-9]/g, "");
+  return INDEX_SYMBOL_RE.test(cleaned);
+}
+
+/** `instrument_kind` wins when present; symbol whitelist is the legacy fallback. */
+export function isIndexTrade(t: Trade, symbol = ""): boolean {
+  const kind = typeof t.instrument_kind === "string" ? t.instrument_kind.toLowerCase() : "";
+  if (kind === "index" || kind === "indices") return true;
+  if (kind === "equity" || kind === "stock" || kind === "cash") return false;
+  return isIndexSymbol(t.symbol || symbol);
+}
+
+const finiteNumberOrNull = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) ? v : null;
+
+export function tickSizeOf(t: Trade): number {
+  const size = finiteNumberOrNull(t.tick_size);
+  return size != null && size > 0 ? size : INDEX_TICK_SIZE;
+}
+
+function sideSign(t: Trade): 1 | -1 {
+  return canonicalSide(t.side) === "SHORT" ? -1 : 1;
+}
+
+/** Snap to the instrument's tick grid without binary-float dust (82 × 0.05 → 4.1). */
+function quantizePoints(t: Trade, raw: number): number {
+  const tick = tickSizeOf(t);
+  return Number((Math.round(raw / tick) * tick).toFixed(4));
+}
+
+/** Signed index move in the trade's direction, derived from entry→exit when absent. */
+export function movePoints(t: Trade): number | null {
+  const entry = finiteNumberOrNull(t.entry_price);
+  const exit = finiteNumberOrNull(t.exit_price);
+  if (entry != null && exit != null) return quantizePoints(t, (exit - entry) * sideSign(t));
+  return finiteNumberOrNull(t.points);
+}
+
+/** Magnitude of the move in ticks (rounded at the instrument's tick resolution). */
+export function moveTicks(t: Trade, points = movePoints(t)): number | null {
+  const explicit = finiteNumberOrNull(t.ticks);
+  if (explicit != null) return Math.round(Math.abs(explicit));
+  if (points == null) return null;
+  return Math.round(Math.abs(points) / tickSizeOf(t));
+}
+
+/** Signed point distance from entry to a price level (negative = risk for LONG). */
+export function levelPoints(t: Trade, price: number | null | undefined): number | null {
+  const entry = finiteNumberOrNull(t.entry_price);
+  const level = finiteNumberOrNull(price);
+  if (entry == null || level == null) return null;
+  return quantizePoints(t, (level - entry) * sideSign(t));
+}
+
+/** Fixed two-decimal points, ungrouped like prices but without the ₹ sign. */
+const formatPoints = (v: number) => {
+  const fixed = v.toFixed(2);
+  return fixed === "-0.00" ? "0.00" : fixed;
+};
+const formatSignedPoints = (v: number) => {
+  const fixed = formatPoints(v);
+  return fixed === "0.00" ? "0.00" : `${v > 0 ? "+" : ""}${fixed}`;
+};
+const formatTickCount = (v: number) => `${v} ${v === 1 ? "tick" : "ticks"}`;
+
 /**
  * Column-width budget (fixed layout, px). Outcome-first order: #, P&L, P&L %,
  * Side, Pattern and Entry Time sum to 414px, inside the table scrollport at
@@ -305,6 +380,8 @@ const DETAIL_CONSUMED_KEYS = new Set([
   "sl_price", "tp_price", "hold_duration_minutes", "exit_reason",
   "pattern_id", "pattern_name", "matched_patterns", "matched_pattern_names", "match_mode",
   "or_high", "or_low", "r1", "s1", "52w_high", "52w_high_entry", "notes",
+  "capital", "instrument_kind", "symbol", "tick_size", "points", "ticks", "lots",
+  "lot_size", "sl_points", "tp_points",
 ]);
 
 /**
@@ -318,10 +395,14 @@ function TradeDetail(props: {
   number: number;
   net: number | null;
   cum: number;
+  index: boolean;
+  capital?: number | null;
   onZoom: () => void;
 }) {
   const fields = createMemo(() => {
     const t = props.trade as Trade & Record<string, unknown>;
+    const isIdx = props.index;
+    const tickSize = tickSizeOf(t);
     const rows: { field: string; label: string; value: string }[] = [];
     const add = (field: string, label: string, value: string | null | undefined) => {
       if (value === null || value === undefined || value === "") return;
@@ -329,23 +410,53 @@ function TradeDetail(props: {
     };
     const money = (v: unknown, format: (n: number) => string = formatPrice) =>
       typeof v === "number" && Number.isFinite(v) ? format(v) : null;
+    const ptsFormat = isIdx ? formatPoints : formatPrice;
+    const levelTickText = (points: number | null) =>
+      points == null ? "" : ` (${formatTickCount(Math.round(Math.abs(points) / tickSize))})`;
     add("number", "#", String(props.number));
     add("side", "Side", canonicalSide(t.side));
     add("pattern", "Pattern", tradePatternLabel(t));
     add("entry_time", "Entry", formatDateTimeHuman(t.entry_time));
     add("exit_time", "Exit", formatDateTimeHuman(t.exit_time));
     add("date", "Date", detailValue(t.date));
-    add("quantity", "Qty", detailValue(t.quantity));
-    add("entry_price", "Entry ₹", money(t.entry_price));
-    add("exit_price", "Exit ₹", money(t.exit_price));
+    if (isIdx) {
+      const lots = finiteNumberOrNull(t.lots);
+      add("quantity", lots != null ? "Units" : "Index units", detailValue(t.quantity));
+      add("lots", "Lots", detailValue(lots));
+      add("lot_size", "Lot size", finiteNumberOrNull(t.lot_size) != null ? `${t.lot_size} units/lot` : null);
+    } else {
+      add("quantity", "Shares", detailValue(t.quantity));
+    }
+    add("capital", "Capital", money(t.capital ?? props.capital, formatInr));
+    add("entry_price", isIdx ? "Entry pts" : "Entry ₹", money(t.entry_price, ptsFormat));
+    add("exit_price", isIdx ? "Exit pts" : "Exit ₹", money(t.exit_price, ptsFormat));
     add("net_pnl", "P&L", props.net != null ? formatInr(props.net) : null);
     add("net_pnl_pct", "P&L %", money(tradePnlPct(t), formatPct));
     add("gross_pnl", "Gross", money(t.gross_pnl, formatInr));
     add("gross_pnl_pct", "Gross %", money(t.gross_pnl_pct, formatPct));
     add("trading_costs", "Costs", money(t.trading_costs));
     add("cumulative_pnl", "Cum.", formatInr(props.cum));
-    add("sl_price", "SL ₹", money(t.sl_price));
-    add("tp_price", "TP ₹", money(t.tp_price));
+    add("sl_price", isIdx ? "SL pts" : "SL ₹", money(t.sl_price, ptsFormat));
+    add("tp_price", isIdx ? "TP pts" : "TP ₹", money(t.tp_price, ptsFormat));
+    if (isIdx) {
+      const pts = movePoints(t);
+      const ticks = moveTicks(t, pts);
+      const entry = finiteNumberOrNull(t.entry_price);
+      const exit = finiteNumberOrNull(t.exit_price);
+      add(
+        "points",
+        "Points",
+        pts != null
+          ? `${formatSignedPoints(pts)} pts${entry != null && exit != null ? ` (${formatPoints(entry)} → ${formatPoints(exit)})` : ""}`
+          : null,
+      );
+      add("ticks", "Ticks", ticks != null ? `${formatTickCount(ticks)} @ ${tickSize} pts/tick` : null);
+      add("tick_size", "Tick size", finiteNumberOrNull(t.tick_size) != null ? `${tickSize} pts` : null);
+      const risk = finiteNumberOrNull(t.sl_points) ?? levelPoints(t, finiteNumberOrNull(t.sl_price));
+      const reward = finiteNumberOrNull(t.tp_points) ?? levelPoints(t, finiteNumberOrNull(t.tp_price));
+      add("sl_points", "Risk pts", risk != null ? `${formatSignedPoints(risk)} pts${levelTickText(risk)}` : null);
+      add("tp_points", "Reward pts", reward != null ? `${formatSignedPoints(reward)} pts${levelTickText(reward)}` : null);
+    }
     add("hold_duration_minutes", "Hold", (() => {
       const hold = holdMinutes(t);
       return hold != null ? `${formatDuration(hold)} (${hold}m)` : null;
@@ -450,6 +561,8 @@ interface TradeHistoryTableProps {
    * net. When false every P&L surface uses gross instead.
    */
   includeCosts?: boolean;
+  /** Optional run capital in ₹ when the trades themselves do not carry `capital`. */
+  capital?: number | null;
 }
 
 export function TradeHistoryTable(props: TradeHistoryTableProps) {
@@ -466,6 +579,14 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
 
   const safeTrades = () => props.trades ?? [];
   const costsIncluded = () => props.includeCosts !== false;
+  const indexTrade = (t: Trade) => isIndexTrade(t, props.symbol);
+  const isIndexView = createMemo(() => {
+    const trades = safeTrades();
+    return trades.length > 0 && trades.every(indexTrade);
+  });
+  const hasLots = createMemo(() => safeTrades().some((t) => finiteNumberOrNull(t.lots) != null));
+  const capitalOf = (t: Trade): number | null =>
+    finiteNumberOrNull(t.capital) ?? finiteNumberOrNull(props.capital);
 
   /**
    * One canonical per-trade net for rows, strip, filters, Cum and CSV:
@@ -491,6 +612,29 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
   const filteredTrades = createMemo(() =>
     filterTrades(safeTrades(), active(), netOf, costsIncluded() ? "costs" : "gross"),
   );
+
+  const firstCapital = createMemo(() => {
+    for (const t of filteredTrades()) {
+      const c = capitalOf(t);
+      if (c != null) return c;
+    }
+    return finiteNumberOrNull(props.capital);
+  });
+
+  const indexPointsSummary = createMemo(() => {
+    if (!isIndexView()) return null;
+    let points = 0;
+    let ticks = 0;
+    let count = 0;
+    for (const t of filteredTrades()) {
+      const p = movePoints(t);
+      if (p == null) continue;
+      points += p;
+      ticks += moveTicks(t, p) ?? 0;
+      count++;
+    }
+    return count > 0 ? { points: Number(points.toFixed(4)), ticks } : null;
+  });
 
   const filtersActive = () => hasActiveTradeFilters(active());
 
@@ -642,7 +786,11 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
   };
 
   const exportCsv = () => {
-    const headers = ["#", "Entry Time", "Exit Time", "Side", "Pattern", "Qty", "Entry Price", "Level Hi", "Level Lo", "Exit Price", "P&L", "P&L %", "Gross P&L", "Costs", "Cum. P&L", "SL Price", "TP Price", "Hold (min)", "Type"];
+    const additive = firstCapital() != null || safeTrades().some(indexTrade);
+    const headers = [
+      "#", "Entry Time", "Exit Time", "Side", "Pattern", "Qty", "Entry Price", "Level Hi", "Level Lo", "Exit Price", "P&L", "P&L %", "Gross P&L", "Costs", "Cum. P&L", "SL Price", "TP Price", "Hold (min)", "Type",
+      ...(additive ? ["Capital", "Instrument", "Lots", "Points", "Ticks", "SL Points", "TP Points"] : []),
+    ];
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = [headers.join(",")];
     // The table's TanStack header sort owns the on-screen order; the export
@@ -669,6 +817,15 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
         cumOf(t), t.sl_price ?? "", t.tp_price ?? "",
         // Missing hold time stays empty: a machine 0 would read as "exited instantly".
         holdMinutes(t) ?? "", tradeExitReason(t),
+        ...(additive ? [
+          capitalOf(t) ?? "",
+          indexTrade(t) ? "index" : "equity",
+          finiteNumberOrNull(t.lots) ?? "",
+          indexTrade(t) ? movePoints(t) ?? "" : "",
+          indexTrade(t) ? moveTicks(t) ?? "" : "",
+          indexTrade(t) ? finiteNumberOrNull(t.sl_points) ?? levelPoints(t, finiteNumberOrNull(t.sl_price)) ?? "" : "",
+          indexTrade(t) ? finiteNumberOrNull(t.tp_points) ?? levelPoints(t, finiteNumberOrNull(t.tp_price)) ?? "" : "",
+        ] : []),
       ].map(esc).join(","));
     }
     const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
@@ -757,17 +914,40 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
         id: "quantity",
         accessorFn: (t: Trade) => tradeSortValue(t, "quantity"),
         size: 44,
-        header: header("Qty", "end", "Quantity"),
+        header: isIndexView()
+          ? header(hasLots() ? "Lots" : "Qty", "end", hasLots() ? "Index lots (not shares)" : "Index quantity / units (not shares)")
+          : header("Qty", "end", "Quantity"),
         meta: { align: "right" },
-        cell: ({ row }) => <NumCell value={row.original.quantity} />,
+        cell: ({ row }) => {
+          const t = row.original;
+          if (indexTrade(t)) {
+            const lots = finiteNumberOrNull(t.lots);
+            return (
+              <NumCell
+                value={lots ?? t.quantity}
+                title={
+                  lots != null
+                    ? `${lots} lots (${t.quantity} index units)`
+                    : `${t.quantity} index units (lots unavailable)`
+                }
+              />
+            );
+          }
+          return <NumCell value={t.quantity} title={`${t.quantity} shares`} />;
+        },
       },
       {
         id: "entry_price",
         accessorFn: (t: Trade) => tradeSortValue(t, "entry_price"),
         size: 76,
-        header: header("Entry Price", "end"),
+        header: header("Entry Price", "end", isIndexView() ? "Entry price (index points)" : undefined),
         meta: { align: "right" },
-        cell: ({ row }) => <NumCell value={row.original.entry_price} format={formatPrice} />,
+        cell: ({ row }) => {
+          const t = row.original;
+          return indexTrade(t)
+            ? <NumCell value={t.entry_price} format={formatPoints} title={`Entry: ${formatPoints(t.entry_price)} pts`} />
+            : <NumCell value={t.entry_price} format={formatPrice} />;
+        },
       },
       {
         id: "level_high",
@@ -813,9 +993,25 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
         id: "exit_price",
         accessorFn: (t: Trade) => tradeSortValue(t, "exit_price"),
         size: 76,
-        header: header("Exit Price", "end"),
+        header: header("Exit Price", "end", isIndexView() ? "Exit price (index points)" : undefined),
         meta: { align: "right" },
-        cell: ({ row }) => <NumCell value={row.original.exit_price} format={formatPrice} />,
+        cell: ({ row }) => {
+          const t = row.original;
+          if (!indexTrade(t)) return <NumCell value={t.exit_price} format={formatPrice} />;
+          const pts = movePoints(t);
+          const ticks = moveTicks(t, pts);
+          return (
+            <NumCell
+              value={t.exit_price}
+              format={formatPoints}
+              title={
+                pts != null
+                  ? `Exit: ${formatPoints(t.exit_price)} pts · ${formatSignedPoints(pts)} pts (${formatTickCount(ticks ?? 0)})`
+                  : `Exit: ${formatPoints(t.exit_price)} pts`
+              }
+            />
+          );
+        },
       },
       {
         id: "net_pnl",
@@ -949,26 +1145,50 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
         id: "sl_price",
         accessorFn: (t: Trade) => tradeSortValue(t, "sl_price"),
         size: 68,
-        header: header("SL ₹", "end", "Stop-loss price"),
+        header: header(isIndexView() ? "SL pts" : "SL ₹", "end", isIndexView() ? "Stop-loss in index points" : "Stop-loss price"),
         meta: { align: "right" },
         cell: ({ row }) => {
-          const val = row.original.sl_price;
-          return val == null
-            ? <NumCell value={null} tone="dimmed" />
-            : <NumCell value={val} tone="error" format={formatPrice} testId={`trade-sl-${numberOf(row.original)}`} />;
+          const t = row.original;
+          const val = t.sl_price;
+          if (val == null) return <NumCell value={null} tone="dimmed" />;
+          if (indexTrade(t)) {
+            const pts = finiteNumberOrNull(t.sl_points) ?? levelPoints(t, val);
+            return (
+              <NumCell
+                value={val}
+                tone="error"
+                format={formatPoints}
+                title={`Stop-loss: ${formatPoints(val)} pts${pts != null ? ` (${formatSignedPoints(pts)} pts from entry)` : ""}`}
+                testId={`trade-sl-${numberOf(t)}`}
+              />
+            );
+          }
+          return <NumCell value={val} tone="error" format={formatPrice} testId={`trade-sl-${numberOf(t)}`} />;
         },
       },
       {
         id: "tp_price",
         accessorFn: (t: Trade) => tradeSortValue(t, "tp_price"),
         size: 68,
-        header: header("TP ₹", "end", "Target price"),
+        header: header(isIndexView() ? "TP pts" : "TP ₹", "end", isIndexView() ? "Target in index points" : "Target price"),
         meta: { align: "right" },
         cell: ({ row }) => {
-          const val = row.original.tp_price;
-          return val == null
-            ? <NumCell value={null} tone="dimmed" />
-            : <NumCell value={val} tone="success" format={formatPrice} testId={`trade-tp-${numberOf(row.original)}`} />;
+          const t = row.original;
+          const val = t.tp_price;
+          if (val == null) return <NumCell value={null} tone="dimmed" />;
+          if (indexTrade(t)) {
+            const pts = finiteNumberOrNull(t.tp_points) ?? levelPoints(t, val);
+            return (
+              <NumCell
+                value={val}
+                tone="success"
+                format={formatPoints}
+                title={`Target: ${formatPoints(val)} pts${pts != null ? ` (${formatSignedPoints(pts)} pts from entry)` : ""}`}
+                testId={`trade-tp-${numberOf(t)}`}
+              />
+            );
+          }
+          return <NumCell value={val} tone="success" format={formatPrice} testId={`trade-tp-${numberOf(t)}`} />;
         },
       },
       {
@@ -1097,6 +1317,48 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
             testId="trade-summary-avgwl"
             value={`${summary().avgWin != null ? formatInr(summary().avgWin!) : "—"} / ${summary().avgLoss != null ? formatInr(summary().avgLoss!) : "—"}`}
           />
+          <Show when={firstCapital() != null}>
+            <Stat
+              label="Capital"
+              title="Capital per trade / run capital (₹)"
+              testId="trade-summary-capital"
+              value={formatInr(firstCapital()!)}
+            />
+          </Show>
+          <Show
+            when={isIndexView()}
+            fallback={
+              <Stat
+                label="Shares"
+                title="Total shares traded over filtered trades"
+                testId="trade-summary-shares"
+                value={String(filteredTrades().reduce((sum, t) => sum + (finiteNumberOrNull(t.quantity) ?? 0), 0))}
+              />
+            }
+          >
+            <Stat
+              label="Pts"
+              title={
+                indexPointsSummary()
+                  ? `Sum of signed entry → exit index points and ticks at ${tickSizeOf(filteredTrades()[0])} pts/tick`
+                  : "Index points / ticks over filtered trades"
+              }
+              testId="trade-summary-points"
+              value={
+                indexPointsSummary()
+                  ? `${formatSignedPoints(indexPointsSummary()!.points)} pts (${formatTickCount(indexPointsSummary()!.ticks)})`
+                  : "—"
+              }
+            />
+            <Show when={hasLots()}>
+              <Stat
+                label="Lots"
+                title="Total index lots over filtered trades"
+                testId="trade-summary-lots"
+                value={String(filteredTrades().reduce((sum, t) => sum + (finiteNumberOrNull(t.lots) ?? 0), 0))}
+              />
+            </Show>
+          </Show>
         </div>
 
         <Stack
@@ -1267,6 +1529,8 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
                 number={numberOf(trade)}
                 net={netOf(trade)}
                 cum={cumOf(trade)}
+                index={indexTrade(trade)}
+                capital={capitalOf(trade)}
                 onZoom={() => props.onRowClick(numberOf(trade))}
               />
             )}

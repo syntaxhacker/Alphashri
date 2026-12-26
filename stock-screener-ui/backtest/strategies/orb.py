@@ -13,13 +13,10 @@ Backtest behavior aligned to paper-trading flow:
 import sys
 import os
 import math
-from datetime import datetime, timedelta
 from typing import Dict, List
 
 import config
 IST = config.IST
-
-import pandas as pd
 
 from .base import BaseStrategy, StrategyParam
 
@@ -35,9 +32,9 @@ if _project_root_dir not in sys.path:
 # Import shared ORB utilities (single source of truth for OR calculations) is no
 # longer needed here: the candle adapter `backtest.adapters.orb` owns OR maths.
 
-from backtest.adapters import get_adapter, register_adapter, validate_trades
-from backtest.adapters.orb import OrbCandleAdapter, orb_entry_window
-from backtest.candle_engine import CandleData
+from backtest.adapters import get_adapter, register_adapter
+from backtest.adapters.orb import OrbCandleAdapter
+from backtest.candle_engine import allows_equal_sl_tp
 
 register_adapter("orb", OrbCandleAdapter())
 
@@ -85,173 +82,16 @@ def resolve_take_profit_pct(params: Dict) -> float:
     return 1.2
 
 
-def _session_dates_from_ist(ist_date) -> List:
-    """IST session date per bar as ``datetime.date`` objects.
-
-    ``ist_date`` is already ``datetime64[D]``, so one vectorised
-    ``astype(object)`` is equivalent to converting each element (which cost
-    ~0.5 s on a 94k-bar frame).
-    """
-    return ist_date.astype(object).tolist()
-
-
-def _build_candle_payload(df, session_dates, entry_window):
-    """Chart candles for the entry window plus a short warm-up lead-in.
-
-    The same window gates entries, so a trade marker can never fall outside
-    the candle payload's date range. ``entry_window=None`` keeps the full
-    frame (days=None).
-    """
-    start = 0
-    if entry_window is not None and len(df):
-        for i, day in enumerate(session_dates):
-            if day >= entry_window[0]:
-                start = max(0, i - 5)
-                break
-        else:
-            start = max(0, len(df) - 1)
-    view = df.iloc[start:]
-    return {
-        'index': [idx.strftime('%Y-%m-%dT%H:%M:%S') if hasattr(idx, 'strftime') else str(idx)[:19] for idx in view.index],
-        'open': view['open'].tolist(),
-        'high': view['high'].tolist(),
-        'low': view['low'].tolist(),
-        'close': view['close'].tolist(),
-        'volume': view['volume'].tolist() if 'volume' in view.columns else [0] * len(view),
-    }
-
-
 def run_single_stock_backtest(args):
-    """Run backtest for a single stock in isolation."""
+    """Run backtest for a single stock through the generic pipeline."""
+    from ..generic import legacy_single_stock_envelope, run_single_stock_generic
+    from . import adapter_lookup_in_generic
+
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
-    days_int = int(days) if days is not None else None
-
-    try:
-        from backtest.utils import get_upstox_client_from_db, get_upstox_client_with_token
-
-        or_minutes = int(params.get('or_minutes', 45))
-        sl_pct = float(params.get('sl_pct', 1.0))
-        tp_pct = resolve_take_profit_pct(params)
-        trade_size = int(params.get('trade_size', 100))
-        timeframe = int(params.get('timeframe', '5'))
-        include_costs = bool(params.get('include_costs', True))
-        enable_shorts = bool(params.get('enable_shorts', False))
-        cooldown_bars = resolve_cooldown_bars(params, timeframe)
-        breakout_buffer_pct = float(params.get('breakout_buffer_pct', 0.3))
-
-        today = datetime.now(IST)
-        to_date = today.strftime('%Y-%m-%d')
-        # Warm-up fetch: the days window plus 30 extra calendar days. The
-        # simulation still runs the whole frame; only entries are gated.
-        fetch_days = (days_int + 30) if days_int is not None else 120
-        from_date = (today - timedelta(days=fetch_days)).strftime('%Y-%m-%d')
-
-        if access_token:
-            upstox_api, error = get_upstox_client_with_token(access_token, quiet=True)
-        else:
-            upstox_api, error = get_upstox_client_from_db(quiet=True)
-        
-        if error or not upstox_api:
-            return {'symbol': symbol, 'success': False, 'error': error or 'Failed to get Upstox client'}
-
-        df = upstox_api.fetch_historical_data_v3(
-            symbol=symbol, unit="minutes", interval=timeframe, to_date=to_date, from_date=from_date
+    with adapter_lookup_in_generic(get_adapter):
+        return legacy_single_stock_envelope(
+            run_single_stock_generic(('orb', symbol, params, days, access_token))
         )
-
-        if df is None or df.empty:
-            return {'symbol': symbol, 'success': False, 'error': 'No data'}
-
-        try:
-            df_intraday = upstox_api.fetch_intraday_data_v3(symbol=symbol, interval=str(timeframe))
-            if df_intraday is not None and not df_intraday.empty:
-                df = pd.concat([df, df_intraday]).drop_duplicates(keep='last').sort_index()
-        except Exception:
-            pass
-
-        # Column-select once. The candle engine normalises the index itself
-        # (CandleData.from_frame: naive -> UTC, tz-aware -> UTC).
-        df_copy = df[['open', 'high', 'low', 'close', 'volume']].copy()
-
-        df_copy.attrs["orb_timeframe"] = timeframe
-
-        # One IST session-date row per bar; the entry window is computed once
-        # and shared by the candle adapter and the chart payload so trades and
-        # candles can never disagree. The frame is converted once and reused
-        # for both the session dates and the adapter.
-        candles_data = CandleData.from_frame(df_copy)
-        session_dates = _session_dates_from_ist(candles_data.ist_date)
-        entry_window = orb_entry_window(
-            days_int,
-            min(session_dates),
-            max(session_dates),
-        )
-
-        trades = get_adapter("orb").run_on_candles(
-            candles_data,
-            {
-                "or_minutes": or_minutes,
-                "sl_pct": sl_pct,
-                "tp_pct": tp_pct,
-                "trade_size": trade_size,
-                "enable_shorts": enable_shorts,
-                "cooldown_bars": cooldown_bars,
-                "breakout_buffer_pct": breakout_buffer_pct,
-            },
-            symbol,
-            days=days_int,
-        )
-        if trades is None:
-            return {'symbol': symbol, 'success': False, 'error': 'No bars'}
-        trades = validate_trades(trades, context="orb")
-
-        # Output candles with IST times (from original df, not UTC-localized df_copy)
-        candle_data = _build_candle_payload(df, session_dates, entry_window)
-
-        if not trades:
-            return {
-                'symbol': symbol,
-                'success': True,
-                'trades': 0,
-                'result': None,
-                'candles': candle_data,
-                'trade_list': [],
-            }
-
-        from ..stats import compute_stats
-
-        stats = compute_stats(trades, include_costs=include_costs)
-        profit_factor = stats['profit_factor']
-
-        tp_exits = sum(1 for t in trades if t['exit_reason'] == 'TP')
-        sl_exits = sum(1 for t in trades if t['exit_reason'] == 'SL')
-        eod_exits = sum(1 for t in trades if t['exit_reason'] == 'EOD')
-
-        result = {
-            'symbol': symbol,
-            'trades': stats['trades'],
-            'wins': stats['wins'],
-            'losses': stats['losses'],
-            'win_rate': round(stats['win_rate'], 1),
-            'gross_pnl': stats['gross_pnl'],
-            'total_costs': stats['total_costs'],
-            'net_pnl': stats['net_pnl'],
-            'pf': round(profit_factor, 2) if profit_factor is not None else None,
-            'profit_factor': round(profit_factor, 2) if profit_factor is not None else None,
-            'tp_exits': tp_exits,
-            'sl_exits': sl_exits,
-            'eod_exits': eod_exits,
-        }
-
-        return {
-            'symbol': symbol,
-            'success': True,
-            'trades': stats['trades'],
-            'result': result,
-            'candles': candle_data,
-            'trade_list': trades,
-        }
-    except Exception as e:
-        return {'symbol': symbol, 'success': False, 'error': str(e)}
 
 
 class ORBStrategy(BaseStrategy):
@@ -365,7 +205,7 @@ class ORBStrategy(BaseStrategy):
             _tp_pct = -1.0  # fails the range check below instead of raising
         if not 0.2 <= _tp_pct <= 4.0:
             errors.append("Take Profit % must be between 0.2 and 4.0")
-        if _sl_pct >= _tp_pct:
+        if _sl_pct > _tp_pct or (_sl_pct == _tp_pct and not allows_equal_sl_tp(params)):
             errors.append("Stop Loss must be less than Take Profit")
 
         try:

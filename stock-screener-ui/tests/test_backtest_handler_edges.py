@@ -106,10 +106,10 @@ def _body(strategy="orb", symbols=("RELIANCE",), params=None, days=30):
 
 # --- E6: days validation at handler level -----------------------------------
 
-@pytest.mark.parametrize("days", [0, -1, 3651, 99999])
+@pytest.mark.parametrize("days", [0, -1, 2191, 99999])
 def test_days_out_of_range_rejected(fake_client, days):
     result = handle_run_backtest(_body(days=days))
-    assert result == {"error": "days must be between 1 and 3650"}
+    assert result == {"error": "days must be between 1 and 2190"}
     assert fake_client.hist_calls == []
 
 
@@ -124,7 +124,7 @@ def test_days_missing_uses_default(fake_client):
     del body["days"]
     result = handle_run_backtest(body)
     assert "error" not in result
-    assert result["config"]["days"] == 90
+    assert result["config"]["days"] == 2190
 
 
 def test_days_integral_float_accepted(fake_client):

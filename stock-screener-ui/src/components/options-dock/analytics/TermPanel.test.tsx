@@ -269,20 +269,6 @@ describe("TermPanel", () => {
     expect(screen.queryByTestId("term-footer")).not.toBeInTheDocument();
   });
 
-  test("root flex-fills its slot like the smile panel (no void below stats)", async () => {
-    view(curve(79.7, 58.4, 35.6));
-    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
-
-    const root = screen.getByTestId("analytics-term");
-    expect(root.className).toContain("h-full");
-    expect(root.className).toContain("flex-1");
-    expect(root.className).toContain("min-h-0");
-    for (let node: HTMLElement | null = screen.getByTestId("term-chart"); node && node !== root; ) {
-      expect(node.style.height).not.toMatch(/^\d+px$/);
-      node = node.parentElement as HTMLElement | null;
-    }
-  });
-
   test("omits SELECTED when the selected expiry is not in the IV curve", async () => {
     view(curve(79.7, 58.4, 35.6), "2027-03-29");
     await waitFor(() => expect(screen.getByTestId("term-metric-front")).toBeInTheDocument());

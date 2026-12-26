@@ -29,11 +29,15 @@ vi.mock("../common/useTablePrefs", async () => {
 
 vi.mock("../../api/backtest", () => ({
   runBacktest: vi.fn(),
+  runPortfolioBacktest: vi.fn(),
+  portfolioRunParams: vi.fn(),
+  isPortfolioAlphaStrategy: vi.fn(() => false),
   fetchStrategies: vi.fn(async () => {}),
   fetchVariations: vi.fn(async () => {}),
   fetchChartData: vi.fn(async () => {}),
   fetchProgress: vi.fn(async () => null),
   getLastBacktestRunCapture: vi.fn(() => null),
+  isBacktestJobPolling: vi.fn(() => false),
 }));
 
 vi.mock("../../state/holidays", () => ({

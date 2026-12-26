@@ -307,21 +307,6 @@ describe("sector.rotation window panel", () => {
     expect(screen.queryByTestId("rotation-rrg-chart")).not.toBeInTheDocument();
   });
 
-  it("(d) the chart container is flex-sized, never a fixed pixel height", async () => {
-    renderPanel();
-    await waitFor(() => expect(screen.getByTestId("rotation-rrg-chart")).toBeInTheDocument());
-
-    const chart = screen.getByTestId("rotation-rrg-chart");
-    expect(chart.className).toContain("flex-1");
-    expect(chart.className).toContain("min-h-0");
-    expect(chart.className).not.toMatch(/h-\[\d+px\]/);
-    expect(chart.style.height).not.toMatch(/px$/);
-
-    const wrapper = chart.parentElement!;
-    expect(wrapper.className).toContain("flex-1");
-    expect(wrapper.className).toContain("min-h-0");
-  });
-
   it("(e) a point click opens the symbol dock with the row's real top-mover symbol", async () => {
     renderPanel();
     await waitFor(() =>

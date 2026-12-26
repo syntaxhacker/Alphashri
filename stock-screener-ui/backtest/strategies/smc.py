@@ -6,9 +6,9 @@ BOS short, sweep long, demand DB, OB, inside-bar, HL.
 RR filtered to >= min_rr (default 2.0), SL swing ±8, TP 1.5* risk.
 """
 
+import math
 import sys
 import os
-from datetime import datetime
 from typing import Dict, List
 
 import config
@@ -24,9 +24,8 @@ _project_root_dir = os.path.dirname(_ui_dir)
 if _project_root_dir not in sys.path:
     sys.path.insert(0, _project_root_dir)
 
-from backtest.adapters import get_adapter, register_adapter, validate_trades
+from backtest.adapters import get_adapter, register_adapter
 from backtest.adapters.smc import SmcCandleAdapter
-from backtest.candle_engine import CandleData
 
 register_adapter("smc", SmcCandleAdapter())
 
@@ -54,80 +53,29 @@ def _max_smc_bars_per_session(df: pd.DataFrame) -> int:
     return int(per_session.max())
 
 
-def run_single_stock_backtest(args):
-    symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
+def _parse_risk_reward(value) -> float:
+    """Accept numeric or numeric-string RR; reject preset tokens cleanly."""
+    if value is None or isinstance(value, bool):
+        return 1.5
     try:
-        from backtest.utils import get_upstox_client_from_db, get_upstox_client_with_token
-        timeframe = int(params.get('timeframe', '5'))
-        sl_pct = float(params.get('sl_pct', 1.2))
-        tp_pct = float(params.get('tp_pct', 2.5))
-        risk_reward = float(params.get('risk_reward', 1.5))
-        swing_lookback = int(params.get('swing_lookback', 12))
-        min_rr = float(params.get('min_rr', 2.0))
-        trade_size = int(params.get('trade_size', 100))
-        include_costs = bool(params.get('include_costs', True))
+        ratio = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid risk_reward {value!r}: expected a numeric ratio") from exc
+    if not math.isfinite(ratio) or ratio <= 0:
+        raise ValueError(f"Invalid risk_reward {value!r}: must be a positive finite number")
+    return ratio
 
-        from datetime import timedelta
-        today = datetime.now(IST)
-        to_date = today.strftime('%Y-%m-%d')
-        from_date = (today - timedelta(days=days + 30)).strftime('%Y-%m-%d')
-        if access_token:
-            upstox_api, error = get_upstox_client_with_token(access_token, quiet=True)
-        else:
-            upstox_api, error = get_upstox_client_from_db(quiet=True)
-        if error or not upstox_api:
-            return {'symbol': symbol, 'success': False, 'error': error or 'Failed to get Upstox client'}
-        df = upstox_api.fetch_historical_data_v3(symbol=symbol, unit="minutes", interval=timeframe, to_date=to_date, from_date=from_date)
-        if df is None or df.empty:
-            return {'symbol': symbol, 'success': False, 'error': 'No data'}
-        try:
-            df_intraday = upstox_api.fetch_intraday_data_v3(symbol=symbol, interval=str(timeframe))
-            if df_intraday is not None and not df_intraday.empty:
-                df = pd.concat([df, df_intraday]).drop_duplicates(keep='last').sort_index()
-        except Exception:
-            pass
-        df_copy = df[['open', 'high', 'low', 'close', 'volume']].copy()
-        # A session that cannot hold swing_lookback + 2 bars never reaches
-        # SMC's entry check; without this the run was a silent
-        # success=True/trades=0 with skipped_stocks=[] for every symbol.
-        max_session_bars = _max_smc_bars_per_session(df_copy)
-        if max_session_bars < swing_lookback + 2:
-            return {
-                'symbol': symbol,
-                'success': False,
-                'error': (
-                    f"Insufficient bars for SMC: {timeframe}m candles give at most "
-                    f"{max_session_bars} bars per IST session but swing_lookback={swing_lookback} "
-                    f"needs {swing_lookback + 2} (swing_lookback + 2); "
-                    "use a smaller swing lookback or timeframe"
-                ),
-            }
-        trades = get_adapter("smc").run_on_candles(CandleData.from_frame(df_copy), {'timeframe': timeframe, 'sl_pct': sl_pct, 'tp_pct': tp_pct, 'risk_reward': risk_reward, 'swing_lookback': swing_lookback, 'min_rr': min_rr, 'trade_size': trade_size}, symbol)
-        if trades is None:
-            return {'symbol': symbol, 'success': False, 'error': 'No bars'}
-        trades = validate_trades(trades, context="smc")
-        candle_data = {'index': [idx.strftime('%Y-%m-%dT%H:%M:%S') for idx in df.index], 'open': df['open'].tolist(), 'high': df['high'].tolist(), 'low': df['low'].tolist(), 'close': df['close'].tolist(), 'volume': df['volume'].tolist() if 'volume' in df.columns else [0]*len(df)}
-        if not trades:
-            return {'symbol': symbol, 'success': True, 'trades': 0, 'result': None, 'candles': candle_data, 'trade_list': []}
-        from ..stats import compute_stats
 
-        stats = compute_stats(trades, include_costs=include_costs)
-        profit_factor = stats['profit_factor']
-        result = {
-            'symbol': symbol,
-            'trades': stats['trades'],
-            'wins': stats['wins'],
-            'losses': stats['losses'],
-            'win_rate': round(stats['win_rate'], 1),
-            'gross_pnl': stats['gross_pnl'],
-            'total_costs': stats['total_costs'],
-            'net_pnl': stats['net_pnl'],
-            'pf': round(profit_factor, 2) if profit_factor is not None else None,
-            'profit_factor': round(profit_factor, 2) if profit_factor is not None else None,
-        }
-        return {'symbol': symbol, 'success': True, 'trades': stats['trades'], 'result': result, 'candles': candle_data, 'trade_list': trades}
-    except Exception as e:
-        return {'symbol': symbol, 'success': False, 'error': str(e)}
+def run_single_stock_backtest(args):
+    """Run backtest for a single stock through the generic pipeline."""
+    from ..generic import legacy_single_stock_envelope, run_single_stock_generic
+    from . import adapter_lookup_in_generic
+
+    symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
+    with adapter_lookup_in_generic(get_adapter):
+        return legacy_single_stock_envelope(
+            run_single_stock_generic(('smc', symbol, params, days, access_token))
+        )
 
 
 
@@ -149,6 +97,10 @@ class SMCStrategy(BaseStrategy):
         ]
     def validate_params(self, params: Dict) -> List[str]:
         errs=[]
+        try:
+            _parse_risk_reward(params.get('risk_reward', 1.5))
+        except ValueError as exc:
+            errs.append(str(exc))
         if float(params.get('sl_pct',1.2)) >= float(params.get('tp_pct',2.5)):
             errs.append("SL must be < TP")
         _tf = params.get('timeframe', '5')

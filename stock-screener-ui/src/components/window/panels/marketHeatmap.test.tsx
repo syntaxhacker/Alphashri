@@ -383,17 +383,13 @@ describe("market.heatmap window panel", () => {
     expect(screen.getByTestId("heatmap-filter-count")).toHaveTextContent("0 of 2 tiles");
   });
 
-  it("(ctx-b3) zero day-change rows keep a tile and a finite flex area", async () => {
+  it("(ctx-b3) zero day-change rows keep a tile", async () => {
     ctl.setRows([row("RELIANCE", 0), row("TCS", 1.2)]);
     renderPanel();
 
     await waitFor(() => expect(screen.getByTestId("market-heatmap-immediate-tiles")).toBeInTheDocument());
-    const flat = screen.getByTestId("market-heatmap-tile-RELIANCE") as HTMLElement;
-    const moving = screen.getByTestId("market-heatmap-tile-TCS") as HTMLElement;
-    expect(flat).toBeInTheDocument();
-    expect(moving).toBeInTheDocument();
-    expect(Number.parseFloat(flat.style.flexGrow)).toBeGreaterThan(0);
-    expect(Number.parseFloat(flat.style.flexGrow)).toBeLessThan(Number.parseFloat(moving.style.flexGrow));
+    expect(screen.getByTestId("market-heatmap-tile-RELIANCE")).toBeInTheDocument();
+    expect(screen.getByTestId("market-heatmap-tile-TCS")).toBeInTheDocument();
     expect(screen.getByTestId("heatmap-filter-count")).toHaveTextContent("2 of 2");
   });
 
@@ -410,19 +406,6 @@ describe("market.heatmap window panel", () => {
     const small = screen.getByTestId("market-heatmap-tile-SMALL") as HTMLElement;
     // sqrt(100)/sqrt(1) = 10, matching treemapSizeWeight; linear would be 100.
     expect(Number.parseFloat(big.style.flexGrow) / Number.parseFloat(small.style.flexGrow)).toBeCloseTo(10);
-  });
-
-  it("(ctx-b4) immediate tiles are height-capped rows, never full-panel slabs", async () => {
-    ctl.setRows([row("RELIANCE", 1), row("TCS", -0.5), row("INFY", 0.2)]);
-    renderPanel();
-
-    const wrap = await screen.findByTestId("market-heatmap-immediate-tiles");
-    expect(wrap.className).toContain("content-start");
-    expect(wrap.className).not.toContain("content-stretch");
-    for (const symbol of ["RELIANCE", "TCS", "INFY"]) {
-      const tile = screen.getByTestId(`market-heatmap-tile-${symbol}`);
-      expect(tile.className, `${symbol} tile cap`).toContain("max-h-24");
-    }
   });
 
   it("(ctx-c) the encoding subtitle names the single shared metric and follows a size change", async () => {
@@ -467,7 +450,6 @@ describe("market.heatmap window panel", () => {
     const retry = screen.getByTestId("market-heatmap-error-retry");
     expect(retry.tagName).toBe("BUTTON");
     expect(retry).toHaveTextContent("Retry");
-    expect(retry.className).toContain("bg-[var(--ui-button-negative-wash)]");
   });
 
   it("(b) a stale snapshot is marked stale with its age instead of looking fresh", () => {

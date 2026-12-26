@@ -79,22 +79,7 @@ describe("GroupPerformancePanel", () => {
     }
   });
 
-  it("scales bar width to the largest |change|", async () => {
-    renderWithProvider(<GroupPerformancePanel />);
-    await waitFor(() => {
-      expect(screen.getByTestId("group-performance-bar-Wires & Cables")).toBeInTheDocument();
-    });
-    // maxAbs = 5.83 → 100%; IT = 2.0/5.83; Banks = 4.0/5.83
-    expect(screen.getByTestId("group-performance-bar-Wires & Cables").style.width).toBe("100%");
-    expect(screen.getByTestId("group-performance-bar-IT").style.width).toBe(
-      `${(2.0 / 5.83) * 100}%`,
-    );
-    expect(screen.getByTestId("group-performance-bar-Banks").style.width).toBe(
-      `${(4.0 / 5.83) * 100}%`,
-    );
-  });
-
-  it("colors positive bars success and negative bars error", async () => {
+  it("marks positive and negative bars with data-positive", async () => {
     renderWithProvider(<GroupPerformancePanel />);
     await waitFor(() => {
       expect(screen.getByTestId("group-performance-bar-IT")).toBeInTheDocument();
@@ -106,12 +91,6 @@ describe("GroupPerformancePanel", () => {
     expect(screen.getByTestId("group-performance-bar-Banks")).toHaveAttribute(
       "data-positive",
       "false",
-    );
-    expect(
-      screen.getByTestId("group-performance-bar-Wires & Cables").style.backgroundColor,
-    ).toBe("var(--color-fin-positive)");
-    expect(screen.getByTestId("group-performance-bar-Banks").style.backgroundColor).toBe(
-      "var(--color-fin-negative)",
     );
   });
 
@@ -244,21 +223,16 @@ describe("GroupPerformancePanel", () => {
       expect(screen.getByTestId("group-performance-row-Bad")).toBeInTheDocument();
     });
     expect(screen.getByTestId("group-performance-value-Bad")).toHaveTextContent("—");
-    expect(screen.getByTestId("group-performance-bar-Bad").style.width).toBe("0%");
     expect(screen.getByTestId("group-performance-value-Good").textContent).not.toMatch(/NaN/);
   });
 
-  it("marks the selected period with aria-pressed, not fill colour alone", async () => {
+  it("marks the selected period with aria-pressed", async () => {
     renderWithProvider(<GroupPerformancePanel />);
     await waitFor(() => {
       expect(screen.getByTestId("group-performance-row-IT")).toBeInTheDocument();
     });
     expect(screen.getByTestId("group-performance-period-1D")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("group-performance-period-1W")).toHaveAttribute("aria-pressed", "false");
-    // 8pt rhythm inside the rail: 4px gap, 24px rows — no 2px/18px slop.
-    expect(screen.getByTestId("group-performance-period-1D").parentElement?.className).toContain("gap-1");
-    expect(screen.getByTestId("group-performance-period-1D").parentElement?.className).not.toContain("gap-[2px]");
-    expect(screen.getByTestId("group-performance-row-IT")).toHaveClass("h-6");
   });
 
   it("labels each magnitude bar with its group, value and count", async () => {

@@ -9,6 +9,7 @@ import type { TradingViewChartProps } from "../chart/TradingViewChart";
 import {
   buildPatternChartLines,
   candleTimestampSeconds,
+  formatPatternLineTooltip,
   istDateKey,
   latestPatternOverlay,
   mapTrendlineToCandleValues,
@@ -467,7 +468,9 @@ describe("buildPatternChartLines", () => {
 
     expect(emaData).toHaveLength(1);
     const [series] = emaData;
-    expect(Object.keys(series!).sort()).toEqual(["color", "dashed", "data", "label", "width"]);
+    expect(Object.keys(series!).sort()).toEqual([
+      "color", "dashed", "data", "label", "tooltip", "width",
+    ]);
     expect(series).toMatchObject({
       label: "pattern:ema:0",
       color: PATTERN_SERIES_COLORS[0],
@@ -479,6 +482,62 @@ describe("buildPatternChartLines", () => {
     for (const value of series!.data) {
       expect(value === null || Number.isFinite(value)).toBe(true);
     }
+  });
+
+  test("attaches descriptive hover details (name, id, direction, status, confidence, dates, line) to every line", () => {
+    const candles = dailyCandles(["2026-01-05", "2026-01-06", "2026-01-07"]);
+    const line: PatternBoundaryPoint[] = [
+      { t: "2026-01-05", price: 100 },
+      { t: "2026-01-07", price: 120 },
+    ];
+    const lines = buildPatternChartLines(
+      [
+        geometry({
+          pattern_id: "bull_flag",
+          pattern_name: "Bull Flag",
+          direction: "bullish",
+          status: "confirmed",
+          quality: "high",
+          confidence: 82.5,
+          start_date: "2026-01-05",
+          end_date: "2026-01-07T15:30:00",
+          trendlines: [line, line],
+        }),
+      ],
+      candles,
+    );
+
+    expect(lines).toHaveLength(2);
+    for (const [i, entry] of lines.entries()) {
+      expect(entry.label).toBe(`pattern:bull_flag:${i}`);
+      expect(entry.tooltip).toContain("Bull Flag");
+      expect(entry.tooltip).toContain("bull_flag");
+      expect(entry.tooltip).toContain("bullish");
+      expect(entry.tooltip).toContain("confirmed");
+      expect(entry.tooltip).toContain("high");
+      expect(entry.tooltip).toContain("82.5%");
+      expect(entry.tooltip).toContain("2026-01-05 → 2026-01-07");
+      expect(entry.tooltip).toContain(`line ${i + 1}/2`);
+    }
+    expect(lines[0]!.tooltip).not.toBe(lines[1]!.tooltip);
+  });
+
+  test("falls back to pattern id/index when metadata is absent, keeping the label contract", () => {
+    const candles = dailyCandles(["2026-01-05", "2026-01-06"]);
+    const line: PatternBoundaryPoint[] = [
+      { t: "2026-01-05", price: 100 },
+      { t: "2026-01-06", price: 110 },
+    ];
+    const lines = buildPatternChartLines(
+      [geometry({ pattern_id: "", trendlines: [line] }), geometry({ pattern_id: "hs", trendlines: [line] })],
+      candles,
+    );
+
+    expect(lines.map((l) => l.label)).toEqual(["pattern:0:0", "pattern:hs:0"]);
+    expect(lines[0]!.tooltip).toBe("Pattern 1");
+    expect(lines[1]!.tooltip).toBe("hs");
+    expect(formatPatternLineTooltip(geometry({ pattern_id: "hs", pattern_name: "Head & Shoulders" }), 0, 0, 1))
+      .toBe("Head & Shoulders (hs)");
   });
 });
 

@@ -280,9 +280,11 @@ describe("RelVolView", () => {
 
   test("an empty input shows the same empty state", () => {
     renderView([]);
-    expect(screen.getByTestId("relvol-empty")).toHaveTextContent(
+    const empty = screen.getByTestId("relvol-empty");
+    expect(empty).toHaveTextContent(
       "No relative-volume data in the current filter.",
     );
+    expect(empty.firstElementChild?.tagName).toBe("P");
   });
 
   test("F7: the empty body collapses to message height instead of holding the full plot", () => {

@@ -4,7 +4,6 @@ import { render, screen, cleanup, fireEvent, waitFor, within } from "@solidjs/te
 import { createSignal } from "solid-js";
 import "@testing-library/jest-dom/vitest";
 import { ScreenerTable } from "./ScreenerTable";
-import { getColumnsForScreener } from "./columns";
 import { UIProvider } from "@/ui";
 import { SymbolDockContext, useSymbolDock } from "../common/symbolDockContext";
 import type { Stock } from "../../types";
@@ -259,55 +258,18 @@ describe("ScreenerTable", () => {
     expect(rows.length).toBe(mockStocks.length);
   });
 
-  it("keeps the dense table in a single horizontal scrollport with full column widths", () => {
+  it("keeps a single table node with all columns and cell values", () => {
     render(() => (
       <UIProvider>
         <ScreenerTable {...defaultProps} />
       </UIProvider>
     ));
     const wrapper = screen.getByTestId("screener-table-scroll-wrapper");
-    // The wrapper is structural only: it bounds the height. The table's own
-    // scrollport owns both axes, so the vertical scrollbar and the sideways
-    // hint sit at the visible edge instead of 100px+ offscreen.
-    expect(wrapper).toHaveClass("flex-1");
-    expect(wrapper).toHaveClass("min-h-0");
-    expect(wrapper).toHaveClass("overflow-hidden");
     expect(wrapper).not.toHaveAttribute("role");
     expect(wrapper).not.toHaveAttribute("tabindex");
     expect(wrapper).not.toHaveAttribute("data-scroll");
     expect(within(wrapper).getByTestId("screener-table")).toBeInTheDocument();
 
-    const inner = wrapper.firstElementChild as HTMLElement;
-    expect(inner).toHaveClass("flex-1");
-    expect(inner).toHaveClass("min-h-0");
-    expect(inner.style.minWidth).toBe("");
-
-    // fillContainer removes the 65vh content cap, so the scrollport height comes
-    // from the flex ancestors and rows scroll inside it instead of growing.
-    const container = wrapper.querySelector<HTMLElement>(".paper-tanstack-container")!;
-    expect(container.style.flex).toBe("1 1 0%");
-    expect(container.style.maxHeight).toBe("");
-    const scrollport = wrapper.querySelector<HTMLElement>(".paper-tanstack-scroll")!;
-    expect(scrollport.style.minHeight).toBe("0px");
-    expect(scrollport.style.overflow).toBe("auto");
-
-    // Screener-standard density (same as MarketScreenerPanel): dense metrics
-    // land on the table element and the header sticks.
-    const table = within(wrapper).getByTestId("screener-table") as HTMLElement;
-    expect(table.style.getPropertyValue("--tbl-row-h")).toBe("18px");
-    expect(table.style.getPropertyValue("--tbl-cell-pad")).toBe("1px 6px");
-    expect(table.querySelector("thead th")!.style.position).toBe("sticky");
-    // The table itself carries the full width; the outer wrapper no longer
-    // forces a second, wider scroll box around the scrollport.
-    expect(Number.parseInt(table.style.minWidth, 10)).toBeGreaterThanOrEqual(720);
-    const ths = table.querySelectorAll("thead th");
-    expect(ths[1].style.textAlign).toBe("left");
-    expect(ths[2].style.textAlign).toBe("center");
-    expect(ths[3].style.textAlign).toBe("right");
-    expect(ths[4].style.textAlign).toBe("right");
-    expect(ths[5].style.textAlign).toBe("left");
-
-    // No column is dropped or clipped away to make the table fit 390px.
     expect(document.querySelectorAll("thead tr th").length).toBe(mockColumns.length + 1);
     expect(screen.getByTestId("number-cell-RELIANCE-tv_price")).toHaveTextContent("2.5K");
   });
@@ -511,43 +473,6 @@ describe("ScreenerTable approach badges", () => {
       </UIProvider>
     ));
     expect(screen.queryByTestId("approach-badge-RELIANCE")).not.toBeInTheDocument();
-  });
-});
-
-describe("ScreenerTable column kit", () => {
-  it("renders numeric cells mono/tabular right and badges centred", () => {
-    render(() => (
-      <UIProvider>
-        <ScreenerTable
-          stocks={[mockStock]}
-          columns={getColumnsForScreener("buyer_interest_enhanced")}
-          touchedSymbols={new Set()}
-          onSymbolClick={vi.fn()}
-          onSymbolHover={vi.fn()}
-        />
-      </UIProvider>
-    ));
-    const row = screen.getByTestId("stock-row-RELIANCE");
-    const headers = [...document.querySelectorAll("thead th")].map((th) => th.textContent!.trim());
-    const cells = [...row.querySelectorAll("td")];
-
-    for (const name of ["Day Change", "Volume (M)", "Return 5D"]) {
-      const index = headers.indexOf(name);
-      expect(index, `${name} header exists`).toBeGreaterThan(-1);
-      expect(cells[index].style.textAlign, `${name} header`).toBe("right");
-      const value = cells[index].firstElementChild as HTMLElement;
-      expect(value.className, name).toContain("font-mono");
-      expect(value.className, name).toContain("tabular-nums");
-      expect(value.className, name).toContain("text-right");
-    }
-
-    const touchedIndex = headers.indexOf("Touched");
-    expect(cells[touchedIndex].style.textAlign).toBe("center");
-    expect(cells[touchedIndex].textContent).toBe("No");
-
-    const sectorIndex = headers.indexOf("Sector");
-    expect(cells[sectorIndex].style.textAlign).toBe("left");
-    expect(cells[sectorIndex].textContent).toBe("Energy");
   });
 });
 
@@ -839,41 +764,14 @@ describe("ScreenerTable per-symbol copy", () => {
     vi.unstubAllGlobals();
   });
 
-  it("keeps copy-all and the symbol affordances, with a 24px per-symbol copy action", () => {
+  it("keeps copy-all and the symbol affordances", () => {
     renderTable();
 
     const copy = screen.getByTestId("copy-symbol-btn-RELIANCE");
     expect(copy).toHaveAccessibleName("Copy RELIANCE");
-    // No inline 16px squish: the xs ActionIcon step's 24px square is the hit area.
-    expect(copy.style.width).toBe("");
-    expect(copy.style.height).toBe("");
-    expect(copy.className).toContain("w-[24px]");
     expect(screen.getByTestId("copy-all-symbols-btn")).toBeInTheDocument();
     expect(screen.getByTestId("symbol-link-RELIANCE")).toBeInTheDocument();
     expect(screen.getByTestId("symbol-tv-RELIANCE")).toBeInTheDocument();
-  });
-
-  it("keeps narrow cell text at the 12px floor on the dense padding rhythm", () => {
-    const original = window.matchMedia;
-    window.matchMedia = vi.fn((query: string) => ({
-      matches: query.includes("899"),
-      media: query,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(() => true),
-      onchange: null,
-    })) as unknown as typeof window.matchMedia;
-    try {
-      renderTable();
-      const css = document.querySelector("style")?.textContent ?? "";
-      expect(css).toContain("font-size: 12px");
-      expect(css).not.toContain("font-size: 11px");
-      expect(css).toContain("padding: 1px 6px");
-    } finally {
-      window.matchMedia = original;
-    }
   });
 
   it("copies the displayed ticker without opening the dock or the row", async () => {

@@ -42,7 +42,7 @@ from datetime import date, datetime, time as dtime, timedelta
 from typing import Any, Dict, List, Optional
 
 from backtest.adapters import register_adapter
-from backtest.candle_engine import CandleData, build_trade_record
+from backtest.candle_engine import CandleData, build_trade_record, resolve_trade_context
 
 logger = logging.getLogger(__name__)
 
@@ -1228,6 +1228,7 @@ def simulate_pattern_trades(
             extra=extra,
             sl_price=position.get("sl_price"),
             tp_price=position.get("tp_price"),
+            params=resolve_trade_context(params, symbol),
         )
         trades.append(rec)
         position = None

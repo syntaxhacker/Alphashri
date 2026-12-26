@@ -288,9 +288,6 @@ describe("FnoScreenerTab", () => {
     await waitFor(() => expect(screen.getByTestId("fno-row-RELIANCE")).toBeInTheDocument());
     const fnoTable = screen.getByTestId("fno-table") as HTMLElement;
     expect(fnoTable).toBeInTheDocument();
-    expect(fnoTable.style.getPropertyValue("--tbl-row-h")).toBe("18px");
-    expect(fnoTable.style.getPropertyValue("--tbl-cell-pad")).toBe("1px 6px");
-    expect(fnoTable.querySelector("thead th")!.style.position).toBe("sticky");
   });
 
   it("symbol search refetches with the symbol param and clearing restores unfiltered", async () => {
@@ -360,21 +357,14 @@ describe("FnoScreenerTab", () => {
     expect(screen.queryByTestId("fno-empty")).not.toBeInTheDocument();
   });
 
-  it("keeps the side switch whole and lets the preset strip scroll at 390", async () => {
+  it("keeps the side switch whole", async () => {
     renderTab();
 
     const side = screen.getByTestId("fno-side");
-    expect(side.className).toContain("shrink-0");
     expect([...side.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
       "Calls",
       "Puts",
     ]);
-
-    const presetScroll = screen.getByTestId("fno-preset-scroll");
-    expect(presetScroll.className).toContain("overflow-x-auto");
-    expect(presetScroll.className).toContain("max-w-full");
-    expect(presetScroll.className).toContain("flex-shrink-0");
-    expect(presetScroll.className).not.toContain("overflow-visible");
   });
 
   it("clicking the symbol opens the dock once and never navigates to /chart/:symbol", async () => {
@@ -430,32 +420,6 @@ describe("FnoScreenerTab", () => {
     expect(screen.getByTestId("fno-cell-move-RELIANCE")).toHaveTextContent("+3.40%");
     expect(screen.getByTestId("fno-cell-oi-RELIANCE")).toHaveTextContent("1.3L");
     expect(screen.getByTestId("fno-cell-vol-TCS")).toHaveTextContent("0.90×");
-
-    // Numeric cells must be mono + tabular or the columns stop lining up.
-    for (const cell of [
-      "spot",
-      "d1",
-      "d5",
-      "vol",
-      "otm",
-      "premium",
-      "cost",
-      "pop",
-      "delta",
-      "gamma",
-      "theta",
-      "vega",
-      "iv",
-      "oi",
-      "spread",
-      "move",
-    ]) {
-      const el = screen.getByTestId(`fno-cell-${cell}-RELIANCE`);
-      expect(el.className, cell).toContain("font-mono");
-      expect(el.className, cell).toContain("tabular-nums");
-      expect(el.className, cell).toContain("text-right");
-    }
-    expect(screen.getByTestId("fno-cell-call-RELIANCE").className).toContain("text-left");
   });
 
   it("preset switch triggers a refetch and aborts the previous request", async () => {

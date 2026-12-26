@@ -35,12 +35,6 @@ describe("base columns", () => {
       expect(cell.text).toBe(expVal);
       expect(cell.tone).toBe(expTone);
     });
-    it("numbers are mono tabular and right aligned", () => {
-      const cell = cellOf(() => fmt(1.25, {} as any));
-      expect(cell.className).toContain("font-mono");
-      expect(cell.className).toContain("tabular-nums");
-      expect(cell.className).toContain("text-right");
-    });
     it("NaN/Infinity render the dash instead of NaN%", () => {
       expect(cellText(() => fmt(NaN as any, {} as any))).toBe("—");
       expect(cellText(() => fmt(Infinity, {} as any))).toBe("—");

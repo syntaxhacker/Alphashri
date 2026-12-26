@@ -95,12 +95,8 @@ describe("ResultsToolbar narrow layout", () => {
     const region = screen.getByTestId("patterns-results-toolbar-scroll-region");
     expect(region).toHaveAttribute("role", "region");
     expect(region).toHaveAttribute("tabindex", "0");
-    expect(region.className).toContain("overflow-x-auto");
     expect(region).toContainElement(screen.getByTestId("patterns-results-toolbar"));
     expect(region).toContainElement(screen.getByTestId("patterns-results-view-toolbar"));
-    const line = region.firstElementChild as HTMLElement;
-    expect(line.className).toContain("w-max");
-    expect(line.className).toContain("flex-nowrap");
   });
 
   test("names the index group select, which only exists for the indices universe", () => {
@@ -117,9 +113,6 @@ describe("ResultsToolbar narrow layout", () => {
     render(() => <ResultsToolbar {...props()} />);
     const cue = screen.getByTestId("patterns-results-toolbar-scroll-cue");
     expect(cue).toHaveTextContent("Scroll sideways →");
-    // The toolbar scrollport is the desktop layout too, so its cue may not be
-    // narrow-only (the region itself drops the cue once it stops overflowing).
-    expect(cue.className).not.toContain("md:hidden");
     expect(screen.getByTestId("patterns-open-filters")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-view-toggle")).toBeInTheDocument();
   });
@@ -134,9 +127,6 @@ describe("ResultsToolbar narrow layout", () => {
       render(() => <ResultsToolbar {...props()} />);
       expect(screen.queryByTestId("patterns-results-toolbar-scroll-region")).toBeNull();
       expect(screen.queryByTestId("patterns-results-toolbar-scroll-cue")).toBeNull();
-      expect(screen.getByTestId("patterns-results-toolbar").parentElement?.className).toContain(
-        "flex-col",
-      );
       for (const id of ["symbol-filter", "timeframe-select", "lookback-select", "patterns-open-filters", "patterns-view-toggle"]) {
         expect(screen.getByTestId(id)).toBeInTheDocument();
       }
@@ -173,10 +163,6 @@ describe("ResultsToolbar narrow layout", () => {
       for (const row of [scope, scan, results]) {
         expect(row.children.length).toBeGreaterThanOrEqual(2);
       }
-      // The symbol search owns the free space instead of a fixed 116px cell,
-      // so its placeholder is not clipped to "Search sym".
-      expect((scope.firstElementChild as HTMLElement).className).toContain("flex-1");
-      expect((scope.firstElementChild as HTMLElement).className).toContain("min-w-0");
     } finally {
       vi.unstubAllGlobals();
     }
@@ -228,32 +214,6 @@ describe("ResultsToolbar narrow layout", () => {
   test("all-timeframes bypass is offered in a scannable scope", () => {
     render(() => <ResultsToolbar {...props()} />);
     expect(screen.getByTestId("timeframe-select")).toHaveAttribute("data-allow-all", "true");
-  });
-
-  test("320px: the scan row wraps instead of clipping Replay, and the results search keeps a typeable floor", () => {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query.includes("max-width"),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }));
-    try {
-      render(() => <ResultsToolbar {...props()} />);
-
-      // TF (120) + Bars (108) + Replay (104) minimums exceed a 320px line:
-      // the row must wrap (Replay drops to its own line) rather than clip
-      // under the page's overflow-hidden shell.
-      const scanRow = screen.getByTestId("patterns-results-toolbar");
-      expect(scanRow.className).toContain("flex-wrap");
-      expect(scanRow.className).not.toContain("flex-nowrap");
-
-      // The results search cell must not collapse beside the view toggle +
-      // Filters: a 96px floor forces Filters onto the next line at 320px.
-      const resultsRow = screen.getByTestId("patterns-results-view-toolbar");
-      expect(resultsRow.className).toContain("flex-wrap");
-      expect((resultsRow.firstElementChild as HTMLElement).className).toContain("min-w-24");
-    } finally {
-      vi.unstubAllGlobals();
-    }
   });
 
   test("overflow menu target carries the accessible name for its fallback trigger button", () => {

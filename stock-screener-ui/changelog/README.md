@@ -4,6 +4,7 @@ One file per day: `changelog/YYYY-MM-DD.md`. Newest day first.
 
 ## Index
 
+- [2026-12-25](./2026-12-25.md) — causal portfolio backtest engine, 6Y horizon default, locked 6Y alpha variations, PR #873 CI fixes
 - [2026-12-23](./2026-12-23.md) — patterns DB indexes for deduped pages and live-storage reads
 - [2026-12-20](./2026-12-20.md) — backtest/right-rail UX pass, client-readable API errors, CI/test fixes: EOD movers-band tests, broker-token patch seam, paper breakeven SQL case, MAX_SYMBOLS path, shallow-checkout base fetch, tier markers; later: pattern-stack audits/fixes, rail densification, app-wide slop sweep, unified chart inks, readable backend/UI errors
 - [2026-12-19](./2026-12-19.md) — backtest right-rail layouts, zero-trade state, 3650-day windows, Week-42 chart fix

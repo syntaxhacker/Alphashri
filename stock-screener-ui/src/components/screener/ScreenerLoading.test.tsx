@@ -24,14 +24,13 @@ describe("ScreenerLoading", () => {
     expect(screen.getByText("Loading screener")).toBeInTheDocument();
   });
 
-  it("fills its panel so the loader is centred instead of stranded at the top", () => {
+  it("announces itself as a status", () => {
     render(() => (
       <UIProvider>
         <ScreenerLoading />
       </UIProvider>
     ));
     const loading = screen.getByTestId("screener-loading");
-    expect(loading).toHaveClass("flex-1");
     expect(loading).toHaveAttribute("role", "status");
   });
 

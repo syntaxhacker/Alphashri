@@ -36,6 +36,7 @@ import {
   onCleanup,
 } from "solid-js";
 import { Box, Button, Skeleton, Text, ToolbarRow, typeSize, useMediaQuery } from "@/ui";
+import { REDUCED_MOTION_QUERY } from "@/utils/motion";
 import {
   alpha,
   CHART_AXIS,
@@ -62,7 +63,7 @@ import { VisFrame, VisTitle } from "./vis/VisFrame";
 export const RADAR_PERIODS = ["1D", "1W", "1M", "3M", "6M", "1Y"] as const;
 export type RadarPeriod = (typeof RADAR_PERIODS)[number];
 
-/** Five polygons is the readable limit; the prototype says the same. */
+/** The production readable limit is five polygons. */
 export const RADAR_SERIES_LIMIT = 5;
 /**
  * Series inks, picked from the shared ramp for perceptual separation rather
@@ -165,7 +166,7 @@ export function radarAxisMaxima(series: readonly RadarSectorSeries[]): number[] 
 
 /**
  * Signed value → radius on a symmetric axis: −max lands on the centre, 0 on
- * the middle ring, +max on the outer ring. Missing values plot as 0 (centre
+ * the middle ring, +max on the outer ring. Missing values plot as 0 (middle
  * ring) and the table shows the dash instead.
  */
 export function radarRadius(value: number | null, axisMax: number, radius: number): number {
@@ -185,9 +186,9 @@ const CENTER_X = WIDTH / 2;
 const CENTER_Y = 212;
 const RADIUS = 148;
 const LABEL_GAP = 24;
-/** SVG text cannot take a class, so every chart label reads the shared micro token. */
+/** Keep pure-SVG labels on the shared micro type token. */
 const MICRO_PX = `${typeSize("micro")}px`;
-/** Baseline gap between a period label and its ±max line: micro line-height + 2. */
+/** Baseline gap between a period label and its ±max line: micro font size + 2. */
 const AXIS_TICK_OFFSET = typeSize("micro") + 2;
 const RING_STEPS = [25, 50, 75, 100] as const;
 const AXIS_COUNT = RADAR_PERIODS.length;
@@ -231,7 +232,7 @@ type LoadPhase =
 
 export function RadarView(props: VisRenderProps) {
   const uid = createUniqueId();
-  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)", false);
+  const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY, false);
   const [phase, setPhase] = createSignal<LoadPhase>({ status: "loading" });
   const [groupsByPeriod, setGroupsByPeriod] = createSignal<
     Partial<Record<RadarPeriod, readonly SectorGroup[]>>
@@ -450,8 +451,7 @@ export function RadarView(props: VisRenderProps) {
             data-testid="radar-body"
             data-reduced-motion={reducedMotion() ? "true" : "false"}
           >
-            {/* The chart is the hero: it fills the body instead of letterboxing
-                inside a centred 860px column. The table keeps its own scroll. */}
+            {/* The chart fills the body up to its hero-size cap; the table keeps its own scroll. */}
             <Box
               className="flex flex-col gap-2"
               style={{ width: "100%" }}

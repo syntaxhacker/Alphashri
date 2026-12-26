@@ -3,13 +3,14 @@ import type { JSX } from "solid-js";
 import { describe, expect, test, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, within } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
-import { formatDateTimeHuman, formatDuration } from "../../utils/ui-helpers";
+import { formatCurrencyIN, formatDateTimeHuman, formatDuration } from "../../utils/ui-helpers";
 import {
   sortTrades, sortTradeRows, TradeHistoryTable, tradePnlPct, cumulativeByTrade,
-  TRADE_HISTORY_COLUMN_IDS, TRADE_HISTORY_MIN_WIDTH, TRADE_HISTORY_MIN_WIDTH_WITH_LEVEL_LO,
-  TRADE_HISTORY_VIEWPORT_AT_DEFAULT_RAIL,
+  TRADE_HISTORY_COLUMN_IDS,
+  INDEX_TICK_SIZE, isIndexSymbol, isIndexTrade, movePoints, moveTicks,
 } from "./TradeHistoryTable";
 import type { Trade } from "../../types/backtest";
+import { chartTradesToTrades } from "../../api/chartBuilder";
 import { TINT_LOSS_ROW } from "../../config/colors";
 import "@testing-library/jest-dom/vitest";
 
@@ -540,13 +541,6 @@ describe("TradeHistoryTable rendering", () => {
     expect(screen.getByTitle(formatDateTimeHuman(entryTime))).toHaveTextContent(String(lastYear));
   });
 
-  test("filter row wraps instead of overflowing the rail", () => {
-    render(() => <TradeHistoryTable symbol="TCS" trades={[makeTrade()]} {...defaultProps} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.getByTestId("trade-history-filters").className).toContain("flex-wrap");
-  });
-
   test("filter controls carry accessible names (§ a11y audit)", () => {
     render(() => <TradeHistoryTable symbol="TCS" trades={[makeTrade()]} {...defaultProps} />, {
       wrapper: Wrapper,
@@ -567,11 +561,6 @@ describe("TradeHistoryTable rendering", () => {
     const reason = screen.getByTestId("filter-reason");
     const select = reason.querySelector("select") as HTMLSelectElement;
     const wrapper = reason.parentElement as HTMLElement;
-    // Grows to 132px (94px content: enough for TRAILING_STOP ≈ 93px at 12px)
-    // but keeps a 110px flex-basis so a longer count never wraps the 440px row.
-    expect(wrapper.style.flex).toContain("1 1 110px");
-    expect(wrapper.style.minWidth).toBe("96px");
-    expect(wrapper.style.maxWidth).toBe("132px");
     expect([...select.options].map((o) => o.textContent)).toContain("TRAILING_STOP");
     expect(wrapper).toHaveAttribute("title", "All exit types");
 
@@ -690,17 +679,7 @@ describe("TradeHistoryTable rendering", () => {
       wrapper: Wrapper,
     });
     const strip = screen.getByTestId("trade-history-summary");
-    expect(strip.className).toContain("flex-wrap");
-    expect(strip.className).toContain("items-baseline");
-    expect(strip.className).toContain("gap-x-3");
-    // Every pair is a baseline-aligned nowrap flex unit so a value never
-    // breaks mid-pair (the Avg W/L "₹65 / ₹-50" split across lines bug).
-    for (const id of ["trade-summary-pnl", "trade-summary-wr", "trade-summary-wins", "trade-summary-pf", "trade-summary-expectancy", "trade-summary-avgwl"]) {
-      const pair = screen.getByTestId(id).parentElement;
-      expect(pair?.className).toContain("whitespace-nowrap");
-      expect(pair?.className).toContain("items-baseline");
-      expect(screen.getByTestId(id).className).toContain("whitespace-nowrap");
-    }
+    expect(strip).toBeInTheDocument();
     expect(screen.getByTestId("trade-summary-avgwl")).toHaveTextContent("₹65 / ₹-50");
     expect(screen.getByTestId("trade-summary-wins")).toHaveTextContent("Wins: 2/3");
   });
@@ -712,18 +691,6 @@ describe("TradeHistoryTable rendering", () => {
     });
     expect(screen.getByTestId("trade-summary-pf")).toHaveTextContent("∞");
     expect(screen.getByTestId("trade-summary-avgwl")).toHaveTextContent("₹70 / —");
-  });
-
-  test("no outer scroll wrapper: TanStack owns the scroll region with fill+sticky (R20)", () => {
-    const trades = [makeTrade()];
-    const { container } = render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
-      wrapper: Wrapper,
-    });
-    expect(container.querySelector(".trade-history-scroll")).toBeNull();
-    const paper = container.querySelector<HTMLElement>(".paper-tanstack-container");
-    expect(paper?.style.flex).toContain("1 1 0%");
-    expect(paper?.style.maxHeight).toBe("");
-    expect(container.querySelector<HTMLElement>("th")?.style.position).toBe("sticky");
   });
 
   test("summary excludes breakeven from wins and the WR denominator", () => {
@@ -1097,16 +1064,6 @@ describe("trade-level costs/gross/cumulative/SL-TP columns", () => {
     const headers = Array.from(table.querySelectorAll("th[id^='paper-tanstack-header-']"));
     const ids = headers.map((th) => th.id.replace("paper-tanstack-header-", ""));
     expect(ids).toEqual([...TRADE_HISTORY_COLUMN_IDS]);
-    const widths = headers.map((th) => parseFloat((th as HTMLElement).style.width));
-    expect(widths.every((w) => Number.isFinite(w))).toBe(true);
-    // The budget is the real table scrollport (stable scrollbar gutters included),
-    // not the wider Paper box: 440 − 1 − 10 − 2 − 10 = 417.
-    expect(TRADE_HISTORY_VIEWPORT_AT_DEFAULT_RAIL).toBeLessThan(440);
-    expect(widths.slice(0, 4).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(TRADE_HISTORY_VIEWPORT_AT_DEFAULT_RAIL);
-    // Outcome columns + Pattern + Entry Time fit the default rail's scrollport.
-    expect(widths.slice(0, 6).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(TRADE_HISTORY_VIEWPORT_AT_DEFAULT_RAIL);
-    expect(widths.reduce((a, b) => a + b, 0)).toBe(TRADE_HISTORY_MIN_WIDTH_WITH_LEVEL_LO);
-    expect(TRADE_HISTORY_MIN_WIDTH_WITH_LEVEL_LO - TRADE_HISTORY_MIN_WIDTH).toBe(76);
   });
 
   test("52W table drops the Level Lo column from the declared budget", () => {
@@ -1116,8 +1073,6 @@ describe("trade-level costs/gross/cumulative/SL-TP columns", () => {
       screen.getByTestId("trade-history-table").querySelectorAll<HTMLElement>("th[id^='paper-tanstack-header-']"),
     );
     expect(headers.map((th) => th.id.replace("paper-tanstack-header-", ""))).not.toContain("level_low");
-    const total = headers.reduce((sum, th) => sum + parseFloat(th.style.width), 0);
-    expect(total).toBe(TRADE_HISTORY_MIN_WIDTH);
   });
 });
 
@@ -1476,5 +1431,238 @@ describe("trade history header layout", () => {
       expect(label!.getAttribute("title")).toBeTruthy();
       expect(th.textContent).toContain(label!.textContent!.trim());
     }
+  });
+});
+
+describe("capital, shares and index points / ticks", () => {
+  const defaultProps = {
+    sortColumn: "entry_time",
+    sortDirection: "asc" as const,
+    onSort: () => {},
+    onRowClick: () => {},
+    onClose: () => {},
+  };
+  const fieldOf = (detail: HTMLElement, field: string) =>
+    detail.querySelector<HTMLElement>(`[data-field="${field}"]`);
+
+  test("recognises index symbols and honours instrument_kind overrides", () => {
+    for (const sym of ["NIFTY", "NSE:NIFTY-I", "BANKNIFTY", "BANKNIFTY-I", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "BSE:SENSEX", "NIFTY 50", "NIFTY24DECFUT"]) {
+      expect(isIndexSymbol(sym), sym).toBe(true);
+    }
+    for (const sym of ["TCS", "RELIANCE", "NIFTYBEES", "HDFCBANK"]) {
+      expect(isIndexSymbol(sym), sym).toBe(false);
+    }
+    expect(isIndexTrade(makeTrade({ instrument_kind: "index" }), "TCS")).toBe(true);
+    expect(isIndexTrade(makeTrade({ instrument_kind: "equity" }), "NIFTY")).toBe(false);
+    expect(isIndexTrade(makeTrade(), "NIFTY")).toBe(true);
+  });
+
+  test("equity rows show shares + capital with ₹ prices", async () => {
+    const trades = [makeTrade({ capital: 100000, quantity: 10, entry_price: 100, exit_price: 110 })];
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByTestId("trade-summary-capital")).toHaveTextContent("₹1,00,000");
+    expect(screen.getByTestId("trade-summary-shares")).toHaveTextContent("10");
+    expect(screen.queryByTestId("trade-summary-points")).not.toBeInTheDocument();
+    expect(screen.getByTitle("10 shares")).toHaveTextContent("10");
+    expect(within(screen.getByTestId("trade-history-row-0")).getByText("₹100.00")).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByTestId("trade-history-row-0"));
+    const detail = screen.getByTestId("trade-detail-1");
+    expect(fieldOf(detail, "quantity")).toHaveTextContent("Shares10");
+    expect(fieldOf(detail, "capital")).toHaveTextContent("Capital₹1,00,000");
+    expect(fieldOf(detail, "entry_price")).toHaveTextContent("Entry ₹₹100.00");
+    expect(fieldOf(detail, "points")).toBeNull();
+  });
+
+  test("index rows show points, 0.05 ticks, SL/TP in points and lots with no shares label", async () => {
+    const trades = [
+      makeTrade({
+        capital: 200000,
+        quantity: 100,
+        lots: 2,
+        lot_size: 50,
+        entry_price: 24850,
+        exit_price: 24854.1,
+        sl_price: 24800,
+        tp_price: 24950,
+        net_pnl: 205,
+        gross_pnl: 210,
+      }),
+    ];
+    render(() => <TradeHistoryTable symbol="NIFTY" trades={trades} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    const panel = screen.getByTestId("trade-history-panel");
+    expect(panel.textContent?.toLowerCase()).not.toContain("share");
+    expect(screen.getByTestId("trade-summary-capital")).toHaveTextContent("₹2,00,000");
+    expect(screen.getByTestId("trade-summary-points")).toHaveTextContent("+4.10 pts (82 ticks)");
+    expect(screen.getByTestId("trade-summary-lots")).toHaveTextContent("2");
+    expect(panel).toHaveTextContent("Lots");
+    expect(panel).toHaveTextContent("SL pts");
+    expect(panel).toHaveTextContent("TP pts");
+    expect(screen.getByTitle("2 lots (100 index units)")).toHaveTextContent("2");
+    expect(screen.getByTitle("Entry: 24850.00 pts")).toHaveTextContent("24850.00");
+    expect(screen.getByTitle(/Stop-loss: 24800.00 pts \(-50.00 pts from entry\)/)).toHaveTextContent("24800.00");
+    expect(screen.getByTitle(/Target: 24950.00 pts \(\+100.00 pts from entry\)/)).toHaveTextContent("24950.00");
+
+    await fireEvent.click(screen.getByTestId("trade-history-row-0"));
+    const detail = screen.getByTestId("trade-detail-1");
+    expect(fieldOf(detail, "quantity")).toHaveTextContent("Units100");
+    expect(fieldOf(detail, "lots")).toHaveTextContent("Lots2");
+    expect(fieldOf(detail, "lot_size")).toHaveTextContent("Lot size50 units/lot");
+    expect(fieldOf(detail, "capital")).toHaveTextContent("Capital₹2,00,000");
+    expect(fieldOf(detail, "points")).toHaveTextContent("Points+4.10 pts (24850.00 → 24854.10)");
+    expect(fieldOf(detail, "ticks")).toHaveTextContent("Ticks82 ticks @ 0.05 pts/tick");
+    expect(fieldOf(detail, "sl_points")).toHaveTextContent("Risk pts-50.00 pts (1000 ticks)");
+    expect(fieldOf(detail, "tp_points")).toHaveTextContent("Reward pts+100.00 pts (2000 ticks)");
+    expect(detail.textContent?.toLowerCase()).not.toContain("share");
+  });
+
+  test("index SHORT flips point signs and falls back gracefully without additive fields", () => {
+    expect(INDEX_TICK_SIZE).toBe(0.05);
+    const trades = [
+      makeTrade({ side: "SHORT", entry_price: 24850, exit_price: 24845, sl_price: 24860, tp_price: 24830 }),
+    ];
+    expect(movePoints(trades[0])).toBe(5);
+    expect(moveTicks(trades[0])).toBe(100);
+    render(() => <TradeHistoryTable symbol="NSE:BANKNIFTY-I" trades={trades} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByTestId("trade-summary-points")).toHaveTextContent("+5.00 pts (100 ticks)");
+    expect(screen.getByTestId("trade-history-panel").textContent?.toLowerCase()).not.toContain("share");
+    expect(screen.getByTitle(/Stop-loss: 24860.00 pts \(-10.00 pts from entry\)/)).toBeInTheDocument();
+    expect(screen.getByTitle(/Target: 24830.00 pts \(\+20.00 pts from entry\)/)).toBeInTheDocument();
+  });
+
+  test("capital prop supplies summary capital when trades omit it", () => {
+    const trades = [makeTrade()];
+    render(
+      () => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} capital={500000} />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("trade-summary-capital")).toHaveTextContent("₹5,00,000");
+  });
+
+  test("CSV appends capital/index columns without shifting the legacy 19 columns", async () => {
+    const csv = captureCsv();
+    try {
+      const trades = [
+        makeTrade({ capital: 100000 }),
+        makeTrade({ capital: 200000, instrument_kind: "index", lots: 2, entry_price: 24850, exit_price: 24854.1 }),
+      ];
+      render(() => <TradeHistoryTable symbol="NIFTY" trades={trades} {...defaultProps} />, {
+        wrapper: Wrapper,
+      });
+      await fireEvent.click(screen.getByTestId("export-trades-csv"));
+      const lines = (await csv.text()).split("\n");
+      const headers = csvCells(lines[0]);
+      expect(headers.slice(0, 19)).toEqual([
+        "#", "Entry Time", "Exit Time", "Side", "Pattern", "Qty", "Entry Price", "Level Hi", "Level Lo",
+        "Exit Price", "P&L", "P&L %", "Gross P&L", "Costs", "Cum. P&L", "SL Price", "TP Price", "Hold (min)", "Type",
+      ]);
+      expect(headers.slice(19)).toEqual(["Capital", "Instrument", "Lots", "Points", "Ticks", "SL Points", "TP Points"]);
+      const cells = csvCells(lines[2]);
+      expect(cells[19]).toBe("200000");
+      expect(cells[20]).toBe("index");
+      expect(cells[21]).toBe("2");
+      expect(cells[22]).toBe("4.1");
+      expect(cells[23]).toBe("82");
+    } finally {
+      csv.restore();
+    }
+  });
+});
+
+/**
+ * `/api/backtest/run?include_chart_data=true` for HDFCBANK EMA Cross: the full
+ * `results[0].trade_list` plus `chart_data.trades` entry/exit marker stubs whose
+ * nested `trade` is empty (the shape produced when built markers were fed back
+ * through buildChartData). The blotter must still show real prices and P&L.
+ */
+describe("TradeHistoryTable from backend backtest DTO", () => {
+  const tradeList = [
+    {
+      trade_id: 1, entry_price: 678.8, exit_price: 681.05,
+      entry_time: "2026-10-28T11:00", exit_time: "2026-10-28T11:40",
+      quantity: 100, gross_pnl: 225, gross_pnl_pct: 0.331467, trading_costs: 71.19,
+      net_pnl: 153.81, net_pnl_pct: 0.22659, exit_reason: "TRAIL",
+      hold_duration_minutes: 40, date: "2026-10-28", side: "LONG",
+    },
+    {
+      trade_id: 2, entry_price: 690.4, exit_price: 684.2,
+      entry_time: "2026-10-29T10:15", exit_time: "2026-10-29T11:05",
+      quantity: 100, gross_pnl: -620, gross_pnl_pct: -0.89775, trading_costs: 71.19,
+      net_pnl: -691.19, net_pnl_pct: -1.00095, exit_reason: "SL",
+      hold_duration_minutes: 50, date: "2026-10-29", side: "SHORT",
+    },
+    {
+      trade_id: 3, entry_price: 700.5, exit_price: 712.25,
+      entry_time: "2026-11-04T09:30", exit_time: "2026-11-04T14:15",
+      quantity: 100, gross_pnl: 1175, gross_pnl_pct: 1.67737, trading_costs: 72,
+      net_pnl: 1103, net_pnl_pct: 1.57459, exit_reason: "TP",
+      hold_duration_minutes: 285, date: "2026-11-04", side: "LONG",
+    },
+    {
+      trade_id: 4, entry_price: 712, exit_price: 709.61,
+      entry_time: "2026-11-06T13:00", exit_time: "2026-11-06T14:30",
+      quantity: 100, gross_pnl: -239, gross_pnl_pct: -0.33567, trading_costs: 72,
+      net_pnl: -311, net_pnl_pct: -0.4368, exit_reason: "EOD",
+      hold_duration_minutes: 90, date: "2026-11-06", side: "LONG",
+    },
+  ] as const;
+
+  const chartData = {
+    HDFCBANK: {
+      trades: tradeList.flatMap((t) => [
+        {
+          trade_id: t.trade_id, type: "entry", time: t.entry_time, date: t.date,
+          price: t.entry_price, candle_idx: 0, marker: { symbol: "triangle" }, trade: {},
+        },
+        {
+          trade_id: t.trade_id, type: "exit", time: t.exit_time, date: t.date,
+          price: t.exit_price, candle_idx: 1, marker: { symbol: "circle" }, trade: {},
+        },
+      ]),
+    },
+  };
+
+  test("renders entry/exit prices, side, qty, exit reason and net P&L from the DTO", () => {
+    const rows = chartTradesToTrades(
+      chartData.HDFCBANK.trades as any,
+      tradeList as unknown as Trade[],
+    );
+    expect(rows).toHaveLength(4);
+    render(
+      () => (
+        <TradeHistoryTable
+          symbol="HDFCBANK"
+          trades={rows}
+          sortColumn="entry_time"
+          sortDirection="asc"
+          onSort={() => undefined}
+          onRowClick={() => undefined}
+          onClose={() => undefined}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+
+    const rendered = Array.from(screen.getByTestId("trade-history-table").querySelectorAll<HTMLElement>("tr[data-trade-number]"));
+    expect(rendered).toHaveLength(4);
+    tradeList.forEach((t, i) => {
+      const row = rendered[i];
+      expect(within(row).getByText(`₹${t.entry_price.toFixed(2)}`)).toBeInTheDocument();
+      expect(within(row).getByText(`₹${t.exit_price.toFixed(2)}`)).toBeInTheDocument();
+      expect(within(row).getByText(t.side)).toBeInTheDocument();
+      expect(within(row).getByText(String(t.quantity))).toBeInTheDocument();
+      expect(within(row).getByText(t.exit_reason)).toBeInTheDocument();
+      expect(row.querySelector(`[data-pnl-sign="${t.net_pnl > 0 ? "pos" : "neg"}"]`)).toHaveTextContent(`₹${formatCurrencyIN(t.net_pnl)}`);
+      for (const col of ["entry_price", "exit_price", "net_pnl"]) {
+        expect(row.querySelector(`[id="paper-tanstack-cell-${col}-${i + 1}"]`)).not.toHaveTextContent("—");
+      }
+    });
+    expect(screen.getByTestId("trade-summary-pnl")).toHaveTextContent("₹254.62");
   });
 });

@@ -10,10 +10,9 @@ import {
   createSignal,
   on,
   onCleanup,
-  onMount,
   untrack,
 } from "solid-js";
-import { Box, SegmentedControl, Text, ToolbarRow, typeSize } from "@/ui";
+import { Box, SegmentedControl, Text, ToolbarRow, typeSize, useMediaQuery } from "@/ui";
 import { escapeHtml } from "@/utils/html";
 import { EChartsHost } from "@/components/charts/EChartsHost";
 import {
@@ -28,9 +27,9 @@ import {
 import { CURRENCIES, type CurrencyCode } from "@/config/currency";
 import type { SectorFlowAggregateRow } from "./marketTreemap";
 import type { VisRenderProps } from "./MarketMapView";
-import { VIS_EMPTY_CLASS } from "./vis/VisFrame";
+import { VisEmpty } from "./vis/VisFrame";
 import type { MarketRow } from "@/types/marketScreener";
-import { prefersReducedMotion } from "@/pages/options-replay/replayMotion";
+import { REDUCED_MOTION_QUERY } from "@/utils/motion";
 import { formatSignedPct, isFiniteNumber as finite, medianFinite, robustScaleMax } from "./vis/visScale";
 import {
   FLOW_REORDER_MS,
@@ -43,7 +42,7 @@ export const UNCLASSIFIED_SECTOR = "Unclassified";
 
 export interface SectorFlowGroup {
   sector: string;
-  /** Aggregate member count when the backend ships one; never recomputed. */
+  /** Backend aggregate count or filtered post-skip group size; null when unavailable. */
   members: number | null;
   turnover: number;
   signedTurnover: number;
@@ -574,17 +573,8 @@ export function MarketFlowView(
   const currency = (): CurrencyCode => props.currency ?? "INR";
   // Session-only mode (BarRace / Sector52W precedent): no store, no URL.
   const [mode, setMode] = createSignal<MoneyFlowMode>(props.initialMode ?? "net");
-  // Live OS preference: a mid-session change must stop tweens on the next
-  // update, so listen to the media query instead of sampling it once.
-  const [systemReducedMotion, setSystemReducedMotion] = createSignal(prefersReducedMotion());
-  onMount(() => {
-    if (props.reducedMotion !== undefined) return;
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const onChange = () => setSystemReducedMotion(media.matches);
-    media.addEventListener?.("change", onChange);
-    onCleanup(() => media.removeEventListener?.("change", onChange));
-  });
+  // Live OS preference: a mid-session change must stop tweens on the next update.
+  const systemReducedMotion = useMediaQuery(REDUCED_MOTION_QUERY, false);
   const reducedMotion = (): boolean => props.reducedMotion ?? systemReducedMotion();
   const meta = createMemo(() => MONEY_FLOW_MODE_META[mode()]);
   // Unfiltered: universe-level aggregates. Filtered (left rail active):
@@ -754,11 +744,7 @@ export function MarketFlowView(
       <Show
         when={groups().length > 0}
         fallback={
-          <Box className={VIS_EMPTY_CLASS} data-testid="market-flow-empty">
-            <Text span size="sm" c={VIZ_MUTED}>
-              No sector data in the current filter.
-            </Text>
-          </Box>
+          <VisEmpty message="No sector data in the current filter." testId="market-flow-empty" />
         }
       >
         <Box className="mf-flow flex-1 min-w-0 min-h-0 p-3" data-testid="market-flow-layout">

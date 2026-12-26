@@ -17,6 +17,7 @@ export type BacktestStateGetter = () => {
   tradeHistory: Trade[] | null;
   tradeHistorySymbol: string | null;
   tradeHistoryBySymbol: Map<string, Trade[]>;
+  results?: any[] | null;
 };
 
 export type BacktestStateSetter = (patch: Record<string, any>) => void;
@@ -119,9 +120,17 @@ export function projectTradeHistory(s: ChartState): TradeHistoryProjection {
   };
 }
 
-function tradesFor(data: SymbolChartData): Trade[] {
+function tradesFor(data: SymbolChartData, fallbackTrades?: Trade[]): Trade[] {
   const markers = Array.isArray(data.trades) ? data.trades : [];
-  return markers.length > 0 ? chartTradesToTrades(markers) : [];
+  if (markers.length === 0) return [];
+  return fallbackTrades
+    ? chartTradesToTrades(markers, fallbackTrades)
+    : chartTradesToTrades(markers);
+}
+
+function canonicalTrades(s: ChartState): Trade[] | undefined {
+  const list = (s.results?.[0] as { trade_list?: unknown } | undefined)?.trade_list;
+  return Array.isArray(list) ? (list as Trade[]) : undefined;
 }
 
 /**
@@ -166,7 +175,7 @@ export function createChartActions(getState: BacktestStateGetter, setState: Back
       const converted = toSymbolChartData(symbol, data);
       newChartData.set(symbol, converted);
       // Every symbol keeps its own trades: no last-symbol-wins overwrite.
-      const trades = tradesFor(converted);
+      const trades = tradesFor(converted, canonicalTrades(s));
       tradeHistoryBySymbol.set(symbol, trades);
       if (trades.length > 0) lastWithTrades = symbol;
     }
@@ -183,7 +192,7 @@ export function createChartActions(getState: BacktestStateGetter, setState: Back
     const newChartData = new Map(s.chartData);
     newChartData.set(symbol, converted);
     const tradeHistoryBySymbol = new Map(s.tradeHistoryBySymbol);
-    const trades = tradesFor(converted);
+    const trades = tradesFor(converted, canonicalTrades(s));
     tradeHistoryBySymbol.set(symbol, trades);
     setState({
       chartData: newChartData,

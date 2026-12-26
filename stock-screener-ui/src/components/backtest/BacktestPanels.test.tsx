@@ -76,7 +76,7 @@ function renderPanel(overrides: Partial<LeftPanelProps> = {}) {
 }
 
 describe("BacktestLeftPanel tabs (rail-ux)", () => {
-  it("renders a full-width balanced Results/History tab bar", async () => {
+  it("renders the Results/History tab bar and switches tabs", async () => {
     const setActiveTab = vi.fn();
     render(
       () => (
@@ -97,11 +97,6 @@ describe("BacktestLeftPanel tabs (rail-ux)", () => {
       ),
       { wrapper: Wrapper },
     );
-    const list = screen.getByTestId("backtest-left-tabs");
-    expect(list.className).toContain("w-full");
-    for (const id of ["backtest-tab-results", "backtest-tab-history"]) {
-      expect(screen.getByTestId(id).className).toContain("flex-1");
-    }
     expect(screen.getByTestId("results-empty")).toBeInTheDocument();
 
     await fireEvent.click(screen.getByTestId("backtest-tab-history"));

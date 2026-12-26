@@ -703,4 +703,154 @@ describe("BacktestSummary", () => {
     expect(screen.getByTestId("summary-net-pnl")).toHaveTextContent("+₹25.0K");
     expect(screen.getByTestId("summary-trades")).toHaveTextContent("100");
   });
+
+  it("shows capital and index points/ticks/lots when totals carry them", () => {
+    render(
+      () => (
+        <BacktestSummary
+          totals={{
+            ...mockTotals,
+            capital: 100000,
+            instrument_kind: "index",
+            total_points: 4.1,
+            total_ticks: 82,
+            total_lots: 2,
+          }}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("summary-capital")).toHaveTextContent("Capital: ₹1.0L");
+    expect(screen.getByTestId("summary-index-points")).toHaveTextContent("+4.10 pts · 82 ticks · 2 lots");
+    expect(screen.queryByTestId("summary-capital-strip")).not.toBeNull();
+  });
+
+  it("omits the capital/index strip on legacy totals", () => {
+    render(() => <BacktestSummary totals={mockTotals} />, { wrapper: Wrapper });
+    expect(screen.queryByTestId("summary-capital-strip")).toBeNull();
+    expect(screen.queryByTestId("summary-capital")).toBeNull();
+    expect(screen.queryByTestId("summary-index-points")).toBeNull();
+  });
+});
+
+describe("BacktestSummary vs Buy & Hold strip", () => {
+  const mockTotals = {
+    net_pnl: 15000,
+    net_pnl_pct: 2.5,
+    total_costs: 2500,
+    win_rate: 65.5,
+    trades: 42,
+  };
+  const holdBenchmark = {
+    net_pnl: 10000,
+    pct_return: 1.5,
+    positive_symbols: 2,
+    total_symbols: 3,
+    per_symbol: [],
+    capital_basis: "fixed_qty: 100 shares/symbol; costs via calculate_trading_costs",
+  };
+
+  it("renders strategy, hold, delta and beat_hold when benchmark beats hold", () => {
+    render(
+      () => <BacktestSummary totals={{ ...mockTotals, buy_hold: holdBenchmark }} />,
+      { wrapper: Wrapper },
+    );
+    const strip = screen.getByTestId("summary-buy-hold-strip");
+    expect(strip).toBeInTheDocument();
+    expect(strip).toHaveAttribute("data-beat-hold", "true");
+    expect(strip).toHaveTextContent("Strategy vs Buy & Hold");
+    expect(strip).toHaveTextContent("Beat Buy & Hold");
+    expect(screen.getByTestId("summary-buy-hold-strategy")).toHaveTextContent("+₹15.0K");
+    expect(screen.getByTestId("summary-buy-hold-net-pnl")).toHaveTextContent("+₹10.0K");
+    expect(screen.getByTestId("summary-buy-hold-pct")).toHaveTextContent("+1.5%");
+    expect(screen.getByTestId("summary-buy-hold-delta")).toHaveTextContent("+₹5.0K");
+    expect(screen.getByTestId("summary-buy-hold-basis")).toHaveTextContent("100 shares/symbol");
+  });
+
+  it("marks beat_hold false and shows the negative delta when strategy trails hold", () => {
+    render(
+      () => (
+        <BacktestSummary
+          totals={{ ...mockTotals, net_pnl: 5000, buy_hold: holdBenchmark }}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    const strip = screen.getByTestId("summary-buy-hold-strip");
+    expect(strip).toHaveAttribute("data-beat-hold", "false");
+    expect(strip).toHaveTextContent("Trail Buy & Hold");
+    expect(screen.getByTestId("summary-buy-hold-delta")).toHaveTextContent("₹-5.0K");
+  });
+
+  it("omits the strip on legacy payloads without buy_hold", () => {
+    render(() => <BacktestSummary totals={mockTotals} />, { wrapper: Wrapper });
+    expect(screen.queryByTestId("summary-buy-hold-strip")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("summary-buy-hold-delta")).not.toBeInTheDocument();
+  });
+});
+
+describe("BacktestSummary portfolio alpha detail", () => {
+  const portfolioDetail = {
+    strategy: "dd_dip_band",
+    config: { days: 2190, lookback_peak: 120 },
+    stats: { sharpe: 2.09, max_drawdown_pct: -11.18 },
+    equity_curve: [
+      { date: "2020-01-01", equity: 1000000, exposure: 1 },
+      { date: "2023-01-01", equity: 1500000, exposure: 0 },
+      { date: "2026-01-01", equity: 29238955, exposure: 1 },
+    ],
+    portfolio_trades: [
+      { date: "2023-01-01", action: "CASH_SWITCH", exposure: 0 },
+      { date: "2023-02-01", action: "REENTER", exposure: 1 },
+    ],
+    per_symbol: [
+      { symbol: "RELIANCE", net_pnl: 1200000, contribution_pct: 6.24 },
+      { symbol: "TCS", net_pnl: 720000, contribution_pct: 3.74 },
+    ],
+  };
+  const totals = {
+    net_pnl: 19238955,
+    gross_pnl: 19300000,
+    total_costs: 61045,
+    win_rate: 58.4,
+    trades: 412,
+    pf: 1.85,
+    sharpe_ratio: 2.09,
+    max_drawdown: { abs_inr: 112000, pct: -11.18, peak_inr: 1000000 },
+    buy_hold: {
+      net_pnl: 15096347,
+      pct_return: 301.93,
+      positive_symbols: 44,
+      total_symbols: 50,
+      per_symbol: [],
+      capital_basis: "equal-weight NIFTY50 basket",
+    },
+    portfolio_detail: portfolioDetail,
+  };
+
+  it("shows totals, buy-hold delta, equity curve, exposure switches and per-symbol contributions", () => {
+    render(() => <BacktestSummary totals={totals} />, { wrapper: Wrapper });
+
+    expect(screen.getByTestId("summary-net-pnl")).toHaveTextContent("+₹19239.0K");
+    expect(screen.getByTestId("summary-wr")).toHaveTextContent("58%");
+    expect(screen.getByTestId("summary-pf")).toHaveTextContent("1.9");
+    const strip = screen.getByTestId("summary-buy-hold-strip");
+    expect(strip).toHaveAttribute("data-beat-hold", "true");
+    expect(screen.getByTestId("summary-buy-hold-net-pnl")).toHaveTextContent("+₹15096.3K");
+    expect(screen.getByTestId("summary-buy-hold-delta")).toHaveTextContent("+₹4142.6K");
+
+    const section = screen.getByTestId("summary-portfolio-section");
+    expect(section).toHaveTextContent("Sharpe 2.09");
+    expect(section).toHaveTextContent("1 cash switch");
+    expect(section).toHaveTextContent("3 sessions");
+    expect(screen.getByTestId("portfolio-equity-path")).toHaveAttribute("points");
+    expect(screen.getByTestId("portfolio-row-RELIANCE")).toHaveTextContent("+₹1200.0K");
+    expect(screen.getByTestId("portfolio-row-RELIANCE")).toHaveTextContent("+6.2%");
+    expect(screen.getByTestId("portfolio-row-TCS")).toBeInTheDocument();
+  });
+
+  it("accepts an explicit portfolioDetail prop and omits the section on single-stock runs", () => {
+    render(() => <BacktestSummary totals={{ net_pnl: 100, trades: 1 }} />, { wrapper: Wrapper });
+    expect(screen.queryByTestId("summary-portfolio-section")).not.toBeInTheDocument();
+  });
 });

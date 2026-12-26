@@ -34,6 +34,7 @@ import { fetchWithAuth } from "@/state/auth";
 import { API_ENDPOINTS } from "@/api/config";
 import type { SectorCorrelationResponse } from "@/api/sectorCorrelation";
 import type { VisRenderProps } from "./MarketMapView";
+import { isFiniteNumber } from "./vis/visScale";
 
 export const CORRELATION_LOOKBACK_DAYS = 90;
 const CELL_SIZE = 48;
@@ -50,9 +51,6 @@ type LoadPhase =
   | { status: "ready"; data: CorrelationMatrixData }
   | { status: "empty" }
   | { status: "error"; message: string };
-
-const isFiniteNumber = (value: unknown): value is number =>
-  typeof value === "number" && Number.isFinite(value);
 
 /**
  * The matrix rows and `sector_names` come from the same backend computation;

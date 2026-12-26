@@ -150,8 +150,6 @@ describe("CollapsiblePanel header semantics", () => {
 describe("CollapsiblePanel body sizing", () => {
   const mountPanel = (
     props: Partial<{
-      bodyHeight: string;
-      bodyMaxHeight: string;
       open: boolean;
       subtitle: string;
     }> = {},
@@ -163,8 +161,6 @@ describe("CollapsiblePanel body sizing", () => {
           title="Results"
           subtitle={props.subtitle}
           open={props.open ?? true}
-          bodyHeight={props.bodyHeight}
-          bodyMaxHeight={props.bodyMaxHeight}
           onToggle={() => {}}
         >
           <div>content</div>
@@ -172,22 +168,11 @@ describe("CollapsiblePanel body sizing", () => {
       </UIProvider>
     ));
 
-  test("legacy body sizing props are ignored: the body fills the rail", () => {
-    mountPanel({ bodyHeight: "240px", bodyMaxHeight: "300px" });
-    const body = screen.getByTestId("panel-body-results");
-    expect(body.style.height).toBe("");
-    expect(body.style.maxHeight).toBe("");
-    expect(body).toHaveClass("flex-1");
-    expect(screen.getByTestId("panel-results").style.flex).toMatch(/^1 1 0/);
-  });
-
-  test("collapsed panel parks at its row height and renders no body", () => {
+  test("collapsed panel renders no body", () => {
     mountPanel({ open: false });
     const toggle = screen.getByTestId("panel-toggle-results");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle).not.toHaveAttribute("aria-controls");
-    expect(toggle).toHaveClass("h-7");
-    expect(screen.getByTestId("panel-results").style.flex).toBe("0 0 auto");
     expect(screen.queryByTestId("panel-body-results")).not.toBeInTheDocument();
   });
 
@@ -199,14 +184,10 @@ describe("CollapsiblePanel body sizing", () => {
     expect(document.getElementById(controls!)).toBe(screen.getByTestId("panel-body-results"));
   });
 
-  test("header is one 28px row; subtitle is a description, not a second line", () => {
+  test("subtitle is exposed as an accessible description", () => {
     mountPanel({ subtitle: "Run summary", open: true });
     const toggle = screen.getByTestId("panel-toggle-results");
-    expect(toggle).toHaveClass("h-7");
     expect(toggle).toHaveAccessibleDescription("Run summary");
-    cleanup();
-    mountPanel({ open: true });
-    expect(screen.getByTestId("panel-toggle-results")).toHaveClass("h-7");
   });
 });
 

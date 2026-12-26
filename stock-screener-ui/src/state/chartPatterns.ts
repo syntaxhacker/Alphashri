@@ -107,6 +107,37 @@ export function isLiveUniverse(value: string | null | undefined): boolean {
   return v === LIVE_UNIVERSE || v === "live intraday";
 }
 
+/**
+ * Admissible universe for URL adoption and `/scan` auto-submission. Before the
+ * registry loads (`universes.length === 0`) gating is deferred; once loaded,
+ * unknown ids must fall back to the backend default instead of being hydrated
+ * and POSTed (422). `custom`, `live` and the `all` legacy alias are client-side
+ * / backend-normalised scopes with no registry pill of their own.
+ */
+export function isKnownPatternUniverse(
+  universe: string | null | undefined,
+  universes: readonly { id: string }[],
+  defaultUniverse?: string | null,
+): boolean {
+  const value = universe?.trim();
+  if (!value) return false;
+  if (
+    value === CUSTOM_UNIVERSE ||
+    value === "all" ||
+    isLiveUniverse(value) ||
+    isUsPatternUniverse(value) ||
+    isUsaPatternUniverse(value)
+  ) {
+    return true;
+  }
+  const registered = universes.filter((u) => u.id !== LIVE_UNIVERSE);
+  if (registered.length === 0) return true;
+  return (
+    registered.some((u) => u.id === value) ||
+    (!!defaultUniverse && defaultUniverse === value)
+  );
+}
+
 /** Live-loop health snapshot (`GET /api/chart-patterns/live/status`); fields null/0 until the first poll. */
 export interface LiveLoopStatus {
   enabled?: boolean | null;
@@ -1250,9 +1281,20 @@ async function loadCatalogImpl(force: boolean): Promise<void> {
     const universesWithLive = apiUniverses.some((u) => u.id === LIVE_UNIVERSE)
       ? apiUniverses
       : [...apiUniverses, { id: LIVE_UNIVERSE, label: "Live Intraday", count: 0 }];
+    // A bogus URL universe (?universe=banana) is replaced by the backend
+    // default once the registry arrives, so no trailing load or auto-scan
+    // ever carries an unregistered id.
+    const defaultUniverse = universes.default || state.defaultUniverse;
+    const requestedUniverse = state.universe || defaultUniverse;
+    const initialUniverse = isKnownPatternUniverse(
+      requestedUniverse,
+      universesWithLive,
+      defaultUniverse,
+    )
+      ? requestedUniverse
+      : (defaultUniverse || universesWithLive[0]?.id || "");
     // Initial load into live (e.g. ?universe=live&timeframe=1D preseeded by
     // the URL sync): same 1D-primary fallback as selecting the pill.
-    const initialUniverse = state.universe || universes.default;
     const liveFallback =
       initialUniverse === LIVE_UNIVERSE
         ? liveTimeframeFallback(selected, primary, timeframes)
@@ -1264,7 +1306,7 @@ async function loadCatalogImpl(force: boolean): Promise<void> {
       // The catalog may have moved/validated the primary: clamp against it.
       lookbackBars: clampedLookbackFor(liveFallback?.timeframe ?? primary, state.lookbackBars, timeframes),
       universes: universesWithLive,
-      defaultUniverse: universes.default || state.defaultUniverse,
+      defaultUniverse,
       universe: initialUniverse,
       patterns: catalog.patterns,
       families: catalog.families,
@@ -1299,7 +1341,7 @@ async function loadCatalogImpl(force: boolean): Promise<void> {
     resultsAlreadySettled ? Promise.resolve() : loadResults({ offset: 0 }),
     loadActiveJobs(),
   ]);
-  if (generation === catalogGeneration) maybeAutoScan();
+  if (generation === catalogGeneration) maybeAutoScan(true);
 }
 
 /**
@@ -1920,14 +1962,24 @@ export function patternUniverseScope(universe: string | null | undefined): strin
  * in flight and at most once per combination this session.
  * Only universe/timeframe transitions call this; filter-only changes never do.
  */
-function maybeAutoScan(): void {
+function maybeAutoScan(fromCatalogLoad = false): void {
   if (state.scanning) return;
+  // A catalog bootstrap is still loading the universe registry: defer early
+  // auto-scans (e.g. from URL hydration) so loadCatalog can replace a bogus
+  // universe with the backend default before any /scan is submitted.
+  if (!fromCatalogLoad && state.universes.length === 0 && inFlightCatalogs.size > 0) return;
   // A just-failed load (e.g. results timeout) owns the surface: auto-scan
   // would patch `error: null` at scan start and erase the error + Retry
   // before they can be seen. Explicit user scans still clear it themselves.
   if (state.error) return;
   const { universe, timeframe } = state;
   if (!universe || !timeframe) return;
+  if (
+    state.universes.length > 0 &&
+    !isKnownPatternUniverse(universe, state.universes, state.defaultUniverse)
+  ) {
+    return;
+  }
   // USA-alias universes have no backend scan universe (pinned 422): never
   // auto-submit — this is the single guard for both the `loadCatalog` and
   // `reloadSelection` auto-scan paths, which both funnel through here. US
@@ -1942,13 +1994,16 @@ function maybeAutoScan(): void {
   if (universe === LIVE_UNIVERSE) return;
   // Results are present and fresh: nothing to refresh.
   if (state.results.length > 0 && !isScanStale()) return;
-  // Empty under a restrictive filter is filter-caused, not a missing scan.
+  // Empty under a restrictive filter is filter-caused only when this combo
+  // already has a fresh completed scan: with no scan (or a stale one), zero
+  // rows cannot be blamed on result-side filters such as `direction`, which
+  // never reach /scan, so the initial auto-scan must still run.
   // In a custom scope the symbols ARE the scope (not a narrowing filter), so
   // they must not suppress the scan of that scope.
   const restrictive = custom
     ? hasRestrictiveFilter({ ...state.filters, symbols: [] })
     : hasRestrictiveFilter(state.filters);
-  if (state.results.length === 0 && restrictive) return;
+  if (state.results.length === 0 && restrictive && !isScanStale()) return;
   const active = state.job;
   const activeForCombo =
     !!active &&
@@ -2102,6 +2157,13 @@ async function triggerScanImpl(
     patch({
       error: "Live Intraday updates automatically during market hours — scanning is not available for this scope.",
     });
+    return;
+  }
+  if (
+    state.universes.length > 0 &&
+    !isKnownPatternUniverse(universe, state.universes, state.defaultUniverse)
+  ) {
+    patch({ error: `Unknown universe '${universe}' — pick a registered universe.` });
     return;
   }
   patch({ error: null });
@@ -2504,19 +2566,26 @@ function liveTimeframeFallback(
 
 /** Switch universe and reload results/summary; clears the open symbol detail. */
 export function selectUniverse(universe: string): void {
+  // Once the registry is loaded, an unknown id (?universe=banana) resolves to
+  // the backend default so hydration never queries or auto-scans a 422 scope.
+  const resolvedUniverse =
+    state.universes.length > 0 &&
+    !isKnownPatternUniverse(universe, state.universes, state.defaultUniverse)
+      ? (state.defaultUniverse || state.universe)
+      : universe;
   // No-op first: re-selecting the active preset must not wipe the open detail.
   // Re-selecting `custom` is allowed (it may need a reload after clearing).
-  if (universe === state.universe && universe !== CUSTOM_UNIVERSE) return;
+  if (resolvedUniverse === state.universe && resolvedUniverse !== CUSTOM_UNIVERSE) return;
   // Preset scopes are not symbol-scoped; entering custom keeps the current set.
-  const symbols = universe === CUSTOM_UNIVERSE ? state.filters.symbols : [];
+  const symbols = resolvedUniverse === CUSTOM_UNIVERSE ? state.filters.symbols : [];
   // Entering live from a 1D primary: fall back to 5m (see helper). The patch
   // below carries both changes, so the reload queries 5m in one pass.
-  const enteringLive = universe === LIVE_UNIVERSE && state.universe !== LIVE_UNIVERSE;
+  const enteringLive = resolvedUniverse === LIVE_UNIVERSE && state.universe !== LIVE_UNIVERSE;
   const liveFallback = enteringLive
     ? liveTimeframeFallback(state.selectedTimeframes, state.timeframe, state.timeframes)
     : null;
   patch({
-    universe,
+    universe: resolvedUniverse,
     ...liveFallback,
     // The 5m fallback moves the primary: clamp lookback to the 5m cap in the
     // same patch so the reload never carries an over-cap value for 5m.

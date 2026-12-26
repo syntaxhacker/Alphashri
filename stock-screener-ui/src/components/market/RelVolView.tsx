@@ -27,7 +27,7 @@ import { formatCurrencyCompact, formatNumberIN } from "@/utils/ui-helpers";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
-import { VIS_EMPTY_CLASS, VisFrame, VisTitle } from "./vis/VisFrame";
+import { VisEmpty, VisFrame, VisTitle } from "./vis/VisFrame";
 import {
   formatSignedPct as formatChange,
   isFiniteNumber as finite,
@@ -197,14 +197,11 @@ export function RelVolView(props: VisRenderProps) {
       <Show
         when={filtered().length > 0}
         fallback={
-          <Box
-            className={VIS_EMPTY_CLASS}
-            data-testid="relvol-empty"
-          >
-            <Text size="sm" c={VIZ_MUTED}>
-              No relative-volume data in the current filter.
-            </Text>
-          </Box>
+          <VisEmpty
+            span={false}
+            message="No relative-volume data in the current filter."
+            testId="relvol-empty"
+          />
         }
       >
         <ToolbarRow

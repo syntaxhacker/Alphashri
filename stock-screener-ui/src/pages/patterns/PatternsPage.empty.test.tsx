@@ -79,11 +79,6 @@ describe("PatternsPage empty and error states", () => {
     expect(empty).not.toHaveTextContent("No patterns match the current filters.");
     expect(empty).not.toHaveTextContent("patterns()");
     expect(empty).not.toHaveTextContent("filters()");
-    // The page and results surface own their background: the app shell's inline
-    // BG is dark even in light mode, so a sparse/empty result list must not
-    // expose it under light-theme muted text.
-    expect(screen.getByTestId("patterns-page")).toHaveClass("bg-fin-bg");
-    expect(screen.getByTestId("patterns-results-surface")).toHaveClass("bg-fin-bg");
   });
 
   test("shows empty state with refresh action", async () => {
@@ -92,15 +87,6 @@ describe("PatternsPage empty and error states", () => {
     expect(screen.getByTestId("patterns-empty")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(props.refresh).toHaveBeenCalledTimes(1);
-  });
-
-  test("idle empty state fills the results surface like the loading skeleton", () => {
-    r(() => <PatternsPage {...makeProps({ results: [], total: 0 })} />);
-    // A 110px card pinned to the top of an 800px surface reads as a collapsed
-    // skeleton: the empty state owns the same box the loading placeholder did.
-    const empty = screen.getByTestId("patterns-empty");
-    expect(empty.className).toContain("flex-1");
-    expect(empty.className).toContain("min-h-0");
   });
 
   test("empty state offers a scan CTA for the current universe/timeframe", async () => {

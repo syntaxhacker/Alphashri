@@ -117,6 +117,16 @@ TEMPLATES = [
         'min_bars_since_52w_high': 20,
         'max_holding_days': 30,
     },
+    {
+        'name': 'DD Dip Band Template',
+        'strategy_type': 'DD_DIP_BAND',
+        'description': 'Portfolio-level equal-weight drawdown dip overlay template',
+    },
+    {
+        'name': '12M Momentum Rotation Template',
+        'strategy_type': 'MOMENTUM12_ROTATION',
+        'description': 'Portfolio-level 12-month momentum rotation template',
+    },
 ]
 
 STRATEGIES = [
@@ -257,7 +267,60 @@ STRATEGIES = [
         'max_holding_days': 30,
         'max_positions': 3,
     },
+    {
+        'name': 'DD Dip Band Overlay (NIFTY50)',
+        'strategy_type': 'DD_DIP_BAND',
+        'template_name': 'DD Dip Band Template',
+        'description': (
+            'Locked portfolio alpha: 100% exposure except 0% cash when the equal-weight NIFTY50 '
+            'basket drawdown from its trailing 120-session peak is in [2%,6%), month-start rebalance. '
+            '6Y (2190d): +₹19,238,955 vs buy & hold +₹15,096,347 (Δ +₹4,142,608), Sharpe 2.09, '
+            'MDD −11.18%. BSE = 35.4% of net P&L, but relative alpha survives ex-BSE/ex-top-5 '
+            '(+₹1.19L/+₹9.29L, positive in train+test). Portfolio-level basket overlay only; do not tweak params.'
+        ),
+        'params_json': '{"locked":true,"timeframe":1440,"days":2190,"lookback_peak":120,"dd_low_pct":2.0,"dd_high_pct":6.0,"rebalance":"month_start"}',
+    },
+    {
+        'name': '12M Momentum Rotation K10',
+        'strategy_type': 'MOMENTUM12_ROTATION',
+        'template_name': '12M Momentum Rotation Template',
+        'description': (
+            'Locked portfolio alpha: 12-month momentum, skip last 5 sessions, 5-day rebalance, '
+            'top K=10 full-capital. 6Y (2190d): +₹17,911,134 vs buy & hold +₹15,096,347 '
+            '(Δ +₹2,814,787), Sharpe 1.47, MDD −20.15%. Train/test validated, but outlier-dependent: '
+            'BSE = 29.8% of net P&L; alpha turns −₹523,384 when the top 5 winners are excluded. '
+            'Portfolio-level only, not a small-book prescription; do not tweak params.'
+        ),
+        'params_json': '{"locked":true,"timeframe":1440,"days":2190,"lookback":252,"skip_recent":5,"rebalance_every":5,"top_k":10}',
+    },
 ]
+
+REMOVED_LOCKED_VARIATION_NAMES = (
+    'EMA 9/21 C04 (1:2)',
+    'EMA 9/21 C04+ (1:2)',
+    'EMA 9/21 LongHold 1D (1:2)',
+)
+
+
+def delete_retired_locked_variations(db) -> int:
+    """Idempotently delete retired locked variations left by earlier seeds."""
+    retired_ids = [
+        row[0]
+        for row in db.query(StrategyConfig.id)
+        .filter(StrategyConfig.name.in_(REMOVED_LOCKED_VARIATION_NAMES))
+        .all()
+    ]
+    if not retired_ids:
+        return 0
+    db.execute(
+        bot_strategies.delete().where(bot_strategies.c.strategy_id.in_(retired_ids))
+    )
+    deleted = db.query(StrategyConfig).filter(
+        StrategyConfig.name.in_(REMOVED_LOCKED_VARIATION_NAMES)
+    ).delete(synchronize_session=False)
+    console.print(f"[yellow]Removed {deleted} retired locked variation(s)[/yellow]")
+    return deleted
+
 
 SAMPLE_STOCKS = [
     {'symbol': 'RELIANCE', 'base_price': 2500},
@@ -363,6 +426,29 @@ def create_strategies(db) -> Dict[str, StrategyConfig]:
         ).first()
 
         if existing:
+            updated_fields = []
+            if s_config.get('params_json') and existing.params_json != s_config['params_json']:
+                existing.params_json = s_config['params_json']
+                updated_fields.append('locked params_json')
+            # Locked variations are canonical, user-non-editable presets: sync
+            # strategy_type too so a renamed strategy id takes effect on re-seed.
+            if s_config.get('params_json') and existing.strategy_type != s_config['strategy_type']:
+                existing.strategy_type = s_config['strategy_type']
+                updated_fields.append('strategy_type')
+            if s_config.get('params_json') and existing.description != s_config.get('description', ''):
+                existing.description = s_config.get('description', '')
+                updated_fields.append('description')
+            # Locked variations keep canonical SL/TP columns in sync so the
+            # 1:2 contract still holds even when params_json is absent.
+            if s_config.get('params_json'):
+                for column in ('sl_pct', 'tp_pct'):
+                    if column in s_config and getattr(existing, column) != s_config[column]:
+                        setattr(existing, column, s_config[column])
+                        updated_fields.append(column)
+            if updated_fields:
+                console.print(
+                    f"    [dim]Updated {', '.join(updated_fields)} on '{s_config['name']}'[/dim]"
+                )
             console.print(f"    [dim]Variation '{s_config['name']}' already exists[/dim]")
             results[s_config['name']] = existing
             continue
@@ -678,11 +764,19 @@ def seed_qa_data(seed_journals: bool = False):
 
         console.print("\n[bold]Step 2: Creating Strategies[/bold]")
         all_strategies = create_strategies(db)
-        
+        delete_retired_locked_variations(db)
+
         variation_names = [s['name'] for s in STRATEGIES]
-        skip_52w = {'52W Chaser Swing', '52W Target Swing'}
+        # Portfolio-level locked alphas run only through the portfolio backtest
+        # endpoint, not the bot's single-stock strategy runner.
+        skip_bot = {
+            '52W Chaser Swing',
+            '52W Target Swing',
+            'DD Dip Band Overlay (NIFTY50)',
+            '12M Momentum Rotation K10',
+        }
         variations = {name: config for name, config in all_strategies.items()
-                      if name in variation_names and name not in skip_52w}
+                      if name in variation_names and name not in skip_bot}
 
         console.print("\n[bold]Step 3: Creating Multi-Strategy Bot for QA[/bold]")
         bot = create_bot(db, variations, user.id)

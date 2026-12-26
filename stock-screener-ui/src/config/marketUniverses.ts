@@ -268,6 +268,19 @@ export function marketCapOf(
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+const USD_B_TO_CR = 8300;
+
+/** Common ₹Cr scale for chart sizing; unlike marketCapOf, USD rows are converted. */
+export function marketCapCrForVisualization(
+  row: Pick<MarketRow, "marketCapCr" | "marketCapUsdB"> | null | undefined,
+): number | null {
+  const cr = row?.marketCapCr;
+  if (typeof cr === "number" && Number.isFinite(cr) && cr > 0) return cr;
+  const usdB = row?.marketCapUsdB;
+  if (typeof usdB === "number" && Number.isFinite(usdB) && usdB > 0) return usdB * USD_B_TO_CR;
+  return null;
+}
+
 /**
  * Compact table value: `18.1L` / `1.5k` / `999` (India), `$12.3B` (US).
  * The ladder and its intentional divergence from `CURRENCIES.compact` live in

@@ -14,13 +14,15 @@ import { getStrategyDefaults, strategyParamKeys } from "../config/backtestDefaul
 import { patternStrategyToParams } from "../config/patternStrategy";
 import type { SavedPatternStrategy } from "../types/patternStrategy";
 import { createChartActions } from "./backtest/chartActions";
+import { resolveVariation, shortVariationId } from "../utils/backtestVariationId";
 
 export { getStrategyDefaults, strategyParamKeys };
 
-// Backend/OpenAPI canonical default; the single source for state, URL
-// stripping, history fallback and the config empty-input fallback.
-export const DEFAULT_DAYS = 90;
-export const MAX_BACKTEST_DAYS = 3650;
+// Standing default: maximum available Upstox history up to 6 years (2190 days).
+// The single source for state, URL stripping, history fallback and the config
+// empty-input fallback.
+export const DEFAULT_DAYS = 2190;
+export const MAX_BACKTEST_DAYS = 2190;
 
 export interface BacktestState {
   currentView: AppView;
@@ -155,12 +157,44 @@ export function setVariations(variations: StrategyVariation[]) {
 }
 
 export function setSelectedVariationId(variationId: string | null) {
-  state = { ...state, selectedVariation: variationId };
+  const variation = resolveVariation(state.variations, variationId);
+  state = {
+    ...state,
+    selectedVariation: variation ? shortVariationId(variation) : variationId,
+  };
   notify();
 }
 
+/** Variation `params_json` arrives as a dict from the API or a JSON string from legacy rows. */
+export function parseVariationParamsJson(raw: unknown): Record<string, any> {
+  let value = raw;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return {};
+    }
+  }
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, any>)
+    : {};
+}
+
+/** `locked` is a UI contract on the variation, not a backtest run param. */
+export function isLockedVariation(
+  variation: Pick<StrategyVariation, "params_json"> | undefined | null,
+  params?: Record<string, any>,
+): boolean {
+  if (parseVariationParamsJson(variation?.params_json).locked === true) return true;
+  return (
+    params?.risk_reward === "1:2" &&
+    params?.min_day_return_pct != null &&
+    params?.locked === true
+  );
+}
+
 export function setSelectedVariation(variationId: string | null) {
-  const variation = state.variations.find((v) => v.id === variationId);
+  const variation = resolveVariation(state.variations, variationId);
   if (variation) {
     const strategyType = variation.strategy_type.toLowerCase();
     // Backend get_params keys for this strategy (generated table). DB
@@ -181,13 +215,20 @@ export function setSelectedVariation(variationId: string | null) {
       if (value !== undefined) cleanParams[key] = value;
     }
 
+    // Seeded variation params (e.g. C04) win over default/DB column values;
+    // `locked` is dropped before the dict is sent to the backtest API.
+    const seededRunParams: Record<string, any> = {};
+    for (const [key, value] of Object.entries(parseVariationParamsJson(variation.params_json))) {
+      if (key !== "locked" && value !== undefined) seededRunParams[key] = value;
+    }
+
     const strategyDefaults = getStrategyDefaults(strategyType);
 
     state = {
       ...state,
-      selectedVariation: variationId,
+      selectedVariation: shortVariationId(variation),
       selectedStrategy: strategyType,
-      params: { ...strategyDefaults, ...cleanParams },
+      params: { ...strategyDefaults, ...cleanParams, ...seededRunParams },
     };
   } else {
     state = { ...state, selectedVariation: variationId };
@@ -328,7 +369,66 @@ export function setError(error: string | null, errorRetryAfterMs: number | null 
 }
 
 export function resetBacktestState() {
+  unpinBacktestUrlConfig();
   state = { ...initialBacktestState, currentView: state.currentView };
+  notify();
+}
+
+type BacktestConfigFields = Pick<
+  BacktestState,
+  "selectedStrategy" | "selectedVariation" | "selectedSymbols" | "days" | "includeCosts" | "params"
+>;
+
+export function backtestConfigSignature(s: BacktestConfigFields = state): string {
+  const params = Object.fromEntries(Object.entries(s.params).sort(([a], [b]) => a.localeCompare(b)));
+  return JSON.stringify([
+    s.selectedStrategy,
+    s.selectedVariation,
+    s.selectedSymbols,
+    s.days,
+    s.includeCosts,
+    params,
+  ]);
+}
+
+export const DEFAULT_BACKTEST_CONFIG_SIGNATURE = backtestConfigSignature(initialBacktestState);
+
+// A config hydrated from an explicit URL is pinned across in-tab navigation
+// back to /backtest; any edit afterwards unpins it so the sidebar home resets
+// session-shaped state instead of resurrecting it into ?p=.
+let pinnedUrlConfig = false;
+let pinnedConfigSignature: string | null = null;
+
+export function pinBacktestUrlConfig(signature: string) {
+  pinnedUrlConfig = true;
+  pinnedConfigSignature = signature;
+}
+
+export function unpinBacktestUrlConfig() {
+  pinnedUrlConfig = false;
+  pinnedConfigSignature = null;
+}
+
+export function unpinBacktestUrlConfigIfEdited(signature: string) {
+  if (pinnedUrlConfig && signature !== pinnedConfigSignature) unpinBacktestUrlConfig();
+}
+
+export function isBacktestUrlConfigPinned() {
+  return pinnedUrlConfig;
+}
+
+export function resetBacktestForHomeNav() {
+  if (pinnedUrlConfig) return;
+  unpinBacktestUrlConfig();
+  state = {
+    ...state,
+    selectedStrategy: initialBacktestState.selectedStrategy,
+    selectedVariation: initialBacktestState.selectedVariation,
+    selectedSymbols: [...initialBacktestState.selectedSymbols],
+    params: { ...initialBacktestState.params },
+    days: initialBacktestState.days,
+    includeCosts: initialBacktestState.includeCosts,
+  };
   notify();
 }
 

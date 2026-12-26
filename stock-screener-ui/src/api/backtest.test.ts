@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("../state/backtest", () => ({
   setStrategies: vi.fn(),
@@ -35,8 +35,10 @@ vi.mock("../state/auth", () => ({
 }));
 
 import { fetchWithAuth } from "../state/auth";
+import { API_BASE } from "./config";
 import { buildChartData } from "./chartBuilder";
 import {
+  BACKTEST_UPSTOX_ERROR_COPY,
   runBacktest,
   extractPooledTrades,
   getLastBacktestRunCapture,
@@ -48,12 +50,27 @@ import {
   fetchBacktestHistory,
   fetchBacktestDetails,
   deleteBacktest,
+  startBacktestJob,
+  fetchBacktestJob,
+  cancelBacktestRun,
+  isBacktestJobPolling,
+  BACKTEST_JOB_POLL_INTERVAL_MS,
+  runPortfolioBacktest,
 } from "./backtest";
 
 const mockedFetch = vi.mocked(fetchWithAuth);
 
+function jsonResponse(body: unknown, status = 200, ok = true): Response {
+  return { ok, status, json: async () => body } as Response;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+afterEach(() => {
+  cancelBacktestRun();
+  vi.useRealTimers();
 });
 
 describe("runBacktest totals (backend canonical, never recomputed)", () => {
@@ -366,16 +383,31 @@ describe("runBacktest", () => {
     expect(body.save_to_history).toBe(true);
   });
 
-  it("defaults saveToHistory to false", async () => {
-    mockedFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({ results: [] }),
-    } as Response);
+  it("defaults saveToHistory to true so every UI run is saved to history", async () => {
+    const savedUuid = "bt-history-1";
+    mockedFetch.mockImplementation(async (url) => {
+      if (String(url).includes("/api/backtest/history")) {
+        return jsonResponse({
+          history: [{
+            id: savedUuid,
+            strategy_id: "orb_breakout",
+            strategy_name: "ORB Best",
+            parameters: { days: 30 },
+            symbols: ["TATASTEEL", "INFY"],
+            metrics: { total_pnl: 100, total_pnl_pct: 1, win_rate: 50, total_trades: 2 },
+            created_at: "2026-11-10T10:30:00Z",
+          }],
+        });
+      }
+      return jsonResponse({ results: [], saved_uuid: savedUuid });
+    });
 
     await runBacktest();
 
     const body = JSON.parse((mockedFetch.mock.calls[0][1] as RequestInit).body as string);
-    expect(body.save_to_history).toBe(false);
+    expect(body.save_to_history).toBe(true);
+    const history = await fetchBacktestHistory();
+    expect(history.map((row) => row.id)).toContain(savedUuid);
   });
 
   it("returns null when response contains error", async () => {
@@ -408,7 +440,7 @@ describe("runBacktest", () => {
     const result = await runBacktest();
 
     expect(result).toBeNull();
-    expect(setError).toHaveBeenCalledWith("Upstox API credentials not configured");
+    expect(setError).toHaveBeenCalledWith(BACKTEST_UPSTOX_ERROR_COPY);
   });
 
   it("renders a 422 array detail as joined field messages (not [object Object])", async () => {
@@ -448,9 +480,8 @@ describe("runBacktest", () => {
     const result = await runBacktest();
 
     expect(result).toBeNull();
-    expect(setError).toHaveBeenCalledWith(
-      "Upstox credential not configured. Set UPSTOX_ANALYTICS_TOKEN in the environment.",
-    );
+    expect(setError).toHaveBeenCalledWith(BACKTEST_UPSTOX_ERROR_COPY);
+    expect(BACKTEST_UPSTOX_ERROR_COPY).toContain("Connect Upstox in Settings → Brokers");
   });
 
   it("renders the inner message of a nested-detail 500 object (not the generic fallback)", async () => {
@@ -554,6 +585,45 @@ describe("runBacktest", () => {
 
     expect(result).toBeNull();
     expect(setError).toHaveBeenCalledWith("Backtest returned no results");
+  });
+
+  it("replaces a 503 Upstox connection detail with the actionable copy", async () => {
+    const { setError } = await import("../state/backtest");
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({
+        detail: {
+          code: "upstox_credential_missing",
+          detail: "Upstox isn't connected, so live market data can't load.",
+        },
+      }),
+    } as Response);
+
+    const result = await runBacktest();
+
+    expect(result).toBeNull();
+    expect(setError).toHaveBeenCalledWith(BACKTEST_UPSTOX_ERROR_COPY);
+    expect(err).not.toHaveBeenCalled();
+    err.mockRestore();
+  });
+
+  it("logs the same thrown run error once and keeps non-credential details", async () => {
+    const { setError } = await import("../state/backtest");
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockedFetch.mockRejectedValue(new Error("backtest dedupe fixture: feed offline"));
+
+    await runBacktest();
+    await runBacktest();
+    expect(setError).toHaveBeenCalledWith("backtest dedupe fixture: feed offline");
+    expect(err).toHaveBeenCalledTimes(1);
+
+    mockedFetch.mockRejectedValue(new Error("backtest dedupe fixture: different failure"));
+    await runBacktest();
+    expect(setError).toHaveBeenCalledWith("backtest dedupe fixture: different failure");
+    expect(err).toHaveBeenCalledTimes(2);
+    err.mockRestore();
   });
 });
 
@@ -928,5 +998,443 @@ describe("deleteBacktest", () => {
     const result = await deleteBacktest("abc-123");
 
     expect(result).toBe(false);
+  });
+});
+
+describe("queued backtest jobs", () => {
+  it("startBacktestJob POSTs the run config to /api/backtest/jobs and returns the 202 envelope", async () => {
+    mockedFetch.mockResolvedValue(jsonResponse({ job_id: "job-42", status: "queued" }, 202));
+
+    const job = await startBacktestJob(true);
+
+    expect(mockedFetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/backtest/jobs?include_chart_data=true"),
+      expect.objectContaining({ method: "POST" }),
+    );
+    const [url, init] = mockedFetch.mock.calls[0];
+    expect(url).not.toContain("/api/backtest/run");
+    const body = JSON.parse((init as RequestInit).body as string);
+    expect(body).toEqual({
+      strategy: "orb_breakout",
+      variation_id: 1,
+      symbols: ["TATASTEEL", "INFY"],
+      params: { or_minutes: 45 },
+      days: 30,
+      include_costs: true,
+      save_to_history: true,
+    });
+    expect(job).toEqual({ job_id: "job-42", status: "queued" });
+  });
+
+  it("fetchBacktestJob GETs the encoded job id with the caller's abort signal", async () => {
+    const frame = {
+      status: "running",
+      progress: { current: 1, total: 2, message: "Processing TATASTEEL" },
+    };
+    mockedFetch.mockResolvedValue(jsonResponse(frame));
+    const controller = new AbortController();
+
+    const result = await fetchBacktestJob("job 42", controller.signal);
+
+    expect(result).toEqual(frame);
+    expect(mockedFetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/backtest/jobs/job%2042"),
+      { signal: controller.signal },
+    );
+  });
+
+  it("polls queued -> running -> completed at 1s and applies results, totals and chart_data", async () => {
+    vi.useFakeTimers();
+    const { setResults, setProgress, setChartDataBatch, setError } = await import("../state/backtest");
+    const totals = {
+      trades: 2, gross_pnl: 200, total_costs: 20, net_pnl: 180, win_rate: 100, pf: null,
+    };
+    const chartEntry = { pivot_levels: [{ price: 100 }], trades: [], orb_zones: [], week52_levels: [] };
+    const frames = [
+      { status: "queued", progress: 0, stage: "queued" },
+      { status: "running", progress: 50, stage: "Processing TCS" },
+      {
+        status: "completed",
+        progress: 100,
+        stage: "completed",
+        result: {
+          results: [{ symbol: "TCS" }],
+          totals,
+          chart_data: { TCS: chartEntry },
+          skipped_stocks: [{ symbol: "BAD", error: "No data" }],
+          config: { symbols: ["TCS"], days: 30, params: {} },
+          run_time: "1.23s",
+        },
+      },
+    ];
+    let statusCalls = 0;
+    mockedFetch.mockImplementation(async (url) => {
+      if (String(url).includes("/api/backtest/jobs?") && mockedFetch.mock.calls.length === 1) {
+        return jsonResponse({ job_id: "job-1", status: "queued" }, 202);
+      }
+      return jsonResponse(frames[Math.min(statusCalls++, frames.length - 1)]);
+    });
+
+    const promise = runBacktest();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const submitBody = JSON.parse((mockedFetch.mock.calls[0][1] as RequestInit).body as string);
+    expect(submitBody.save_to_history).toBe(true);
+    expect(statusCalls).toBe(1);
+    expect(setProgress).toHaveBeenCalledWith({ current: 0, total: 100, message: "queued" });
+    expect(isBacktestJobPolling()).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(BACKTEST_JOB_POLL_INTERVAL_MS);
+    expect(statusCalls).toBe(2);
+    expect(setProgress).toHaveBeenCalledWith({ current: 50, total: 100, message: "Processing TCS" });
+
+    await vi.advanceTimersByTimeAsync(BACKTEST_JOB_POLL_INTERVAL_MS);
+    const response = await promise;
+
+    expect(statusCalls).toBe(3);
+    expect(isBacktestJobPolling()).toBe(false);
+    expect(setResults).toHaveBeenCalledWith(
+      [{ symbol: "TCS" }],
+      { ...totals, skipped_stocks: [{ symbol: "BAD", error: "No data" }] },
+    );
+    expect(setChartDataBatch).toHaveBeenCalledWith({ TCS: chartEntry });
+    expect(response?.results).toEqual([{ symbol: "TCS" }]);
+    expect(response?.skipped_stocks).toEqual([{ symbol: "BAD", error: "No data" }]);
+    expect(setError).not.toHaveBeenCalledWith(expect.any(String));
+  });
+
+  it("cancelBacktestRun aborts an in-flight poll and writes no results or error", async () => {
+    vi.useFakeTimers();
+    const { setResults, setError } = await import("../state/backtest");
+    let observedSignal: AbortSignal | undefined;
+    let statusCalls = 0;
+    mockedFetch.mockImplementation(async (url, init) => {
+      if (String(url).includes("/api/backtest/jobs?")) {
+        return jsonResponse({ job_id: "job-cancel", status: "queued" }, 202);
+      }
+      statusCalls += 1;
+      if (statusCalls === 1) {
+        return jsonResponse({ status: "running", progress: 40, stage: "Working" });
+      }
+      observedSignal = (init as RequestInit | undefined)?.signal ?? undefined;
+      return new Promise((_resolve, reject) => {
+        observedSignal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError")),
+        );
+      }) as Promise<Response>;
+    });
+
+    const promise = runBacktest();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(BACKTEST_JOB_POLL_INTERVAL_MS);
+    expect(statusCalls).toBe(2);
+    expect(observedSignal?.aborted).toBe(false);
+
+    cancelBacktestRun();
+    expect(await promise).toBeNull();
+
+    expect(observedSignal?.aborted).toBe(true);
+    expect(isBacktestJobPolling()).toBe(false);
+    expect(setResults).not.toHaveBeenCalled();
+    expect(setError).not.toHaveBeenCalledWith(expect.any(String));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(statusCalls).toBe(2);
+  });
+
+  it("a newer run aborts the stale generation so its late job frame cannot overwrite results", async () => {
+    vi.useFakeTimers();
+    const { setResults } = await import("../state/backtest");
+    let resolveRunA!: (response: Response) => void;
+    let signalA: AbortSignal | undefined;
+    let postCalls = 0;
+    mockedFetch.mockImplementation(async (url, init) => {
+      if (String(url).includes("/api/backtest/jobs?")) {
+        postCalls += 1;
+        if (postCalls === 1) {
+          signalA = (init as RequestInit | undefined)?.signal ?? undefined;
+          return new Promise<Response>((resolve) => { resolveRunA = resolve; });
+        }
+        return jsonResponse({ job_id: "job-B", status: "queued" }, 202);
+      }
+      if (String(url).endsWith("/job-B")) {
+        const result = { results: [{ symbol: "B" }], totals: { trades: 1 }, chart_data: {} };
+        return jsonResponse({ status: "completed", result });
+      }
+      // Late frame for the stale run A, ignoring the abort signal.
+      return jsonResponse({
+        status: "completed",
+        result: { results: [{ symbol: "A" }], totals: { trades: 99 }, chart_data: {} },
+      });
+    });
+
+    const runA = runBacktest();
+    await vi.advanceTimersByTimeAsync(0);
+    const runB = runBacktest();
+    expect(await runB).not.toBeNull();
+    expect(signalA?.aborted).toBe(true);
+
+    resolveRunA(jsonResponse({ job_id: "job-A", status: "queued" }, 202));
+    expect(await runA).toBeNull();
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(setResults).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(setResults).mock.calls[0][0]).toEqual([{ symbol: "B" }]);
+  });
+
+  it("propagates a failed job frame and preserves BACKTEST_UPSTOX_ERROR_COPY", async () => {
+    vi.useFakeTimers();
+    const { setError, setResults } = await import("../state/backtest");
+    mockedFetch.mockImplementation(async (url) =>
+      String(url).includes("/api/backtest/jobs?")
+        ? jsonResponse({ job_id: "job-fail", status: "queued" }, 202)
+        : jsonResponse({ status: "failed", error: "Engine crashed while loading candles" }),
+    );
+
+    const promise = runBacktest();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await promise).toBeNull();
+
+    expect(setError).toHaveBeenCalledWith("Engine crashed while loading candles");
+    expect(setResults).not.toHaveBeenCalled();
+    expect(isBacktestJobPolling()).toBe(false);
+  });
+
+  it("maps a credential failure on the job status frame to the actionable Upstox copy", async () => {
+    vi.useFakeTimers();
+    const { setError } = await import("../state/backtest");
+    mockedFetch.mockImplementation(async (url) =>
+      String(url).includes("/api/backtest/jobs?")
+        ? jsonResponse({ job_id: "job-cred", status: "queued" }, 202)
+        : jsonResponse({ status: "failed", error: "Upstox credential not configured" }),
+    );
+
+    const promise = runBacktest();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await promise).toBeNull();
+
+    expect(setError).toHaveBeenCalledWith(BACKTEST_UPSTOX_ERROR_COPY);
+  });
+
+  it("propagates HTTP errors from job submission and status polling", async () => {
+    const { setError } = await import("../state/backtest");
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({ detail: "Upstox API credentials not configured" }),
+    } as Response);
+
+    expect(await runBacktest()).toBeNull();
+    expect(setError).toHaveBeenCalledWith(BACKTEST_UPSTOX_ERROR_COPY);
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+
+    mockedFetch.mockImplementation(async (url) =>
+      String(url).includes("/api/backtest/jobs?")
+        ? jsonResponse({ job_id: "job-http", status: "queued" }, 202)
+        : { ok: false, status: 500, json: async () => ({ detail: "Worker lost" }) } as Response,
+    );
+    vi.useFakeTimers();
+    const promise = runBacktest();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await promise).toBeNull();
+    expect(setError).toHaveBeenCalledWith("Worker lost");
+  });
+
+  it("also accepts object-shaped progress frames from a status endpoint", async () => {
+    vi.useFakeTimers();
+    const { setProgress } = await import("../state/backtest");
+    mockedFetch.mockImplementation(async (url) =>
+      String(url).includes("/api/backtest/jobs?")
+        ? jsonResponse({ job_id: "job-obj", status: "queued" }, 202)
+        : jsonResponse({
+            status: "running",
+            progress: { current: 2, total: 4, message: "Loading SBILIFE" },
+          }),
+    );
+
+    const promise = runBacktest();
+    await vi.advanceTimersByTimeAsync(0);
+    cancelBacktestRun();
+    await promise;
+
+    expect(setProgress).toHaveBeenCalledWith({
+      current: 2,
+      total: 4,
+      message: "Loading SBILIFE",
+    });
+  });
+
+  it("surfaces a 429 queue refusal with its Retry-After wait", async () => {
+    const { setError } = await import("../state/backtest");
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 429,
+      headers: { get: (name: string) => (name === "Retry-After" ? "10" : null) },
+      json: async () => ({
+        detail: "backtest job queue is full",
+        code: "queue_full",
+        queue_size: 4,
+        max_queue: 4,
+      }),
+    } as unknown as Response);
+
+    expect(await runBacktest()).toBeNull();
+    expect(setError).toHaveBeenCalledWith("Backtest job queue is full. Try again in 10s.", 10_000);
+  });
+
+  it("falls back to the sync /run path when the job queue route is unavailable", async () => {
+    const { setResults } = await import("../state/backtest");
+    mockedFetch.mockImplementation(async (url) =>
+      String(url).includes("/api/backtest/jobs")
+        ? jsonResponse({ detail: "Not Found" }, 404, false)
+        : jsonResponse({ results: [{ symbol: "SYNC" }], totals: { trades: 1 } }),
+    );
+
+    const response = await runBacktest();
+
+    expect(mockedFetch.mock.calls[1][0]).toContain("/api/backtest/run?include_chart_data=true");
+    expect(setResults).toHaveBeenCalledWith(
+      [{ symbol: "SYNC" }],
+      expect.objectContaining({ trades: 1 }),
+    );
+    expect(response?.results).toEqual([{ symbol: "SYNC" }]);
+  });
+});
+
+describe("runPortfolioBacktest", () => {
+  const payload = {
+    strategy: "dd_dip_band",
+    config: { strategy: "dd_dip_band", days: 2190, lookback_peak: 120 },
+    results: [
+      { symbol: "RELIANCE", net_pnl: 1200000, trades: 0, win_rate: 0, pf: null },
+      { symbol: "TCS", net_pnl: 720000, trades: 0, win_rate: 0, pf: null },
+    ],
+    totals: {
+      net_pnl: 19238955,
+      win_rate: 58.4,
+      trades: 412,
+      pf: 1.85,
+      sharpe_ratio: 2.09,
+      max_drawdown: { abs_inr: 112000, pct: -11.18, peak_inr: 1000000 },
+    },
+    stats: { sharpe: 2.09, max_drawdown_pct: -11.18 },
+    buy_hold: {
+      net_pnl: 15096347,
+      pct_return: 301.93,
+      positive_symbols: 44,
+      total_symbols: 50,
+      per_symbol: [],
+      capital_basis: "equal-weight NIFTY50 basket",
+    },
+    equity_curve: [
+      { date: "2020-01-01", equity: 1000000, exposure: 1.0 },
+      { date: "2026-01-01", equity: 29238955, exposure: 0.0 },
+    ],
+    portfolio_trades: [{ date: "2024-03-01", action: "CASH_SWITCH", exposure: 0 }],
+    per_symbol: [
+      { symbol: "RELIANCE", net_pnl: 1200000, contribution_pct: 6.24 },
+      { symbol: "TCS", net_pnl: 720000, contribution_pct: 3.74 },
+    ],
+  };
+
+  it("posts the portfolio-alpha request with days=2190 default and normalizes the full response", async () => {
+    const { setResults, getBacktestState } = await import("../state/backtest");
+    mockedFetch.mockResolvedValue(jsonResponse(payload));
+
+    const result = await runPortfolioBacktest({
+      strategy: "dd_dip_band",
+      symbols: ["RELIANCE", "TCS"],
+      params: { lookback_peak: 120, dd_low_pct: 2.0, dd_high_pct: 6.0, rebalance: "month_start" },
+    });
+
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = mockedFetch.mock.calls[0];
+    expect(url).toBe(`${API_BASE}/api/backtest/portfolio/run`);
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      strategy: "dd_dip_band",
+      symbols: ["RELIANCE", "TCS"],
+      days: getBacktestState().days,
+      params: { lookback_peak: 120, dd_low_pct: 2.0, dd_high_pct: 6.0, rebalance: "month_start" },
+    });
+    expect(result?.results).toEqual(payload.results);
+    expect(result?.totals.net_pnl).toBe(19238955);
+    expect(result?.stats).toEqual(payload.stats);
+    expect(result?.buy_hold?.net_pnl).toBe(15096347);
+    expect(result?.equity_curve).toEqual(payload.equity_curve);
+    expect(result?.portfolio_trades).toEqual(payload.portfolio_trades);
+    expect(result?.per_symbol).toEqual(payload.per_symbol);
+    expect(setResults).toHaveBeenCalledWith(
+      payload.results,
+      expect.objectContaining({
+        net_pnl: 19238955,
+        buy_hold: expect.objectContaining({ net_pnl: 15096347 }),
+        portfolio_detail: expect.objectContaining({ strategy: "dd_dip_band" }),
+      }),
+    );
+  });
+
+  it("classifies portfolio-level alpha strategies only", async () => {
+    const { isPortfolioAlphaStrategy } = await import("./backtest");
+    expect(isPortfolioAlphaStrategy("dd_dip_band")).toBe(true);
+    expect(isPortfolioAlphaStrategy("MOMENTUM12_ROTATION")).toBe(true);
+    expect(isPortfolioAlphaStrategy("ema_cross")).toBe(false);
+  });
+
+  it("translates seeded causal param names onto backend canonical keys", async () => {
+    const { portfolioRunParams } = await import("./backtest");
+    expect(portfolioRunParams("dd_dip_band", {
+      locked: true, timeframe: 1440, days: 2190,
+      lookback_peak: 120, dd_low_pct: 2.0, dd_high_pct: 6.0, rebalance: "month_start",
+    })).toEqual({ peak_window: 120, dip_low_pct: 2.0, dip_high_pct: 6.0, rebalance: "monthly" });
+    expect(portfolioRunParams("momentum12_rotation", {
+      locked: true, timeframe: 1440, days: 2190,
+      lookback: 252, skip_recent: 5, rebalance_every: 5, top_k: 10,
+    })).toEqual({ lookback_days: 252, skip_days: 5, rebalance_every: 5, top_k: 10 });
+  });
+
+  it("surfaces a non-ok portfolio response as an error without writing results", async () => {
+    const { setError, setResults } = await import("../state/backtest");
+    mockedFetch.mockResolvedValue(jsonResponse({ detail: "unknown strategy" }, 400, false));
+
+    const result = await runPortfolioBacktest({ strategy: "dd_dip_band", symbols: ["RELIANCE"] });
+
+    expect(result).toBeNull();
+    expect(setError).toHaveBeenCalledWith("unknown strategy");
+    expect(setResults).not.toHaveBeenCalled();
+  });
+
+  it("maps the backend portfolio metrics vocabulary onto summary-facing aliases", async () => {
+    const { setResults } = await import("../state/backtest");
+    mockedFetch.mockResolvedValue(jsonResponse({
+      strategy: "dd_dip_band",
+      config: { strategy: "dd_dip_band", days: 2190, symbol_count: 50, include_costs: true },
+      results: [{ symbol: "RELIANCE", contribution_pnl: 1200000, contribution_pct: 6.24 }],
+      totals: { total_pnl: 19238955, total_pnl_pct: 1923.9, sharpe_ratio: 2.09, max_drawdown_pct: -11.18, win_rate: 58.4, trades: 412 },
+      stats: { total_pnl: 19238955, sharpe_ratio: 2.09, max_drawdown_pct: -11.18, switches: 6 },
+      buy_hold: { total_pnl: 15096347, total_pnl_pct: 1509.6, sharpe_ratio: 1.7, max_drawdown_pct: -20.15, symbol_count: 50 },
+      equity_curve: [{ date: "2020-01-01", equity: 1000000, benchmark_equity: 1000000, exposure: 1 }],
+      portfolio_trades: [{ date: "2023-01-01", action: "switch", exposure_after: 0 }],
+      per_symbol: { RELIANCE: { symbol: "RELIANCE", contribution_pnl: 1200000, contribution_pct: 6.24 } },
+    }));
+
+    const result = await runPortfolioBacktest({ strategy: "dd_dip_band", symbols: ["RELIANCE"] });
+
+    expect(result?.totals.net_pnl).toBe(19238955);
+    expect(result?.totals.net_pnl_pct).toBe(1923.9);
+    expect(result?.buy_hold?.net_pnl).toBe(15096347);
+    expect(result?.buy_hold?.pct_return).toBe(1509.6);
+    expect(result?.buy_hold?.capital_basis).toContain("50 symbols");
+    expect(result?.results[0].net_pnl).toBe(1200000);
+    expect(result?.per_symbol[0].net_pnl).toBe(1200000);
+    expect(result?.equity_curve[0].benchmark_equity).toBe(1000000);
+    const storedTotals = vi.mocked(setResults).mock.calls[0][1];
+    expect(storedTotals).toEqual(
+      expect.objectContaining({
+        portfolio_detail: expect.objectContaining({
+          stats: expect.objectContaining({ sharpe_ratio: 2.09 }),
+        }),
+        buy_hold: expect.objectContaining({ net_pnl: 15096347 }),
+      }),
+    );
   });
 });

@@ -125,7 +125,7 @@ class TestRunHandlerNonFinite:
             result = handle_run_backtest(_run_body(params=None))
         assert "error" not in result, result
 
-    @pytest.mark.parametrize("days", [1, 3650, 3650.0], ids=["min", "max", "max-integral-float"])
+    @pytest.mark.parametrize("days", [1, 2190, 2190.0], ids=["min", "max", "max-integral-float"])
     def test_boundary_days_still_accepted(self, days):
         with mock.patch("backtest.strategies.get_strategy", return_value=_FakeStrategyClass()):
             result = handle_run_backtest(_run_body(days=days))
@@ -134,7 +134,7 @@ class TestRunHandlerNonFinite:
 
     def test_days_bool_still_rejected(self):
         result = handle_run_backtest(_run_body(days=True))
-        _assert_handler_error(result, "days must be between 1 and 3650")
+        _assert_handler_error(result, "days must be between 1 and 2190")
 
     def test_finite_nested_params_still_accepted(self):
         params = {

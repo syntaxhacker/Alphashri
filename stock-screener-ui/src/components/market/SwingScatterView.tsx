@@ -13,11 +13,23 @@ import {
 import { contrastRatio, pickTextColor } from "@/utils/contrast";
 import { loadEcharts } from "@/utils/loadEcharts";
 import { displaySymbol } from "@/config/tvSymbols";
-import { hasLogo, logoUrl } from "@/config/logos";
+import { escapeHtml } from "@/utils/html";
+import { createLogoHrefResolver, safeLogoid } from "@/utils/logoHref";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VisEmpty, VisFrame, VisToolbar } from "./vis/VisFrame";
 import { formatSignedPct, isFiniteNumber, robustScaleMax } from "./vis/visScale";
+import {
+  visAxisLabel,
+  visAxisLine,
+  visGrid,
+  visRestoreToolbox,
+  visScatterDataZoom,
+  visSplitLine,
+  visTooltipChrome,
+} from "./vis/eChartsOption";
+
+const resolveLogoHref = createLogoHrefResolver();
 
 /**
  * Swing Desk "Extension × Strength": how far a name sits from its SMA20 (x, %)
@@ -580,15 +592,6 @@ export interface SwingScatterPoint {
   itemStyle: { color: string };
 }
 
-/** A throwing logos helper must never take the chart down: degrade to no logo. */
-function safeLogoid(logoid: unknown): string | null {
-  try {
-    return hasLogo(logoid) ? logoid.trim() : null;
-  } catch {
-    return null;
-  }
-}
-
 const hasSwingInputs = (row: MarketRow): boolean =>
   typeof row?.symbol === "string" &&
   row.symbol.trim() !== "" &&
@@ -942,33 +945,6 @@ export function buildSwingPoints(rows: MarketRow[], narrow = false): {
   };
 }
 
-const escapeHtml = (value: string): string =>
-  String(value ?? "").replace(/[&<>"']/g, (ch) => {
-    const escaped: Record<string, string> = {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    };
-    return escaped[ch] ?? ch;
-  });
-
-/**
- * Absolute logo hrefs, resolved once per (origin, logoid) — ported from
- * RSI×ADX so poll rebuilds don't re-parse the same ~300 slugs every tick.
- */
-const logoHrefCache = new Map<string, string>();
-const resolveLogoHref = (logoid: string): string => {
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const key = `${origin}|${logoid}`;
-  const cached = logoHrefCache.get(key);
-  if (cached !== undefined) return cached;
-  const href = origin ? new URL(logoUrl(logoid), origin).href : logoUrl(logoid);
-  logoHrefCache.set(key, href);
-  return href;
-};
-
 /**
  * Pure ECharts option builder so axes, guides and tooltip identity are testable.
  * Below SWING_NARROW_WIDTH the logo tiers shrink (counts never change), as in
@@ -1008,8 +984,8 @@ export function buildSwingOption(rows: MarketRow[], narrow = false) {
       },
     ];
   });
-  const axisLabel = { color: VIZ_MUTED, fontSize: typeSize("micro") };
-  const splitLine = { show: true, lineStyle: { color: VIZ_GRID, type: "dashed" as const } };
+  const axisLabel = visAxisLabel();
+  const splitLine = visSplitLine();
   const markLabel = {
     show: true,
     color: SWING_MARK_LABEL_COLOR,
@@ -1023,54 +999,11 @@ export function buildSwingOption(rows: MarketRow[], narrow = false) {
     animation: false,
     // Edge pad keeps wall tiles whole once clip:false (below) lets them
     // overflow the grid rect into the gutter instead of being cut at ±15.
-    grid: { left: SWING_GRID_LEFT_PX, right: SWING_GRID_RIGHT_PX, top: 24, bottom: 48, containLabel: true },
-    dataZoom: [
-      {
-        type: "inside",
-        xAxisIndex: 0,
-        zoomOnMouseWheel: true,
-        moveOnMouseMove: true,
-        moveOnMouseWheel: false,
-        preventDefaultMouseMove: true,
-      },
-      {
-        type: "inside",
-        yAxisIndex: 0,
-        zoomOnMouseWheel: true,
-        moveOnMouseMove: true,
-        moveOnMouseWheel: false,
-        preventDefaultMouseMove: true,
-      },
-      {
-        type: "slider",
-        xAxisIndex: 0,
-        height: 18,
-        bottom: 6,
-        showDetail: false,
-        brushSelect: false,
-        borderColor: VIZ_GRID,
-        fillerColor: alpha(VIZ_MUTED, 0.15),
-        handleStyle: { color: VIZ_MUTED, borderColor: VIZ_GRID },
-        textStyle: { color: VIZ_MUTED, fontSize: typeSize("micro") },
-      },
-    ],
-    toolbox: {
-      right: 8,
-      top: 2,
-      itemSize: 14,
-      itemGap: 6,
-      feature: {
-        restore: {
-          title: "Reset view",
-          iconStyle: { borderColor: VIZ_MUTED },
-        },
-      },
-    },
+    grid: visGrid(SWING_GRID_LEFT_PX, SWING_GRID_RIGHT_PX, 48),
+    dataZoom: visScatterDataZoom(18),
+    toolbox: visRestoreToolbox(),
     tooltip: {
-      trigger: "item",
-      backgroundColor: VIZ_PANEL,
-      borderColor: VIZ_GRID,
-      textStyle: { color: VIZ_TEXT, fontSize: typeSize("micro") },
+      ...visTooltipChrome(),
       formatter: (params: { data?: SwingScatterPoint }) => {
         const point = params?.data;
         if (!point) return "";
@@ -1090,7 +1023,7 @@ export function buildSwingOption(rows: MarketRow[], narrow = false) {
       nameGap: 22,
       nameTextStyle: axisLabel,
       axisLabel: { ...axisLabel, formatter: "{value}%" },
-      axisLine: { lineStyle: { color: VIZ_GRID } },
+      axisLine: visAxisLine(),
       splitLine,
     },
     yAxis: {
@@ -1102,7 +1035,7 @@ export function buildSwingOption(rows: MarketRow[], narrow = false) {
       nameGap: 18,
       nameTextStyle: axisLabel,
       axisLabel: { ...axisLabel, margin: 28 },
-      axisLine: { lineStyle: { color: VIZ_GRID } },
+      axisLine: visAxisLine(),
       splitLine,
     },
     series: [
@@ -1181,10 +1114,8 @@ type ClickParams = { data?: SwingScatterPoint };
 
 /**
  * Owns the ECharts instance; the option builder stays pure for tests.
- * Additive optional props: `labelChips` renders the DOM label overlay inside
- * this host (absolute inset-2 = the padded content box the canvas fills, so
- * projected px align with the canvas), and `onSizeChange` reports the host
- * size alongside the existing width signal. Existing callers omit both.
+ * The caller supplies labelChips and onSizeChange for DOM overlay projection
+ * and alignment with the live chart host.
  */
 function SwingScatterCanvas(props: {
   option: ReturnType<typeof buildSwingOption>;

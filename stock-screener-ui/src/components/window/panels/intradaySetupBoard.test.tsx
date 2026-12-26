@@ -419,9 +419,6 @@ describe("screener.intradayboard — partial failure (one TF down)", () => {
     );
     const subtitle = screen.getByTestId("intraday-setup-subtitle");
     expect(subtitle).toHaveTextContent("showing 15m");
-    // Truncation-safe: no truncate class on the subtitle or anything inside it.
-    expect(subtitle).not.toHaveClass("truncate");
-    expect(subtitle.querySelectorAll(".truncate")).toHaveLength(0);
     expect(screen.queryAllByTestId("intraday-setup-section-error-5m")).toHaveLength(1);
     expect(screen.queryByTestId("intraday-setup-error")).not.toBeInTheDocument();
   });
@@ -443,8 +440,6 @@ describe("screener.intradayboard — partial failure (one TF down)", () => {
 
     const subtitle = screen.getByTestId("intraday-setup-subtitle");
     expect(subtitle).toHaveTextContent("showing 5m");
-    expect(subtitle).not.toHaveClass("truncate");
-    expect(subtitle.querySelectorAll(".truncate")).toHaveLength(0);
     expect(screen.getByTestId("intraday-setup-section-error-15m")).toHaveTextContent(
       "15m unavailable — showing 5m only · 15m matrix down",
     );

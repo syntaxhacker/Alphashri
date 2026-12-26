@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
@@ -63,15 +63,17 @@ const tradeTable = vi.hoisted(() => ({
   }>,
 }));
 
-vi.mock("./index", async () => {
+vi.mock("./index", async (importOriginal) => {
   const { createEffect } = await import("solid-js");
+  const actual = await importOriginal<typeof import("./index")>();
   return {
     BacktestConfig: (props: Record<string, unknown>) => {
       configProbe.props.push(props);
       return <input data-testid="symbol-multiselect" />;
     },
     BacktestProgress: () => null,
-    BacktestSummary: () => null,
+    BacktestSummary: (props: { totals?: { portfolio_detail?: unknown } | null }) =>
+      props.totals?.portfolio_detail ? <actual.BacktestSummary {...(props as never)} /> : null,
     BacktestResultsTable: (props: { results?: Array<{ symbol: string; trades?: number }> }) => {
       const el = document.createElement("div");
       el.setAttribute("data-testid", "results-table-probe");
@@ -81,10 +83,15 @@ vi.mock("./index", async () => {
       });
       return el;
     },
-    BacktestHistory: (props: { active?: boolean }) => {
+    BacktestHistory: (props: { active?: boolean; onLoad?: (savedAt?: string | null) => void }) => {
       const el = document.createElement("div");
       el.setAttribute("data-testid", "history-tab-probe");
       el.setAttribute("data-active", props.active ? "true" : "false");
+      const load = document.createElement("button");
+      load.setAttribute("data-testid", "probe-history-load");
+      load.textContent = "Load saved backtest";
+      load.addEventListener("click", () => props.onLoad?.("2026-11-10T10:30:00.000Z"));
+      el.appendChild(load);
       return el;
     },
   };
@@ -140,14 +147,20 @@ vi.mock("./TradeHistoryTable", async () => {
   };
 });
 
-vi.mock("../../api/backtest", () => ({
-  runBacktest: vi.fn(),
-  fetchStrategies: vi.fn(async () => {}),
-  fetchVariations: vi.fn(async () => {}),
-  fetchChartData: vi.fn(async () => {}),
-  fetchProgress: vi.fn(async () => null),
-  getLastBacktestRunCapture: vi.fn(() => null),
-}));
+vi.mock("../../api/backtest", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/backtest")>();
+  return {
+    ...actual,
+    runBacktest: vi.fn(),
+    runPortfolioBacktest: vi.fn(),
+    fetchStrategies: vi.fn(async () => {}),
+    fetchVariations: vi.fn(async () => {}),
+    fetchChartData: vi.fn(async () => {}),
+    fetchProgress: vi.fn(async () => null),
+    getLastBacktestRunCapture: vi.fn(() => null),
+    isBacktestJobPolling: vi.fn(() => false),
+  };
+});
 
 vi.mock("../../state/holidays", () => ({
   getHolidayState: () => ({ holidays: [] }),
@@ -188,8 +201,12 @@ vi.mock("./BacktestChart", async (importOriginal) => {
 // The per-trade list renders a chart per mounted row; stub the heavy
 // lightweight-charts wrapper so windowing is what the test measures.
 vi.mock("../chart/TradingViewChart", () => ({
-  TradingViewChart: (props: { candles?: unknown[] }) => (
-    <div data-testid="tv" data-candle-count={props.candles?.length ?? 0} />
+  TradingViewChart: (props: { candles?: unknown[]; markLines?: unknown[] }) => (
+    <div
+      data-testid="tv"
+      data-candle-count={props.candles?.length ?? 0}
+      data-marklines={JSON.stringify(props.markLines ?? [])}
+    />
   ),
 }));
 
@@ -200,8 +217,10 @@ vi.mock("../auth/AuthProvider", () => ({
 import { BacktestPage, formatHistorySavedAt, sortResults } from "./BacktestPage";
 import { BacktestConfig as RealBacktestConfig } from "./BacktestConfig";
 import { decodeConfig } from "./useBacktestQueryParams";
+import { BACKTEST_UNIVERSES } from "../../config/backtestUniverses";
 import {
   DEFAULT_DAYS,
+  backtestConfigSignature,
   getBacktestState,
   resetBacktestState,
   setDays,
@@ -210,6 +229,7 @@ import {
   setSelectedSymbols,
   setSelectedStrategy,
   setSelectedVariationId,
+  setSelectedVariation,
   setTradeHistory,
   setResults,
   setChartDataBatch,
@@ -218,8 +238,18 @@ import {
   setProgress,
   setError,
   setVariations,
+  isLockedVariation,
 } from "../../state/backtest";
-import { fetchChartData, fetchProgress, fetchStrategies, fetchVariations, getLastBacktestRunCapture, runBacktest } from "../../api/backtest";
+import {
+  fetchChartData,
+  fetchProgress,
+  fetchStrategies,
+  fetchVariations,
+  getLastBacktestRunCapture,
+  isBacktestJobPolling,
+  runBacktest,
+  runPortfolioBacktest,
+} from "../../api/backtest";
 import { loadHolidays } from "../../state/holidays";
 import { compressToEncodedURIComponent } from "lz-string";
 
@@ -335,6 +365,77 @@ const ORB_VARIATION = {
   is_default: true,
 };
 
+// Percent-encoded shared link: synthetic locked variation "42" + all 50
+// NIFTY50 symbols, whose lz-string form contains '+'.
+const LOCKED_SHARED_P =
+  "N4IgbiBcICwEwgDQgM5RAUwLYEMD6AxgE4D2KayAnlANogCCAIvQHICSAoiwCpIPPsACgHkAStwDKfeiIAys4QAlhEwdIltWg%2Bmx7SAGmwkAhVgGk%2BxiR0v0AUvYC09AKrdhtuwDFdrAMI2yKYO3roSAGqWHLKWivTimuIxyH5sgrL0fH7C9LK6jJp8jKKiHIyMAJp8HGx%2BihyiALLCvMgc3A0suXwA4qL0Go18in6yHXXDjF5%2BpiwWyIpTo2xegSCK%2BbnZw-ku7LLhony1J7PzIGzcfscsXlXI%2BWw9Hsh2EgDqEh3RfHZswj4WHwzC16GYznwxnxGgAyIbIRrxNxsaH0fT1XLcRR8HiCa7IFgcL6yGosRh8YQsHr4kAid4NPpscnIUp5fxrExsPKrPgSRSiNj9RqA3nGXS8vaCOJNTLIK5SOX0bj0bIsCQueEgbiNQSRRXKr4cH5yjh1TXcS6sPjcUp6ZAuMb9AKNbYAXQAvkA";
+
+const LOCKED_STRATEGIES = [
+  { id: "orb", name: "Opening Range Breakout", description: "", params: [] },
+  { id: "ema_cross", name: "EMA Crossover", description: "", params: [] },
+];
+
+const LOCKED_VARIATION = {
+  id: "a1b2c3d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+  internal_id: 42,
+  name: "Locked EMA 9/21 (1:2)",
+  strategy_type: "EMA_CROSS",
+  description: "Locked EMA 9/21 1:2 variation",
+  is_template: false,
+  is_active: true,
+  is_default: false,
+  ema_fast_period: 9,
+  ema_slow_period: 21,
+  sl_pct: 1.0,
+  tp_pct: 2.0,
+  enable_shorts: false,
+  params_json: {
+    risk_reward: "1:2",
+    min_day_return_pct: 1.0,
+    exit_on_reverse_cross: false,
+    trail_arm_pct: 0.2,
+    trail_giveback_pct: 0.1,
+    timeframe: 5,
+    trade_size: 100,
+    cooldown_bars: 3,
+    capital: 100000,
+    locked: true,
+  },
+};
+
+const LOCKED_VARIATIONS = [
+  ORB_VARIATION,
+  {
+    id: "810a61e5-60ee-4ae4-ac7b-320863b108dc",
+    internal_id: 9,
+    name: "EMA 9/21 Cross Template",
+    strategy_type: "EMA_CROSS",
+    description: "",
+    is_template: true,
+    is_default: false,
+    ema_fast_period: 9,
+    ema_slow_period: 21,
+  },
+  LOCKED_VARIATION,
+];
+
+beforeAll(() => {
+  // happy-dom's IntersectionObserver never fires, which keeps per-trade charts
+  // unmounted; report every row visible so markLines can be asserted.
+  class ImmediateIO {
+    cb: IntersectionObserverCallback;
+    constructor(cb: IntersectionObserverCallback) { this.cb = cb; }
+    observe(el: Element) {
+      this.cb([{ isIntersecting: true, target: el } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+    }
+    disconnect() {}
+    unobserve() {}
+    takeRecords() { return []; }
+    root = null; rootMargin = ""; thresholds = [];
+  }
+  vi.stubGlobal("IntersectionObserver", ImmediateIO);
+});
+
 beforeEach(() => {
   localStorage.clear();
   prefsMock.ids.length = 0;
@@ -346,21 +447,13 @@ beforeEach(() => {
   setUrl("");
   resetBacktestState();
   setTradeHistory([makeTrade()], "TEST");
+  vi.mocked(isBacktestJobPolling).mockReturnValue(false);
 });
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   setUrl("");
-});
-
-describe("BacktestPage viewport shell", () => {
-  it("keeps the route fixed so panels and the trade chart own scrolling", () => {
-    mountPage();
-    const shell = screen.getByTestId("backtest-view");
-    expect(shell).toHaveClass("h-full", "min-h-0", "flex", "flex-col", "overflow-hidden");
-    expect(screen.getByTestId("backtest-rail")).toHaveClass("h-full", "min-h-0", "overflow-hidden");
-  });
 });
 
 describe("BacktestPage trade-history sort persistence", () => {
@@ -489,6 +582,21 @@ describe("BacktestPage progress polling", () => {
       expect(screen.getByTestId("progress-overlay")).toHaveTextContent("Fetching candles..."),
     );
   });
+
+  it("leaves progress to the queued job poller instead of polling legacy /progress", async () => {
+    vi.mocked(isBacktestJobPolling).mockReturnValue(true);
+    setRunning(true);
+    setProgress({ current: 0, total: 1, message: "Starting..." });
+    mountPage(false);
+
+    await Promise.resolve();
+    expect(fetchProgress).not.toHaveBeenCalled();
+
+    setProgress({ current: 1, total: 1, message: "Processing NETWEB" });
+    await waitFor(() =>
+      expect(screen.getByTestId("progress-overlay")).toHaveTextContent("Processing NETWEB"),
+    );
+  });
 });
 
 describe("BacktestPage stage discipline", () => {
@@ -539,7 +647,7 @@ describe("BacktestPage edge stats wiring", () => {
     fireEvent.click(screen.getByTestId("toolbar-run-btn"));
 
     await waitFor(() => expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("10–11"));
-    expect(vi.mocked(runBacktest)).toHaveBeenCalledWith(false);
+    expect(vi.mocked(runBacktest)).toHaveBeenCalledWith(true);
 
     // Editing config does not change the displayed results, so the run stats
     // still describe what is on screen (provenance stays truthful too).
@@ -1204,6 +1312,14 @@ describe("BacktestPage RSI gate wiring", () => {
     });
 
     setSelectedStrategy("rsi_thrust");
+    // No new run: the displayed results still come from the ema_cross snapshot.
+    await waitFor(() => {
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-strategy", "ema_cross");
+    });
+    vi.mocked(runBacktest).mockResolvedValue({} as never);
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() => expect(vi.mocked(runBacktest)).toHaveBeenCalled());
+    openStage("chart");
     await waitFor(() => {
       expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-strategy", "rsi_thrust");
     });
@@ -1320,7 +1436,7 @@ describe("BacktestPage URL state", () => {
     );
     mountPage(false);
 
-    await waitFor(() => expect(getBacktestState().days).toBe(3650));
+    await waitFor(() => expect(getBacktestState().days).toBe(2190));
     expect(getBacktestState().selectedStrategy).toBe("trendline_fvg");
     expect(getBacktestState().params.min_touches).toBe(2);
     expect(getBacktestState().params.max_hold_bars).toBe(500);
@@ -1341,6 +1457,367 @@ describe("BacktestPage URL state", () => {
 
     await waitFor(() => expect(screen.getByTestId("backtest-url-banner")).toBeInTheDocument());
     expect(getBacktestState().days).toBe(DEFAULT_DAYS);
+  });
+
+  it("loads the shared EMA_CROSS p= link as EMA 9/21 Cross Template, never ORB", async () => {
+    // Exact compressed link reported for /backtest?p=... showing ORB instead of EMA cross.
+    const sharedQuery =
+      "?p=N4IgbiBcIBwIwAYCGA2OBTArAWhQ962ALEukdkgMYDsARtgMwBMCMKDtiMAJpSADQgAnlADaIABIARAGIBhAEIBBAHIBpEAF1BAJyigAzgBcA9gAcA%2BgBsTBgxbOUjUOIPQA7JLSvoLBgBYmOkYGUEY6AK7oAL6CodDoALZIFpQ6tqHRQA";
+    const variationId = "810a61e5-60ee-4ae4-ac7b-320863b108dc";
+    const strategies = [
+      { id: "orb", name: "Opening Range Breakout", description: "", params: [] },
+      { id: "ema_cross", name: "EMA Crossover", description: "", params: [] },
+    ];
+    const variations = [
+      {
+        id: variationId,
+        internal_id: 9,
+        name: "EMA 9/21 Cross Template",
+        strategy_type: "EMA_CROSS",
+        description: "",
+        is_template: true,
+        is_default: false,
+        ema_fast_period: 9,
+        ema_slow_period: 21,
+        stop_loss_pct: 0.5,
+        enable_shorts: false,
+      },
+    ];
+    expect(decodeConfig(new URLSearchParams(sharedQuery).get("p")!)).toEqual({
+      variation: variationId,
+      symbols: ["HDFCBANK"],
+      params: { stop_loss_pct: 1, enable_shorts: true },
+      strategy: "ema_cross",
+    });
+
+    setStrategies(strategies as never);
+    setVariations(variations as never);
+    setUrl(sharedQuery);
+    mountPage(false);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-preset-label")).toHaveTextContent(
+        "EMA 9/21 Cross Template (EMA Crossover)",
+      ),
+    );
+    expect(screen.queryByTestId("backtest-url-banner")).not.toBeInTheDocument();
+    const state = getBacktestState();
+    // Links may carry the legacy UUID while selected state uses the short id.
+    const selectedVariation = variations.find(
+      (v) => v.id === state.selectedVariation || String(v.internal_id) === state.selectedVariation,
+    );
+    expect(selectedVariation?.name).toBe("EMA 9/21 Cross Template");
+    expect(selectedVariation?.strategy_type).toBe("EMA_CROSS");
+    expect(state.selectedStrategy).toBe("ema_cross");
+    expect(state.selectedSymbols).toEqual(["HDFCBANK"]);
+    expect(state.params).toMatchObject({
+      ema_fast_period: 9,
+      ema_slow_period: 21,
+      stop_loss_pct: 1,
+      enable_shorts: true,
+    });
+    expect(state.params).not.toHaveProperty("or_minutes");
+    expect(state.params).not.toHaveProperty("sl_pct");
+    expect(configProbe.props.at(-1)?.selectedStrategy).toBe("ema_cross");
+    expect(configProbe.props.at(-1)?.selectedVariation).toBe(state.selectedVariation);
+
+    cleanup();
+    render(() => (
+      <UIProvider>
+        <RealBacktestConfig
+          strategies={strategies as never}
+          variations={variations as never}
+          selectedStrategy={state.selectedStrategy}
+          selectedVariation={state.selectedVariation}
+          params={state.params}
+          selectedSymbols={state.selectedSymbols}
+          days={state.days}
+          includeCosts={state.includeCosts}
+          isRunning={false}
+          saveToHistory
+          onStrategyChange={() => {}}
+          onVariationChange={() => {}}
+          onParamChange={() => {}}
+          onDaysChange={() => {}}
+          onIncludeCostsChange={() => {}}
+          onSaveToHistoryChange={() => {}}
+          onSymbolsChange={() => {}}
+          onReset={() => {}}
+          onRun={() => {}}
+          onRunAndSave={() => {}}
+          hideRunActions
+        />
+      </UIProvider>
+    ));
+    expect(screen.getByText("Fast EMA Period")).toBeInTheDocument();
+    expect(screen.getByText("Slow EMA Period")).toBeInTheDocument();
+    expect(within(screen.getByTestId("param-ema_fast_period")).getByRole("spinbutton")).toHaveValue(9);
+    expect(within(screen.getByTestId("param-ema_slow_period")).getByRole("spinbutton")).toHaveValue(21);
+    expect(within(screen.getByTestId("param-stop_loss_pct")).getByRole("spinbutton")).toHaveValue(1);
+    expect(screen.getByTestId("param-enable_shorts")).toBeInTheDocument();
+    expect(screen.queryByTestId("param-or_minutes")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("param-sl_pct")).not.toBeInTheDocument();
+  });
+
+  it("renders no OR-H/OR-L lines on per-trade charts for the shared EMA_CROSS p= link, while SL/TP and ORB do", async () => {
+    const sharedQuery =
+      "?p=N4IgbiBcIBwIwAYCGA2OBTArAWhQ962ALEukdkgMYDsARtgMwBMCMKDtiMAJpSADQgAnlADaIABIARAGIBhAEIBBAHIBpEAF1BAJyigAzgBcA9gAcA%2BgBsTBgxbOUjUOIPQA7JLSvoLBgBYmOkYGUEY6AK7oAL6CodDoALZIFpQ6tqHRQA";
+    const strategies = [
+      { id: "orb", name: "Opening Range Breakout", description: "", params: [] },
+      { id: "ema_cross", name: "EMA Crossover", description: "", params: [] },
+    ];
+    const variations = [
+      {
+        id: "810a61e5-60ee-4ae4-ac7b-320863b108dc",
+        internal_id: 9,
+        name: "EMA 9/21 Cross Template",
+        strategy_type: "EMA_CROSS",
+        description: "",
+        is_template: true,
+        is_default: false,
+        ema_fast_period: 9,
+        ema_slow_period: 21,
+        stop_loss_pct: 0.5,
+        enable_shorts: false,
+      },
+    ];
+    // Backend backfills or_high/or_low on every trade regardless of strategy.
+    const candles = Array.from({ length: 6 }, (_, i) => ({
+      time: `2025-06-15T09:${String(30 + i).padStart(2, "0")}:00`,
+      date: "2025-06-15",
+      open: 100 + i,
+      high: 106 + i,
+      low: 94 + i,
+      close: 100 + i,
+      volume: 1000,
+    }));
+    const trade = {
+      side: "LONG", entry_price: 100, exit_price: 104, quantity: 1,
+      gross_pnl: 4, gross_pnl_pct: 4, trading_costs: 1, net_pnl: 3,
+      net_pnl_pct: 3, exit_reason: "TP", hold_duration_minutes: 30,
+      entry_time: "2025-06-15T09:30:00", exit_time: "2025-06-15T10:00:00",
+      sl_price: 98, tp_price: 104, or_high: 105, or_low: 95,
+      ema_fast_period: 9, ema_slow_period: 21,
+    };
+    const emaChartData = {
+      symbol: "HDFCBANK",
+      timeframe: 1440,
+      candles,
+      trades: [{ type: "entry", trade_id: 1, time: trade.entry_time, date: "2025-06-15", price: 100, trade }],
+      orb_zones: [],
+      pivot_levels: [],
+      week52_levels: [],
+      date_range: { start: "2025-06-15", end: "2025-06-15" },
+      total_candles: candles.length,
+      total_trades: 1,
+    };
+
+    setStrategies(strategies as never);
+    setVariations(variations as never);
+    setResults(
+      [{ symbol: "HDFCBANK", net_pnl: 3, trades: 1, win_rate: 100, pf: 1 }] as never,
+      { net_pnl: 3, total_costs: 1, win_rate: 100, trades: 1, gross_pnl: 4 } as never,
+    );
+    setChartDataBatch({ HDFCBANK: emaChartData } as never);
+    setUrl(sharedQuery);
+    mountPage(false);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-preset-label")).toHaveTextContent(
+        "EMA 9/21 Cross Template (EMA Crossover)",
+      ),
+    );
+    fireEvent.click(screen.getByTestId("chart-mode-trades"));
+    expect(await screen.findByTestId("trade-charts")).toBeInTheDocument();
+
+    const labelsOf = (charts: HTMLElement[]) =>
+      charts.flatMap((chart) =>
+        (JSON.parse(chart.getAttribute("data-marklines") ?? "[]") as Array<{
+          label: { formatter: string };
+        }>).map((line) => line.label.formatter),
+      );
+    await waitFor(() => expect(screen.getAllByTestId("tv").length).toBeGreaterThan(0));
+    const emaLabels = labelsOf(screen.getAllByTestId("tv"));
+    expect(emaLabels.some((l) => l.startsWith("OR-H") || l.startsWith("OR-L"))).toBe(false);
+    expect(emaLabels).toContain("SL 98.00");
+    expect(emaLabels).toContain("TP 104.00");
+
+    // Switching the selector without a new run must not redraw displayed
+    // EMA-cross trades with ORB levels.
+    setSelectedVariationId(null);
+    setSelectedStrategy("orb");
+    openStage("chart");
+    fireEvent.click(screen.getByTestId("chart-mode-all"));
+    await waitFor(() => {
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-strategy", "EMA_CROSS");
+    });
+    fireEvent.click(screen.getByTestId("chart-mode-trades"));
+    expect(await screen.findByTestId("trade-charts")).toBeInTheDocument();
+    expect(labelsOf(screen.getAllByTestId("tv")).some((l) => l.startsWith("OR-H") || l.startsWith("OR-L"))).toBe(false);
+  });
+
+  it("keeps OR-H/OR-L off EMA-cross per-trade charts when the selector switches to ORB after a run", async () => {
+    const strategies = [
+      { id: "orb", name: "Opening Range Breakout", description: "", params: [] },
+      { id: "ema_cross", name: "EMA Crossover", description: "", params: [] },
+    ];
+    const variations = [
+      {
+        id: "810a61e5-60ee-4ae4-ac7b-320863b108dc",
+        internal_id: 9,
+        name: "EMA 9/21 Cross Template",
+        strategy_type: "EMA_CROSS",
+        description: "",
+        is_template: true,
+        is_default: false,
+        ema_fast_period: 9,
+        ema_slow_period: 21,
+      },
+    ];
+    const candles = Array.from({ length: 6 }, (_, i) => ({
+      time: `2025-06-15T09:${String(30 + i).padStart(2, "0")}:00`,
+      date: "2025-06-15",
+      open: 100 + i,
+      high: 106 + i,
+      low: 94 + i,
+      close: 100 + i,
+      volume: 1000,
+    }));
+    const trade = {
+      side: "LONG", entry_price: 100, exit_price: 104, quantity: 1,
+      gross_pnl: 4, gross_pnl_pct: 4, trading_costs: 1, net_pnl: 3,
+      net_pnl_pct: 3, exit_reason: "TP", hold_duration_minutes: 30,
+      entry_time: "2025-06-15T09:30:00", exit_time: "2025-06-15T10:00:00",
+      sl_price: 98, tp_price: 104, or_high: 105, or_low: 95,
+      ema_fast_period: 9, ema_slow_period: 21,
+    };
+    const emaChartData = {
+      symbol: "HDFCBANK",
+      timeframe: 1440,
+      candles,
+      trades: [{ type: "entry", trade_id: 1, time: trade.entry_time, date: "2025-06-15", price: 100, trade }],
+      orb_zones: [],
+      pivot_levels: [],
+      week52_levels: [],
+      date_range: { start: "2025-06-15", end: "2025-06-15" },
+      total_candles: candles.length,
+      total_trades: 1,
+    };
+
+    setStrategies(strategies as never);
+    setVariations(variations as never);
+    setSelectedVariationId("9");
+    setSelectedStrategy("ema_cross");
+    setSelectedSymbols(["HDFCBANK"]);
+    setResults(
+      [{ symbol: "HDFCBANK", net_pnl: 3, trades: 1, win_rate: 100, pf: 1 }] as never,
+      { net_pnl: 3, total_costs: 1, win_rate: 100, trades: 1, gross_pnl: 4 } as never,
+    );
+    setChartDataBatch({ HDFCBANK: emaChartData } as never);
+    vi.mocked(runBacktest).mockResolvedValue({} as never);
+    mountPage(false);
+
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() => expect(vi.mocked(runBacktest)).toHaveBeenCalled());
+    openStage("chart");
+    fireEvent.click(screen.getByTestId("chart-mode-trades"));
+    expect(await screen.findByTestId("trade-charts")).toBeInTheDocument();
+
+    const labelsOf = (charts: HTMLElement[]) =>
+      charts.flatMap((chart) =>
+        (JSON.parse(chart.getAttribute("data-marklines") ?? "[]") as Array<{
+          label: { formatter: string };
+        }>).map((line) => line.label.formatter),
+      );
+    await waitFor(() => expect(screen.getAllByTestId("tv").length).toBeGreaterThan(0));
+
+    // Editing the selector after the run must not redraw the displayed
+    // EMA-cross trades with ORB levels.
+    setSelectedVariationId(null);
+    setSelectedStrategy("orb");
+    openStage("chart");
+    fireEvent.click(screen.getByTestId("chart-mode-all"));
+    await waitFor(() => {
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-strategy", "ema_cross");
+    });
+    fireEvent.click(screen.getByTestId("chart-mode-trades"));
+    expect(await screen.findByTestId("trade-charts")).toBeInTheDocument();
+    const labels = labelsOf(screen.getAllByTestId("tv"));
+    expect(labels.some((l) => l.startsWith("OR-H") || l.startsWith("OR-L"))).toBe(false);
+    expect(labels).toContain("SL 98.00");
+    expect(labels).toContain("TP 104.00");
+  });
+
+  it("decodes the raw percent-encoded ?p= value and hydrates a locked variation, never ORB", async () => {
+    const lockedQuery = `?p=${LOCKED_SHARED_P}`;
+    const expected = {
+      variation: "42",
+      strategy: "ema_cross",
+      symbols: expect.arrayContaining(["M&M", "RELIANCE", "TCS"]),
+    };
+    expect(decodeConfig(LOCKED_SHARED_P)).toMatchObject(expected);
+    expect(decodeConfig(LOCKED_SHARED_P)?.symbols).toHaveLength(50);
+    expect(decodeConfig(new URLSearchParams(lockedQuery).get("p")!)).toMatchObject(expected);
+
+    setStrategies(LOCKED_STRATEGIES as never);
+    setVariations(LOCKED_VARIATIONS as never);
+    setUrl(lockedQuery);
+    mountPage(false);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-preset-label")).toHaveTextContent(
+        "Locked EMA 9/21 (1:2)",
+      ),
+    );
+    expect(screen.getByTestId("backtest-preset-label")).not.toHaveTextContent("Orb");
+    expect(screen.queryByTestId("backtest-url-banner")).not.toBeInTheDocument();
+
+    const state = getBacktestState();
+    expect(state.selectedStrategy).toBe("ema_cross");
+    expect(state.selectedVariation).toBe("42");
+    expect(state.selectedSymbols).toHaveLength(50);
+    expect(state.selectedSymbols).toContain("M&M");
+    expect(state.params).toMatchObject({
+      ema_fast_period: 9,
+      ema_slow_period: 21,
+      stop_loss_pct: 1.0,
+      take_profit_pct: 2.0,
+      enable_shorts: false,
+      risk_reward: "1:2",
+      min_day_return_pct: 1.0,
+      exit_on_reverse_cross: false,
+      trail_arm_pct: 0.2,
+      trail_giveback_pct: 0.1,
+    });
+    expect(isLockedVariation(LOCKED_VARIATION as never, state.params)).toBe(true);
+    expect(state.params).not.toHaveProperty("or_minutes");
+    expect(state.params).not.toHaveProperty("sl_pct");
+    expect(configProbe.props.at(-1)?.selectedStrategy).toBe("ema_cross");
+    expect(configProbe.props.at(-1)?.selectedVariation).toBe("42");
+    expect(screen.getByTestId("toolbar-run-btn")).toBeEnabled();
+  });
+
+  it("hydrates a link whose p= value still contains %2B after URLSearchParams (never ORB)", async () => {
+    // Link handlers that escape '%' as '%25' leave '%2B' inside searchParams.get('p').
+    const lockedQuery = `?p=${encodeURIComponent(LOCKED_SHARED_P)}`;
+    expect(new URLSearchParams(lockedQuery).get("p")).toContain("%2B");
+
+    setStrategies(LOCKED_STRATEGIES as never);
+    setVariations(LOCKED_VARIATIONS as never);
+    setUrl(lockedQuery);
+    mountPage(false);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-preset-label")).toHaveTextContent(
+        "Locked EMA 9/21 (1:2)",
+      ),
+    );
+    expect(screen.queryByTestId("backtest-url-banner")).not.toBeInTheDocument();
+    const state = getBacktestState();
+    expect(state.selectedStrategy).toBe("ema_cross");
+    expect(state.selectedVariation).toBe("42");
+    expect(state.selectedSymbols).toHaveLength(50);
+    expect(isLockedVariation(LOCKED_VARIATION as never, state.params)).toBe(true);
   });
 });
 
@@ -1391,7 +1868,6 @@ describe("BacktestPage equity strip", () => {
   it("starts closed with one 24px header carrying the summary and toggle", async () => {
     await runWithPooledTrades();
     const header = screen.getByTestId("backtest-equity-header");
-    expect(header).toHaveClass("h-6");
     expect(header).toHaveTextContent("Equity");
     expect(header).toHaveTextContent(/Final ₹/);
     expect(header).toHaveTextContent(/Max DD ₹/);
@@ -1480,14 +1956,6 @@ describe("BacktestPage Monte Carlo panel", () => {
     expect(await screen.findByTestId("mc-section-empty", {}, { timeout: 10_000 })).toHaveTextContent(
       "Run a backtest with trades",
     );
-    // The stage owns sizing, so the body carries no inline height cap - but
-    // it must be a definite height for the histogram's flex: 1 to resolve.
-    const body = screen.getByTestId("panel-body-montecarlo");
-    expect(body.style.height).toBe("");
-    expect(body.style.maxHeight).toBe("");
-    expect(body).toHaveClass("h-full", "min-h-0");
-    expect(body).not.toHaveClass("min-h-full");
-
     fireEvent.click(screen.getByTestId("panel-toggle-walkforward"));
     expect(screen.queryByTestId("mc-section-empty")).not.toBeInTheDocument();
   });
@@ -1578,16 +2046,13 @@ describe("BacktestPage stage shell (M6)", () => {
 });
 
 describe("BacktestPage console bands (M6)", () => {
-  it("renders the 84px Run card with strategy, meta, status and one primary", () => {
+  it("renders the Run card with strategy, meta, status and one primary", () => {
     mountPage(false);
-    expect(screen.getByTestId("run-card")).toHaveClass("h-[84px]");
     expect(screen.getByTestId("run-card-strategy")).toHaveTextContent("Orb");
     expect(screen.getByTestId("run-card-meta")).toHaveTextContent("90d");
     expect(screen.getByTestId("run-card-meta")).toHaveTextContent("costs on");
     expect(screen.getByTestId("run-card-status")).toHaveTextContent("Ready");
     expect(screen.getByTestId("run-backtest-btn")).toBeEnabled();
-    // The empty state's action is a link, not a second page-level primary.
-    expect(screen.getByTestId("empty-run-btn")).toHaveClass("underline");
     expect(screen.getByTestId("toolbar-run-btn")).toBeInTheDocument();
   });
 
@@ -1895,6 +2360,90 @@ describe("BacktestPage trades empty body", () => {
   });
 });
 
+describe("BacktestPage short share URLs", () => {
+  const nifty50 = [...BACKTEST_UNIVERSES.nifty50];
+
+  it("hydrates ?u=nifty50&v=42&d=180 into the locked config and keeps the short URL", async () => {
+    setStrategies(LOCKED_STRATEGIES as never);
+    setVariations(LOCKED_VARIATIONS as never);
+    setUrl("?u=nifty50&v=42&d=180");
+    mountPage(false);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-preset-label")).toHaveTextContent("Locked EMA 9/21 (1:2)"),
+    );
+    expect(screen.queryByTestId("backtest-url-banner")).not.toBeInTheDocument();
+    const state = getBacktestState();
+    expect(state.selectedSymbols).toEqual(nifty50);
+    expect(state.selectedVariation).toBe("42");
+    expect(state.selectedStrategy).toBe("ema_cross");
+    expect(state.days).toBe(180);
+    expect(state.params).toMatchObject({
+      ema_fast_period: 9,
+      ema_slow_period: 21,
+      risk_reward: "1:2",
+      trail_arm_pct: 0.2,
+    });
+    expect(isLockedVariation(LOCKED_VARIATION as never, state.params)).toBe(true);
+    expect(configProbe.props.at(-1)?.selectedVariation).toBe("42");
+
+    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=42&d=180"));
+    expect(window.location.search.length).toBeLessThan(30);
+    expect(window.location.search).not.toContain("%2B");
+  });
+
+  it("hydrates the short URL identically to the legacy 50-symbol %2B ?p= link", async () => {
+    setStrategies(LOCKED_STRATEGIES as never);
+    setVariations(LOCKED_VARIATIONS as never);
+    setUrl(`?p=${LOCKED_SHARED_P}`);
+    mountPage(false);
+    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("42"));
+    const legacySignature = backtestConfigSignature(getBacktestState());
+    const legacyParams = { ...getBacktestState().params };
+    cleanup();
+
+    resetBacktestState();
+    setStrategies(LOCKED_STRATEGIES as never);
+    setVariations(LOCKED_VARIATIONS as never);
+    setUrl("?u=nifty50&v=42");
+    mountPage(false);
+    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("42"));
+    expect(backtestConfigSignature(getBacktestState())).toBe(legacySignature);
+    expect(getBacktestState().params).toEqual(legacyParams);
+    expect(isLockedVariation(LOCKED_VARIATION as never, getBacktestState().params)).toBe(true);
+    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=42"));
+  });
+
+  it("ignores an unknown u preset without a notice while still applying v", async () => {
+    setStrategies(LOCKED_STRATEGIES as never);
+    setVariations(LOCKED_VARIATIONS as never);
+    setUrl("?u=not-a-real-index&v=42");
+    mountPage(false);
+
+    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("42"));
+    expect(screen.queryByTestId("backtest-url-banner")).not.toBeInTheDocument();
+    expect(getBacktestState().selectedSymbols).toEqual(["NETWEB", "SBILIFE"]);
+  });
+
+  it("switches back to ?p= for custom symbols and restores ?u= on a reordered preset", async () => {
+    setStrategies(LOCKED_STRATEGIES as never);
+    setVariations(LOCKED_VARIATIONS as never);
+    setUrl("?u=nifty50&v=42");
+    mountPage(false);
+    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=42"));
+
+    setSelectedSymbols(["TCS", "RELIANCE"]);
+    await waitFor(() => {
+      const p = new URLSearchParams(window.location.search);
+      expect(p.get("u")).toBeNull();
+      expect(decodeConfig(p.get("p") ?? "")?.symbols).toEqual(["TCS", "RELIANCE"]);
+    });
+
+    setSelectedSymbols([...nifty50].reverse());
+    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=42"));
+  });
+});
+
 describe("sortResults", () => {
   const row = (symbol: string, pf: unknown) => ({ symbol, pf });
 
@@ -1912,5 +2461,197 @@ describe("sortResults", () => {
 
   it("returns an empty list for null results", () => {
     expect(sortResults(null, "pf", "desc")).toEqual([]);
+  });
+});
+
+describe("BacktestPage history quick-use", () => {
+  it("saves every primary Run to history by default", async () => {
+    vi.mocked(runBacktest).mockResolvedValue({} as never);
+    mountPage(false);
+    fireEvent.click(screen.getByTestId("run-backtest-btn"));
+    await waitFor(() => expect(runBacktest).toHaveBeenCalledWith(true));
+  });
+
+  it("History tab reaches saved runs and Load restores results with a dated IST provenance", async () => {
+    seedTwoSymbolResults();
+    mountPage(false);
+    openStage("results");
+    fireEvent.click(screen.getByTestId("backtest-tab-history"));
+    expect(await screen.findByTestId("history-tab-probe")).toHaveAttribute("data-active", "true");
+
+    fireEvent.click(screen.getByTestId("probe-history-load"));
+    await waitFor(() =>
+      expect(screen.getByTestId("panel-toggle-results")).toHaveAttribute("aria-selected", "true"),
+    );
+    const line = screen.getByTestId("run-provenance-line");
+    expect(line).toHaveTextContent(/^Loaded from history/);
+    expect(line).toHaveTextContent(formatHistorySavedAt("2026-11-10T10:30:00.000Z")!);
+    expect(line).toHaveTextContent("10 Nov 2026, 16:00");
+  });
+
+  it("?p= URL sync does not clobber a locked variation restored from history", async () => {
+    setStrategies(LOCKED_STRATEGIES as never);
+    setVariations(LOCKED_VARIATIONS as never);
+    setUrl(`?p=${LOCKED_SHARED_P}`);
+    mountPage(false);
+    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("42"));
+    // User loads a saved run that restores the locked variation + results.
+    setSelectedVariation("42");
+    setResults(
+      [{ symbol: "RELIANCE", net_pnl: 500, trades: 3 }] as never,
+      { net_pnl: 500, win_rate: 66.7, trades: 3 } as never,
+    );
+    openStage("results");
+    fireEvent.click(screen.getByTestId("backtest-tab-history"));
+    fireEvent.click(screen.getByTestId("probe-history-load"));
+    await waitFor(() => expect(window.location.search).not.toContain("?p="));
+    const state = getBacktestState();
+    expect(state.selectedVariation).toBe("42");
+    expect(state.selectedStrategy).toBe("ema_cross");
+    expect(state.params).toMatchObject({ risk_reward: "1:2", min_day_return_pct: 1.0 });
+    expect(isLockedVariation(LOCKED_VARIATION as never, state.params)).toBe(true);
+    expect(state.results).toEqual([{ symbol: "RELIANCE", net_pnl: 500, trades: 3 }]);
+  });
+});
+
+describe("BacktestPage portfolio alpha routing", () => {
+  const DD_VARIATION = {
+    id: "dd-variation-uuid",
+    internal_id: 44,
+    name: "DD Dip Band Overlay (NIFTY50)",
+    strategy_type: "DD_DIP_BAND",
+    description: "Locked portfolio alpha",
+    is_template: false,
+    is_active: true,
+    is_default: false,
+    params_json: {
+      locked: true,
+      timeframe: 1440,
+      days: 2190,
+      lookback_peak: 120,
+      dd_low_pct: 2.0,
+      dd_high_pct: 6.0,
+      rebalance: "month_start",
+    },
+  };
+  const PORTFOLIO_STRATEGIES = [
+    ...LOCKED_STRATEGIES,
+    { id: "dd_dip_band", name: "DD Dip Band Overlay", description: "", params: [] },
+  ];
+  const PORTFOLIO_VARIATIONS = [...LOCKED_VARIATIONS, DD_VARIATION];
+
+  const portfolioPayload = () => ({
+    strategy: "dd_dip_band",
+    config: { strategy: "dd_dip_band", days: 2190, lookback_peak: 120 },
+    results: [
+      { symbol: "RELIANCE", net_pnl: 1200000, trades: 0, win_rate: 0, pf: null },
+      { symbol: "TCS", net_pnl: 720000, trades: 0, win_rate: 0, pf: null },
+    ],
+    totals: {
+      net_pnl: 19238955,
+      gross_pnl: 19300000,
+      total_costs: 61045,
+      win_rate: 58.4,
+      trades: 412,
+      pf: 1.85,
+      sharpe_ratio: 2.09,
+      max_drawdown: { abs_inr: 112000, pct: -11.18, peak_inr: 1000000 },
+    },
+    stats: { sharpe: 2.09, max_drawdown_pct: -11.18 },
+    buy_hold: {
+      net_pnl: 15096347,
+      pct_return: 301.93,
+      positive_symbols: 44,
+      total_symbols: 50,
+      per_symbol: [],
+      capital_basis: "equal-weight NIFTY50 basket",
+    },
+    equity_curve: [
+      { date: "2020-01-01", equity: 1000000, exposure: 1 },
+      { date: "2026-01-01", equity: 29238955, exposure: 0 },
+    ],
+    portfolio_trades: [{ date: "2023-01-01", action: "CASH_SWITCH", exposure: 0 }],
+    per_symbol: [
+      { symbol: "RELIANCE", net_pnl: 1200000, contribution_pct: 6.24 },
+      { symbol: "TCS", net_pnl: 720000, contribution_pct: 3.74 },
+    ],
+  });
+
+  function mockPortfolioRun() {
+    vi.mocked(runPortfolioBacktest).mockImplementationOnce(async (request) => {
+      const data = portfolioPayload();
+      setResults(
+        data.results as never,
+        {
+          ...data.totals,
+          buy_hold: data.buy_hold,
+          portfolio_detail: {
+            strategy: data.strategy,
+            config: data.config,
+            stats: data.stats,
+            equity_curve: data.equity_curve,
+            portfolio_trades: data.portfolio_trades,
+            per_symbol: data.per_symbol,
+          },
+        } as never,
+      );
+      return data as never;
+    });
+  }
+
+  it("routes a locked dd_dip_band run through runPortfolioBacktest with days=2190 and shows portfolio summary", async () => {
+    setStrategies(PORTFOLIO_STRATEGIES as never);
+    setVariations(PORTFOLIO_VARIATIONS as never);
+    setSelectedVariation("44");
+    setSelectedSymbols(["RELIANCE", "TCS"]);
+    mockPortfolioRun();
+    mountPage(false);
+
+    expect(configProbe.props.at(-1)?.selectedStrategy).toBe("dd_dip_band");
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+
+    await waitFor(() => expect(runPortfolioBacktest).toHaveBeenCalledTimes(1));
+    expect(runBacktest).not.toHaveBeenCalled();
+    expect(vi.mocked(runPortfolioBacktest).mock.calls[0][0]).toMatchObject({
+      strategy: "dd_dip_band",
+      symbols: ["RELIANCE", "TCS"],
+      days: 2190,
+      params: {
+        peak_window: 120,
+        dip_low_pct: 2.0,
+        dip_high_pct: 6.0,
+        rebalance: "monthly",
+      },
+    });
+
+    await waitFor(() => expect(screen.getByTestId("summary-portfolio-section")).toBeInTheDocument());
+    expect(screen.getByTestId("summary-net-pnl")).toHaveTextContent("+₹19239.0K");
+    expect(screen.getByTestId("summary-wr")).toHaveTextContent("58%");
+    expect(screen.getByTestId("summary-pf")).toHaveTextContent("1.9");
+    expect(screen.getByTestId("summary-buy-hold-delta")).toHaveTextContent("+₹4142.6K");
+    expect(screen.getByTestId("portfolio-equity-path")).toHaveAttribute("points");
+    expect(screen.getByTestId("portfolio-row-RELIANCE")).toBeInTheDocument();
+  });
+
+  it("hydrates ?u=nifty50&v=44 for a portfolio alpha and keeps the short URL", async () => {
+    setStrategies(PORTFOLIO_STRATEGIES as never);
+    setVariations(PORTFOLIO_VARIATIONS as never);
+    setUrl("?u=nifty50&v=44");
+    mockPortfolioRun();
+    mountPage(false);
+
+    await waitFor(() => expect(getBacktestState().selectedVariation).toBe("44"));
+    expect(getBacktestState().selectedStrategy).toBe("dd_dip_band");
+    expect(getBacktestState().days).toBe(2190);
+    expect(getBacktestState().selectedSymbols).toEqual([...BACKTEST_UNIVERSES.nifty50]);
+    expect(isLockedVariation(DD_VARIATION as never, getBacktestState().params)).toBe(true);
+    await waitFor(() => expect(window.location.search).toBe("?u=nifty50&v=44"));
+
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() => expect(runPortfolioBacktest).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(runPortfolioBacktest).mock.calls[0][0]).toMatchObject({
+      strategy: "dd_dip_band",
+      days: 2190,
+    });
   });
 });

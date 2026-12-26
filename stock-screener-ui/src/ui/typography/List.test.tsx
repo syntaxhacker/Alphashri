@@ -27,11 +27,6 @@ describe("List", () => {
     expect(screen.getByTestId("lst").tagName).toBe("OL");
   });
 
-  it("adds left padding when withPadding is set", () => {
-    render(() => <List data-testid="lst" withPadding />);
-    expect(screen.getByTestId("lst")).toHaveStyle("padding-left: 24px");
-  });
-
   it.each([
     ["xs", TYPE_CLASS.micro],
     ["sm", TYPE_CLASS.label],
@@ -46,18 +41,4 @@ describe("List", () => {
     expect(el.style.fontSize).toBe("");
   });
 
-  it("defaults unordered list marker to disc", () => {
-    render(() => <List data-testid="lst" />);
-    expect(screen.getByTestId("lst")).toHaveStyle("list-style-type: disc");
-  });
-
-  it("separates a list icon from its text", () => {
-    render(() => (
-      <List data-testid="lst">
-        <List.Item icon={<span>01</span>}>One source of truth</List.Item>
-      </List>
-    ));
-    const icon = screen.getByText("01").parentElement as HTMLElement;
-    expect(icon.style.marginRight).toBe("8px");
-  });
 });

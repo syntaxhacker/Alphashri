@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
-import type { PatternFilters } from "@/types/chartPatterns";
+import type { PatternFilters, PatternSummary } from "@/types/chartPatterns";
 import { ApiError } from "@/api/apiError";
 import { SCAN_PROGRESS_BANNER_HEIGHT_PX } from "@/components/patterns/ScanProgress";
 import { makePatternHit } from "@/components/patterns/patternTestFixtures";
@@ -203,6 +203,29 @@ describe("ResultsSurface degraded backend states", () => {
       "Patterns could not be loaded. Try again.",
     );
   });
+
+  test("a 503 upstox_credential_missing offers the connection hint, never the raw detail", () => {
+    render(() => (
+      <ResultsSurface
+        model={makeModel({
+          error: () => "Upstox isn't connected, so live market data can't load.",
+          apiError: () =>
+            new ApiError(
+              "Upstox isn't connected, so live market data can't load.",
+              503,
+              null,
+              "credential_missing",
+              "upstox_credential_missing",
+            ),
+        })}
+        results={results()}
+      />
+    ));
+    const notice = screen.getByTestId("patterns-error");
+    expect(notice).toHaveTextContent("Connect Upstox in Settings → Brokers");
+    expect(notice).not.toHaveTextContent("live market data can't load");
+    expect(notice).not.toHaveTextContent("upstox_credential_missing");
+  });
 });
 
 describe("ResultsSurface results-error banner over rows", () => {
@@ -249,5 +272,62 @@ describe("ResultsSurface results-error banner over rows", () => {
     expect(retryLoad).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTestId("patterns-matrix-error-retry"));
     expect(retryMatrix).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ResultsSurface no-scan vs filtered-out empty state", () => {
+  afterEach(() => cleanup());
+
+  const chips = () => [
+    { id: "direction:bullish", group: "Direction", label: "Bullish", key: "direction", nextValue: [] },
+  ];
+  const summary = (scanned: number, lastScanAt: string | null): PatternSummary => ({
+    scanned,
+    patterns: 0,
+    in_view: 0,
+    confirmed: 0,
+    forming: 0,
+    bullish: 0,
+    bearish: 0,
+    data_through: null,
+    last_scan_at: lastScanAt,
+  });
+
+  test("unscanned scope with active filters offers Scan + Reset filters, not filter blame", () => {
+    const model = makeModel({
+      universe: () => "ALL EQUITY TRADEABLE",
+      timeframe: () => "5m",
+      summary: () => summary(0, null),
+      restrictiveFilters: () => true,
+      activeChips: chips,
+    });
+    render(() => <ResultsSurface model={model} results={results()} />);
+    expect(screen.getByTestId("patterns-applied-filters")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-empty")).toHaveTextContent("No scan yet");
+    expect(screen.getByTestId("patterns-empty")).not.toHaveTextContent("No matches for 1 filter");
+    expect(screen.getByTestId("patterns-empty-detail")).toHaveTextContent(
+      "No results yet for ALL EQUITY TRADEABLE · 5m — run a scan.",
+    );
+    fireEvent.click(screen.getByTestId("patterns-empty-scan"));
+    expect(model.scan).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("patterns-empty-reset-filters"));
+    expect(model.resetFilters).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("results-slot")).not.toBeInTheDocument();
+  });
+
+  test("scanned scope with active filters keeps Clear filters and no scan CTA", () => {
+    const model = makeModel({
+      summary: () => summary(500, "2026-12-24T10:00:00+05:30"),
+      restrictiveFilters: () => true,
+      activeChips: chips,
+    });
+    render(() => <ResultsSurface model={model} results={results()} />);
+    expect(screen.getByTestId("patterns-empty")).toHaveTextContent("No matches for 1 filter");
+    expect(screen.getByTestId("patterns-empty-detail")).toHaveTextContent(
+      "No patterns match the active filters in the current results.",
+    );
+    fireEvent.click(screen.getByTestId("patterns-empty-clear-filters"));
+    expect(model.resetFilters).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("patterns-empty-scan")).not.toBeInTheDocument();
   });
 });

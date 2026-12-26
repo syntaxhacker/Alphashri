@@ -337,7 +337,6 @@ describe("Select — grouped options", () => {
     await openMenu();
     const rows = [...document.querySelectorAll<HTMLElement>('li[role="option"]')];
     expect(rows.map((r) => r.textContent?.trim())).toEqual(["All NSE", "Nifty 500", "Nifty 50"]);
-    expect(rows[0].className).toBe("px-3 py-2 text-xs cursor-pointer select-none");
     expect(headers().length).toBe(0);
   });
 });

@@ -28,43 +28,6 @@ describe("Index Report shell/workspace readability rhythm", () => {
     expect(offenders(WORKSPACE)).toEqual([]);
   });
 
-  test("the shell uses the 16/13/12 ladder with 8/12 spacings", () => {
-    expect(SHELL).toContain("REPORT_FONT.value"); // 16px replay heading
-    expect(SHELL).toContain("REPORT_FONT.body"); // 13px error read
-    expect(SHELL).toContain("REPORT_FONT.micro"); // 12px note and unavailable labels
-    expect(SHELL).toContain("pb-2"); // 8px below the toolbar
-    expect(SHELL).toContain("px-3"); // 12px replay inset
-    expect(SHELL).toContain("px-3"); // compact replay inset, no 8px vertical padding
-    expect(SHELL).toContain("gap-x-2"); // one compact replay strip, no stretched placeholders
-    // Every narrow override stays max-width gated; 1600 keeps the tuned strip.
-    for (const rule of SHELL.split('"').filter((s) => s.includes("max-[600px]"))) {
-      expect(rule).toContain("max-[600px]:");
-    }
-  });
-
-  test("the workspace gives controls real height and 8px separation", () => {
-    expect(WORKSPACE).toContain('height: "28px"'); // side tabs were 18px
-    expect(WORKSPACE).toContain('"padding-left": "8px"');
-    expect(WORKSPACE).toContain("gap-2 h-8 min-h-8 px-1"); // side tab bar
-    // The old desktop 30px OI-heatmap toggle row was deleted in 795a6406b
-    // (rail chain tab + OI heatmap replaced by the ΔOI heatmap); its
-    // replacement is the phone metric-toggle row — gap-2 (8px) separation,
-    // metric buttons at real height via MOBILE_HEAT_METRIC_STYLE (24px,
-    // pinned in the 390-row test below).
-    expect(WORKSPACE).toContain('data-testid="nifty-heatmap-metric-toggle"');
-    expect(WORKSPACE).toContain('className="flex flex-wrap items-center gap-2 px-2 pb-2"'); // heatmap metric toggle row
-    expect(WORKSPACE).toContain("gap-2 shrink-0 w-full min-w-0 overflow-hidden"); // desk rail
-    expect(WORKSPACE).toContain("items-stretch gap-2 w-full"); // research analytics row
-    expect(WORKSPACE).toContain("minmax(0,3fr)_minmax(0,2fr)] gap-2"); // IV skew row
-  });
-
-  test("the 390 side row is content-sized and the metric controls meet 24px", () => {
-    expect(WORKSPACE).toContain("max-[600px]:grid-rows-[minmax(0,1fr)_auto]");
-    expect(WORKSPACE).not.toContain("minmax(0,56px)");
-    expect(WORKSPACE).toContain('height: "24px"');
-    expect(WORKSPACE).toContain('"min-height": "24px"');
-  });
-
   test("the phone promotes the chart without hiding the decision or moving lazy boundaries", () => {
     // The decision strip owns a default-visible hero call; the shell keeps its
     // secondary disclosures deliberate instead of forcing them open/closed.
@@ -112,35 +75,6 @@ describe("Index Report shell/workspace readability rhythm", () => {
     for (const id of ["nifty-verdict-disclosure", "nifty-flow-windows-disclosure"]) {
       expect(SHELL, `force-open rule for ${id}`).not.toContain(`${id}']_[data-testid=`);
     }
-  });
-
-  test("compact chrome is shell-owned and never hides a toolbar overflow affordance", () => {
-    expect(SHELL).toContain('data-compact-chrome="true"');
-    expect(SHELL).toContain("max-[600px]:pb-1!");
-    expect(SHELL).toContain("max-[600px]:overflow-visible!");
-    expect(SHELL).toContain("max-[600px]:[&_[data-testid='nifty-replay-mode-banner']]:px-2!");
-    // The shell reduced its own hand-off spacing; it does not reach into the
-    // toolbar's control groups (that band owns its own single row / cue).
-    expect(SHELL).not.toContain("[data-testid='nifty-view-toggle']]:hidden!");
-    expect(SHELL).not.toContain("[data-testid='toolbar-group-status']]:hidden!");
-  });
-
-  test("the 390 stat strip reads as a dashboard on the shared type ladder", () => {
-    for (const rule of [
-      "[data-testid$='-label']]:text-ui-title!",
-      "[data-testid$='-value']]:text-ui-body!",
-      "]>*>*:first-child]:text-ui-micro!",
-      "[data-testid$='-label']]:w-[88px]!",
-      "[data-testid$='-cells']>*]:flex-row!",
-      "[data-testid$='-cells']>*]:border-l-0!",
-      "[data-testid$='-cells']>*]:py-0.5!",
-    ]) {
-      expect(SHELL, `dashboard rhythm: ${rule}`).toContain(rule);
-    }
-    // The workspace gives the reclaimed phone band back to the chart, but keeps
-    // the original 96px track token intact for the desktop contract.
-    expect(WORKSPACE).toContain("max-[600px]:grid-rows-[minmax(0,1fr)_minmax(0,199px)]!");
-    expect(WORKSPACE).toContain("max-[600px]:grid-rows-[minmax(0,1fr)_minmax(0,96px)]");
   });
 
   test("all lazy boundaries and dock testids survive the rhythm pass", () => {

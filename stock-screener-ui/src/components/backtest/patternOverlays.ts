@@ -1,4 +1,5 @@
 import { PATTERN_SERIES_COLORS } from "@/config/patterns";
+import { formatConfidence } from "@/components/patterns/patternAnatomy";
 import * as palette from "@/ui/palette";
 import type {
   PatternBoundaryPoint,
@@ -14,6 +15,36 @@ export interface PatternChartLine {
   data: (number | null)[];
   width: number;
   dashed: boolean;
+  /** Descriptive hover text (pattern name/id, direction, status, dates, line). */
+  tooltip: string;
+}
+
+/** Hover details for one pattern boundary line. */
+export function formatPatternLineTooltip(
+  pattern: PatternOverlayGeometry,
+  patternIndex: number,
+  lineIndex: number,
+  lineCount: number,
+): string {
+  const id = pattern.pattern_id?.trim() ?? "";
+  const name = pattern.pattern_name?.trim() ?? "";
+  const title = name || id || `Pattern ${patternIndex + 1}`;
+  const parts = [id && id !== title ? `${title} (${id})` : title];
+  if (lineCount > 1) parts.push(`line ${lineIndex + 1}/${lineCount}`);
+  const meta = [
+    pattern.direction?.trim() || null,
+    pattern.status?.trim() || null,
+    pattern.quality?.trim() || null,
+    pattern.confidence != null && Number.isFinite(pattern.confidence)
+      ? `conf ${formatConfidence(pattern.confidence)}`
+      : null,
+  ].filter((v): v is string => Boolean(v));
+  if (meta.length) parts.push(meta.join(" · "));
+  const dates = [pattern.start_date?.slice(0, 10), pattern.end_date?.slice(0, 10)].filter(
+    (v): v is string => Boolean(v),
+  );
+  if (dates.length) parts.push(dates.join(" → "));
+  return parts.join(" · ");
 }
 
 /** Parse a detector trendline timestamp to epoch seconds. */
@@ -163,6 +194,12 @@ export function buildPatternChartLines(
         data,
         width: patternIndex === 0 ? 2 : 1.5,
         dashed: patternIndex > 0,
+        tooltip: formatPatternLineTooltip(
+          pattern,
+          patternIndex,
+          lineIndex,
+          trendlines.length,
+        ),
       });
     });
   });

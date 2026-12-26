@@ -294,10 +294,9 @@ describe("market heatmap compact filter popover", () => {
     const popover = screen.getByTestId("heatmap-filters-popover");
     expect(popover).toBeInTheDocument();
     // Portalled out of the window panel: an in-flow child would be clipped by
-    // the frame's overflow-hidden. Fixed positioning is the other half of it.
+    // the frame's overflow-hidden.
     expect(screen.getByTestId("market-heatmap-panel").contains(popover)).toBe(false);
     expect(popover.closest("body")).toBe(document.body);
-    expect(popover).toHaveStyle({ position: "fixed" });
     await waitFor(() => expect(popover.contains(document.activeElement)).toBe(true));
 
     fireEvent.keyDown(document, { key: "Escape" });

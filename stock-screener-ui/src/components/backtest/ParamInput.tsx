@@ -59,6 +59,18 @@ export function paramUnit(label: string | undefined): string | undefined {
   return undefined;
 }
 
+/** URL/DB payloads can carry "false"/"0" as text; bool() would read them as true. */
+function parseBooleanParam(value: unknown): boolean {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value !== 0;
+  if (typeof value === "string") {
+    const token = value.trim().toLowerCase();
+    if (["true", "1", "yes", "on"].includes(token)) return true;
+    if (["false", "0", "no", "off"].includes(token)) return false;
+  }
+  return Boolean(value);
+}
+
 export function ParamInput(props: {
   // Generated schema entries (type: string, nullable optionals) and runtime
   // StrategyParam specs share the same fields; accept both shapes.
@@ -92,7 +104,7 @@ export function ParamInput(props: {
     return (
       <Chip
         data-testid={testId()}
-        checked={Boolean(props.value ?? props.param.default)}
+        checked={parseBooleanParam(props.value ?? props.param.default)}
         onChange={(checked) => props.onChange(checked)}
         size="xs"
       >

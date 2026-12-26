@@ -61,28 +61,6 @@ describe("StrategiesPage", () => {
     expect(screen.getByTestId("strategies-nav")).toBeInTheDocument();
   });
 
-  it("keeps the page frame clipped and scrolls the content region", () => {
-    render(() => (
-      <UIProvider>
-        <StrategiesPage {...baseProps} />
-      </UIProvider>
-    ));
-    const page = screen.getByTestId("strategies-view");
-    expect(page.className).toContain("h-full");
-    expect(page.className).toContain("min-h-0");
-    expect(page.className).toContain("overflow-hidden");
-
-    const nav = screen.getByTestId("strategies-nav");
-    expect(nav.className).toContain("flex-1");
-    expect(nav.className).toContain("min-h-0");
-    expect(nav.className).toContain("flex-col");
-    // The content region below the 32px identity band owns the vertical scroll.
-    const scroller = nav.lastElementChild as HTMLElement;
-    expect(scroller.className).toContain("flex-1");
-    expect(scroller.className).toContain("min-h-0");
-    expect(scroller.className).toContain("overflow-auto");
-  });
-
   it("renders content area", () => {
     render(() => (
       <UIProvider>

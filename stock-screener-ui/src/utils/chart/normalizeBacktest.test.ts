@@ -275,6 +275,40 @@ describe("normalizeBacktest", () => {
       expect(result.emaData).toHaveLength(1);
     });
 
+    it("keeps recomputed EMA aligned to resampled candles", () => {
+      const resampledCandles = [
+        { time: "2025-01-15T00:00:00", date: "2025-01-15" },
+        { time: "2025-01-16T00:00:00", date: "2025-01-16" },
+        { time: "2025-01-17T00:00:00", date: "2025-01-17" },
+        { time: "2025-01-20T00:00:00", date: "2025-01-20" },
+      ];
+      const data = emaSeriesData(
+        [
+          { label: "EMA 9", color: BULLISH, data: [100, null, 102, 103] },
+          { label: "EMA 21", color: BEARISH, data: [99, null, 100, 101] },
+        ],
+        resampledCandles,
+      );
+      const result = normalizeBacktest(data, false);
+      expect(result.candles).toHaveLength(4);
+      expect(result.emaData).toHaveLength(2);
+      expect(result.emaData!.map((e) => e.data)).toEqual([
+        [100, null, 102, 103],
+        [99, null, 100, 101],
+      ]);
+    });
+
+    it("clears emaData when any series is misaligned with candles", () => {
+      const data = emaSeriesData(
+        [
+          { label: "EMA 9", color: BULLISH, data: [100, 101] },
+          { label: "EMA 21", color: BEARISH, data: [99] },
+        ],
+        [{ time: "09:30" }, { time: "09:31" }],
+      );
+      expect(normalizeBacktest(data, false).emaData).toEqual([]);
+    });
+
     it("handles missing ema_series", () => {
       const data = { candles: [], trades: [] };
       const result = normalizeBacktest(data, false);

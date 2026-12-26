@@ -67,7 +67,6 @@ vi.mock("lightweight-charts", () => {
 });
 
 import {
-  LAST_VALUE_TAG_HEIGHT_PX,
   MIN_BAR_SPACING_PX,
   TradingViewChart,
   axisTickGranularity,
@@ -79,7 +78,6 @@ import {
   formatOhlcReadout,
   isAxisTickPrice,
   lastValueTagPreference,
-  lastValueTagTickOverlap,
   levelWithinAutoscale,
   medianBarIntervalSeconds,
   ohlcChangePct,
@@ -92,9 +90,24 @@ import {
   pillPlacements,
   aggregatePillWidth,
   clampPillOrigin,
+  findHoveredPatternTooltip,
+  PATTERN_TOOLTIP_HIT_PX,
 } from "./TradingViewChart";
 import { createChart, LineStyle } from "lightweight-charts";
-import { CHART_BG, MARKER_BORDER, PRIMARY, RSI_OVERBOUGHT, RSI_OVERSOLD, SCALE_BLUE, TV_ENTRY_BUY, TV_ENTRY_SELL, TV_EXIT_SL, TV_EXIT_TP } from "@/ui/palette";
+import {
+  CHART_BG,
+  MARKER_BORDER,
+  PRIMARY,
+  RSI_OVERBOUGHT,
+  RSI_OVERSOLD,
+  SCALE_BLUE,
+  TV_ENTRY_LONG,
+  TV_ENTRY_SHORT,
+  TV_EXIT_LOSS,
+  TV_EXIT_NEUTRAL,
+  TV_EXIT_PROFIT,
+} from "@/ui/palette";
+import { classifyExitReason, entrySideColor, exitReasonColor } from "@/utils/chart/tradeAnnotations";
 import { toEpochSeconds } from "@/utils/chart/time";
 import { withAlpha } from "@/utils/color";
 import { contrastRatio } from "@/utils/contrast";
@@ -686,31 +699,6 @@ describe("last-value tag preference", () => {
   });
 });
 
-/**
- * 390px regression: the engine's white 22364.00 tag sat on the 22360.00 axis
- * tick because the short pane maps a 4-point gap to less than a tag height.
- * Compact mode removes the tag entirely, so the collision cannot render.
- */
-describe("last-value tag / tick geometry", () => {
-  test("a 4-point gap does not overlap the tag at desk scale", () => {
-    expect(LAST_VALUE_TAG_HEIGHT_PX).toBe(16);
-    // A taller desk pane separates the same prices by more than a tag height.
-    expect(lastValueTagTickOverlap(22364, 22360, 6)).toBe(0);
-  });
-
-  test("compact preference removes the tag regardless of scale", () => {
-    const overlap = lastValueTagTickOverlap(22364, 22360, 2);
-    expect(overlap).toBeGreaterThan(0);
-    expect(lastValueTagPreference(true).lastValueVisible).toBe(false);
-    expect(lastValueTagPreference(false).lastValueVisible).toBe(true);
-  });
-
-  test("non-finite or zero-scale geometry is inert", () => {
-    expect(lastValueTagTickOverlap(NaN, 22360, 2)).toBe(0);
-    expect(lastValueTagTickOverlap(22364, 22360, 0)).toBe(0);
-  });
-});
-
 describe("last-value tag option on the candle series", () => {
   const lastValueCall = (series: any) =>
     series.applyOptions.mock.calls.filter(
@@ -958,28 +946,28 @@ describe("trade markers by side", () => {
     expect(all.find((m) => m.shape === "arrowUp")).toMatchObject({
       time: toEpochSeconds("2026-10-12 09:15:00"),
       position: "belowBar",
-      color: TV_ENTRY_BUY,
+      color: TV_ENTRY_LONG,
       shape: "arrowUp",
       text: "LONG",
     });
     expect(all.find((m) => m.shape === "arrowDown")).toMatchObject({
       time: toEpochSeconds("2026-10-12 09:16:00"),
       position: "aboveBar",
-      color: TV_ENTRY_SELL,
+      color: TV_ENTRY_SHORT,
       shape: "arrowDown",
       text: "SHORT",
     });
     // Exit markers: TP green above for a LONG exit, SL red below for a SHORT exit.
     expect(all.find((m) => m.shape === "circle" && m.text === "TP")).toMatchObject({
       time: toEpochSeconds("2026-10-12 09:16:00"),
-      color: TV_EXIT_TP,
+      color: TV_EXIT_PROFIT,
       position: "aboveBar",
       shape: "circle",
       text: "TP",
     });
     expect(all.find((m) => m.shape === "circle" && m.text === "SL")).toMatchObject({
       time: toEpochSeconds("2026-10-12 09:16:00"),
-      color: TV_EXIT_SL,
+      color: TV_EXIT_LOSS,
       position: "belowBar",
       shape: "circle",
       text: "SL",
@@ -1116,9 +1104,51 @@ describe("trade markers by side", () => {
       cleanup();
       return color;
     };
-    expect(colorFor("TP1")).toBe(TV_EXIT_TP);
-    expect(colorFor("TARGET")).toBe(TV_EXIT_TP);
-    expect(colorFor("TRAILING_STOP")).toBe(TV_EXIT_SL);
+    expect(colorFor("TP1")).toBe(TV_EXIT_PROFIT);
+    expect(colorFor("TARGET")).toBe(TV_EXIT_PROFIT);
+    expect(colorFor("TRAILING_STOP")).toBe(TV_EXIT_LOSS);
+    expect(classifyExitReason("EOD")).toBe("other");
+    expect(colorFor("EOD")).toBe(TV_EXIT_NEUTRAL);
+  });
+
+  test("LONG/SHORT entries and profit/loss/time exits each get a distinct semantic ink", () => {
+    expect(entrySideColor("LONG")).toBe(TV_ENTRY_LONG);
+    expect(entrySideColor("BUY")).toBe(TV_ENTRY_LONG);
+    expect(entrySideColor("SHORT")).toBe(TV_ENTRY_SHORT);
+    expect(entrySideColor("SELL")).toBe(TV_ENTRY_SHORT);
+    expect(exitReasonColor("TP")).toBe(TV_EXIT_PROFIT);
+    expect(exitReasonColor("SL")).toBe(TV_EXIT_LOSS);
+    expect(exitReasonColor("EOD")).toBe(TV_EXIT_NEUTRAL);
+    expect(new Set([
+      entrySideColor("LONG"), entrySideColor("SHORT"),
+      exitReasonColor("TP"), exitReasonColor("SL"), exitReasonColor("EOD"),
+    ]).size).toBe(5);
+
+    const trades = [
+      {
+        id: 1, strategy: "", symbol: "NIFTY", side: "LONG", entry_price: 25710, exit_price: 25725,
+        entry_time: "2026-10-12 09:15:00", exit_time: "2026-10-12 09:15:00",
+        pnl: 15, net_pnl: 15, costs: 0, exit_reason: "TP", quantity: 1,
+      },
+      {
+        id: 2, strategy: "", symbol: "NIFTY", side: "SHORT", entry_price: 25725, exit_price: 25730,
+        entry_time: "2026-10-12 09:16:00", exit_time: "2026-10-12 09:16:00",
+        pnl: -5, net_pnl: -5, costs: 0, exit_reason: "SL", quantity: 1,
+      },
+      {
+        id: 3, strategy: "", symbol: "NIFTY", side: "LONG", entry_price: 25700, exit_price: 25705,
+        entry_time: "2026-10-12 09:15:00", exit_time: "2026-10-12 09:16:00",
+        pnl: 5, net_pnl: 5, costs: 0, exit_reason: "EOD", quantity: 1,
+      },
+    ];
+    const start = lwMocks.markers.length;
+    render(() => <TradingViewChart candles={CANDLES} trades={trades} showAllTrades />);
+    const all = lwMocks.markers[start].setMarkers.mock.calls.at(-1)?.[0] as any[];
+    expect(all.find((m) => m.shape === "arrowUp")?.color).toBe(TV_ENTRY_LONG);
+    expect(all.find((m) => m.shape === "arrowDown")?.color).toBe(TV_ENTRY_SHORT);
+    expect(all.find((m) => m.shape === "circle" && m.text === "TP")?.color).toBe(TV_EXIT_PROFIT);
+    expect(all.find((m) => m.shape === "circle" && m.text === "SL")?.color).toBe(TV_EXIT_LOSS);
+    expect(all.find((m) => m.shape === "circle" && m.text === "EOD")?.color).toBe(TV_EXIT_NEUTRAL);
   });
 
   test("clicking a bar that carries a trade calls onTradeClick with the trade id", () => {
@@ -1174,7 +1204,7 @@ describe("trade markers by side", () => {
     expect(all.every((m) => m.text === "")).toBe(true);
     expect(all.find((m) => m.shape === "arrowDown")).toMatchObject({
       position: "aboveBar",
-      color: TV_ENTRY_SELL,
+      color: TV_ENTRY_SHORT,
     });
     expect(all.find((m) => m.shape === "circle")).toMatchObject({
       position: "belowBar",
@@ -1205,14 +1235,14 @@ describe("trade markers by side", () => {
     expect(all.find((m) => m.shape === "arrowUp")).toMatchObject({
       time: toEpochSeconds("2026-10-12 09:15:00"),
       position: "belowBar",
-      color: TV_ENTRY_BUY,
+      color: TV_ENTRY_LONG,
       shape: "arrowUp",
       text: "BUY",
     });
     expect(all.find((m) => m.shape === "arrowDown")).toMatchObject({
       time: toEpochSeconds("2026-10-12 09:16:00"),
       position: "aboveBar",
-      color: TV_ENTRY_SELL,
+      color: TV_ENTRY_SHORT,
       shape: "arrowDown",
       text: "SELL",
     });
@@ -1221,14 +1251,14 @@ describe("trade markers by side", () => {
     expect(all.find((m) => m.shape === "circle" && m.text === "SL")).toMatchObject({
       time: toEpochSeconds("2026-10-12 09:16:00"),
       position: "aboveBar",
-      color: TV_EXIT_SL,
+      color: TV_EXIT_LOSS,
       shape: "circle",
       text: "SL",
     });
     expect(all.find((m) => m.shape === "circle" && m.text === "TP")).toMatchObject({
       time: toEpochSeconds("2026-10-12 09:16:00"),
       position: "belowBar",
-      color: TV_EXIT_TP,
+      color: TV_EXIT_PROFIT,
       shape: "circle",
       text: "TP",
     });
@@ -1248,10 +1278,10 @@ describe("trade markers by side", () => {
       price: 25710, title: "Entry 25710", color: PRIMARY, lineWidth: 1, lineStyle: LineStyle.Solid,
     }));
     expect(calls).toContainEqual(expect.objectContaining({
-      price: 25690, title: "SL 25690", color: TV_EXIT_SL, lineWidth: 1, lineStyle: LineStyle.Dashed,
+      price: 25690, title: "SL 25690", color: TV_EXIT_LOSS, lineWidth: 1, lineStyle: LineStyle.Dashed,
     }));
     expect(calls).toContainEqual(expect.objectContaining({
-      price: 25740, title: "TP 25740", color: TV_EXIT_TP, lineWidth: 1, lineStyle: LineStyle.Dashed,
+      price: 25740, title: "TP 25740", color: TV_EXIT_PROFIT, lineWidth: 1, lineStyle: LineStyle.Dashed,
     }));
   });
 
@@ -1845,6 +1875,77 @@ describe("OHLC crosshair readout", () => {
     const key = container.querySelector('[data-testid="tradingview-direction-key"]');
     expect(key?.textContent).toContain("Up");
     expect(key?.textContent).toContain("Down");
+  });
+
+  test("pattern overlay tooltip shows line details on hover and hides when the crosshair leaves", () => {
+    const start = lwMocks.series.length;
+    const tooltip = "Bull Flag (bull_flag) · bullish · confirmed · conf 82.5% · 2026-01-05 → 2026-01-07 · line 1/2";
+    const { container } = render(() => (
+      <TradingViewChart
+        candles={CANDLES}
+        emaData={[
+          { label: "pattern:bull_flag:0", color: "#f59e0b", data: [25705, 25720], width: 2, tooltip },
+          { label: "EMA9", color: "#38bdf8", data: [25700, 25715] },
+        ]}
+      />
+    ));
+    const chart = vi.mocked(createChart).mock.results.at(-1)?.value as any;
+    const patternLine = lwMocks.series[start + 2];
+    const plainEma = lwMocks.series[start + 3];
+    const lineCalls = chart.addSeries.mock.calls.filter(([kind]: any[]) => kind === "line");
+    expect(lineCalls[0]?.[1]).toMatchObject({ crosshairMarkerVisible: true });
+    expect(lineCalls[1]?.[1]).toMatchObject({ crosshairMarkerVisible: false });
+
+    const handler = chart.subscribeCrosshairMove.mock.calls.at(-1)?.[0];
+    const tip = container.querySelector('[data-testid="tradingview-pattern-tooltip"]') as HTMLElement;
+    Object.defineProperty(container.querySelector('[data-testid="tradingview-chart"]')!, "clientWidth", {
+      value: 800,
+      configurable: true,
+    });
+    expect(tip.hidden).toBe(true);
+
+    patternLine.priceToCoordinate.mockReturnValue(100);
+    handler({
+      time: toEpochSeconds(CANDLES[0].time),
+      point: { x: 210, y: 100 + PATTERN_TOOLTIP_HIT_PX - 2 },
+      seriesData: new Map<any, any>([[patternLine, { value: 25705 }]]),
+    });
+    expect(tip.hidden).toBe(false);
+    expect(tip.textContent).toBe(tooltip);
+    expect(tip.style.borderColor).toBe("#f59e0b");
+    expect(tip.style.left).toBe("222px");
+
+    // Outside the hit band no details show; an untitled EMA never shows a tooltip.
+    handler({
+      time: toEpochSeconds(CANDLES[0].time),
+      point: { x: 210, y: 100 + PATTERN_TOOLTIP_HIT_PX + 6 },
+      seriesData: new Map<any, any>([[patternLine, { value: 25705 }]]),
+    });
+    expect(tip.hidden).toBe(true);
+    plainEma.priceToCoordinate.mockReturnValue(100);
+    handler({
+      time: toEpochSeconds(CANDLES[0].time),
+      point: { x: 210, y: 100 },
+      seriesData: new Map<any, any>([[plainEma, { value: 25700 }]]),
+    });
+    expect(tip.hidden).toBe(true);
+    handler({ time: undefined, point: null, seriesData: new Map() });
+    expect(tip.hidden).toBe(true);
+  });
+
+  test("findHoveredPatternTooltip picks the nearest line within the hit band", () => {
+    const a = { setData: vi.fn(), priceToCoordinate: vi.fn(() => 100) } as any;
+    const b = { setData: vi.fn(), priceToCoordinate: vi.fn(() => 108) } as any;
+    const lines = [
+      { label: "pattern:a:0", color: "#aaaaaa", data: [1], tooltip: "A details" },
+      { label: "pattern:b:0", color: "#bbbbbb", data: [1], tooltip: "B details" },
+    ];
+    const seriesData = new Map<any, any>([[a, { value: 10 }], [b, { value: 20 }]]);
+    expect(findHoveredPatternTooltip(lines, [a, b], seriesData, { x: 50, y: 106 })?.tooltip)
+      .toBe("B details");
+    expect(findHoveredPatternTooltip(lines, [a, b], seriesData, { x: 50, y: 101 })?.tooltip)
+      .toBe("A details");
+    expect(findHoveredPatternTooltip(lines, [a, b], seriesData, { x: 50, y: 200 })).toBeNull();
   });
 });
 

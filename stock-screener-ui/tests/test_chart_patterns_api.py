@@ -2803,6 +2803,73 @@ def test_symbol_chart_detect_patterns_returns_hits(cp_client, monkeypatch, no_st
     assert len(body["candles"]) == 80
 
 
+@pytest.mark.parametrize("cached_path", [False, True])
+def test_symbol_chart_detect_patterns_dedupes_stored_and_live_overlays(
+    cp_client, monkeypatch, cached_path,
+):
+    """A stored hit and a matching live detection emit one overlay (the stored one)."""
+    from dataclasses import replace
+
+    stored = _hit("HDFCBANK")
+    stored.update({
+        "pattern_id": "rounding_bottom",
+        "pattern_name": "Rounding Bottom",
+        "start_date": "2026-06-19",
+        "end_date": "2026-12-24",
+        "trendlines": [[
+            {"t": "2026-06-19", "price": 129.8},
+            {"t": "2026-12-24", "price": 112.6},
+        ]],
+    })
+    store.save_job({
+        "job_id": "cpj_dedupe_ov", "universe": "nifty500", "timeframe": "1D",
+        "status": "completed",
+    })
+    store.save_hits("cpj_dedupe_ov", [stored])
+    stored_id = store.get_symbol_detail("HDFCBANK", "1D")["patterns"][0]["id"]
+    assert stored_id is not None
+
+    duplicate = replace(
+        _live_hit("HDFCBANK"),
+        pattern_id="rounding_bottom",
+        pattern_name="Rounding Bottom",
+        start_date="2026-06-19",
+        end_date="2026-12-24",
+        trendlines=[[
+            {"t": "2026-06-19", "price": 129.8},
+            {"t": "2026-12-24", "price": 112.6},
+        ]],
+    )
+    distinct = _live_hit("HDFCBANK")
+    monkeypatch.setattr(
+        cp_api, "engine_mod",
+        SimpleNamespace(detect_patterns=lambda *a, **k: [duplicate, distinct]),
+    )
+    if cached_path:
+        df = _make_df(80)
+        monkeypatch.setattr(cp_api, "_stale_first_frame", lambda *a, **k: (df, "2026-03-11", 1.0))
+        _pin_last_completed_session(monkeypatch, "2026-03-11")
+        monkeypatch.setattr(cp_api, "_kick_stale_first_refresh", lambda *a, **k: True)
+        monkeypatch.setattr(cp_api.candles, "missing_today_bar", lambda _df: False)
+    else:
+        monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(80))
+
+    chart = cp_client.get(
+        "/api/chart-patterns/symbol/HDFCBANK/chart",
+        params={"timeframe": "1D", "detect_patterns": "true"},
+    )
+    assert chart.status_code == 200
+    overlays = chart.json()["overlays"]
+    assert len(overlays) == 2
+    by_pattern = {o["pattern_id"]: o for o in overlays}
+    assert set(by_pattern) == {"rounding_bottom", "double_bottom"}
+    # The stored hit wins over the duplicate live detection, keeping /hit/{id}.
+    assert by_pattern["rounding_bottom"]["id"] == stored_id
+    assert by_pattern["double_bottom"]["id"] is None
+    keys = [cp_api._overlay_identity(o) for o in overlays]
+    assert len(set(keys)) == len(keys)
+
+
 def test_symbol_chart_without_detect_patterns_returns_stored_hits(cp_client, monkeypatch, no_stale_first):
     from types import SimpleNamespace
 
@@ -6361,3 +6428,82 @@ def test_results_summary_symbol_detail_store_failure_is_503(cp_client, monkeypat
     assert detail.status_code == 503
     assert detail.json()["detail"] == "Failed to load symbol detail"
     assert "store exploded" not in detail.text
+
+
+def test_results_and_summary_share_default_scope(cp_client, monkeypatch):
+    """/results and /summary resolve the same default universe/timeframe."""
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: None)
+    store.save_job({
+        "job_id": "cpj_scope_default", "universe": "nifty50", "timeframe": "1D",
+        "status": "completed", "total": 50, "done": 50,
+        "finished_at": "2026-09-30T10:00:00",
+    })
+    store.save_hits("cpj_scope_default", [_hit("AAA"), _hit("BBB", name="B Co")])
+    store.save_job({
+        "job_id": "cpj_scope_other", "universe": "nifty500", "timeframe": "1D",
+        "status": "completed", "total": 251, "done": 251,
+        "finished_at": "2026-10-01T10:00:00",
+    })
+    store.save_hits("cpj_scope_other", [_hit("X1"), _hit("X2"), _hit("X3")])
+
+    for params, expected_patterns, expected_scanned in (
+        ({}, 2, 50),
+        ({"timeframe": "1D"}, 2, 50),
+        ({"universe": "nifty500"}, 3, 251),
+    ):
+        results = cp_client.get("/api/chart-patterns/results", params=params)
+        summary = cp_client.get("/api/chart-patterns/summary", params=params)
+        assert results.status_code == 200 and summary.status_code == 200, params
+        assert results.json()["total"] == expected_patterns, params
+        assert results.json()["summary"]["patterns"] == expected_patterns, params
+        assert summary.json()["patterns"] == expected_patterns, params
+        assert results.json()["summary"]["scanned"] == expected_scanned, params
+        assert summary.json()["scanned"] == expected_scanned, params
+
+
+def test_failed_job_does_not_count_as_scanned(cp_client, monkeypatch):
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: None)
+    store.save_job({
+        "job_id": "cpj_failed_scan", "universe": "nifty500", "timeframe": "1D",
+        "status": "failed", "total": 50, "done": 3,
+        "finished_at": "2026-10-02T10:00:00",
+    })
+
+    results = cp_client.get("/api/chart-patterns/results", params={"job_id": "cpj_failed_scan"})
+    assert results.status_code == 200
+    assert results.json()["total"] == 0
+    assert results.json()["data_through"] is None
+    summary = cp_client.get("/api/chart-patterns/summary", params={"job_id": "cpj_failed_scan"})
+    assert summary.status_code == 200
+    assert summary.json()["scanned"] == 0
+    assert summary.json()["patterns"] == 0
+    scoped = cp_client.get(
+        "/api/chart-patterns/summary",
+        params={"universe": "nifty500", "timeframe": "1D"},
+    )
+    assert scoped.json()["scanned"] == 0
+
+
+def test_matrix_live_pseudo_universe_matches_results(cp_client, monkeypatch):
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: None)
+    results = cp_client.get("/api/chart-patterns/results", params={"universe": "live"})
+    summary = cp_client.get("/api/chart-patterns/summary", params={"universe": "live"})
+    matrix = cp_client.get("/api/chart-patterns/matrix", params={"universe": "live"})
+    assert results.status_code == 200
+    assert summary.status_code == 200
+    assert matrix.status_code == 200
+    assert results.json()["total"] == 0
+    assert summary.json()["patterns"] == 0
+    assert matrix.json()["rows"] == []
+
+    store.save_job({
+        "job_id": "cpj_live_matrix", "universe": "live", "timeframe": "1D",
+        "status": "completed", "total": 1, "done": 1,
+        "finished_at": "2026-10-02T10:00:00",
+    })
+    store.save_hits("cpj_live_matrix", [_hit("LIVECO")])
+    results = cp_client.get("/api/chart-patterns/results", params={"universe": "live"})
+    matrix = cp_client.get("/api/chart-patterns/matrix", params={"universe": "live"})
+    assert results.status_code == 200 and matrix.status_code == 200
+    assert results.json()["total"] == 1
+    assert [row["symbol"] for row in matrix.json()["rows"]] == ["LIVECO"]

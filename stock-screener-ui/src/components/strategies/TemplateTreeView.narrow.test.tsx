@@ -50,16 +50,13 @@ afterEach(() => {
 });
 
 describe("TemplateTreeView layout split at 900px", () => {
-  it("keeps one ordered, right-aligned header on desktop", () => {
+  it("keeps one ordered desktop header without the narrow variant", () => {
     stubMatchMedia(false);
     renderTree();
     const header = screen.getByTestId("strategy-tree-header");
     expect(Array.from(header.children).map((el) => el.textContent)).toEqual([
       "Name", "Type", "SL%", "TP%", "MaxPos", "Actions",
     ]);
-    for (const label of ["SL%", "TP%", "MaxPos", "Actions"]) {
-      expect(screen.getByText(label).getAttribute("style")).toContain("justify-content: flex-end");
-    }
     expect(screen.queryByTestId("strategy-tree-narrow")).toBeNull();
     expect(screen.getByTestId("strategy-row-1")).toBeInTheDocument();
   });

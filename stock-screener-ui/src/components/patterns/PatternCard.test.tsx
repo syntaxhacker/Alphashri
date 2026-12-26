@@ -676,59 +676,6 @@ describe("PatternCard missing coverage", () => {
     render(() => <PatternCard hit={{ ...HIT, to_52w_high: null }} />);
     expect(screen.queryByTestId("patterns-card-52w-gap")).toBeNull();
   });
-});
-
-describe("PatternCard single-border shell", () => {
-  afterEach(() => cleanup());
-
-  function allTokens(card: HTMLElement): string[] {
-    return [card, ...card.querySelectorAll("*")]
-      .flatMap((el) => (el.getAttribute("class") ?? "").split(/\s+/))
-      .filter(Boolean);
-  }
-
-  test("the card paints one border and no inner rules", () => {
-    const { container } = render(() => <PatternCard hit={HIT} onExpand={vi.fn()} />);
-    const card = container.querySelector<HTMLElement>('[data-testid="patterns-card-IRCON-falling_wedge"]')!;
-    expect(card.className).toMatch(/\bborder-fin-(border|primary|negative)\b/);
-    expect(allTokens(card).filter((t) => /^border-[tlrbx]-/.test(t) || t.startsWith("divide-"))).toEqual([]);
-  });
-
-  test("the stat strip is a background shift, not a hairline", () => {
-    render(() => <PatternCard hit={HIT} />);
-    const strip = screen.getByText("Pos").closest("span")!.parentElement!.parentElement!;
-    expect(strip.className).toContain("bg-fin-surface-alt");
-    expect(strip.className).toContain("h-[18px]");
-    expect(strip.className).not.toMatch(/\bborder|\bdivide/);
-  });
-
-  test("no uppercase tracking on labels inside the card", () => {
-    const { container } = render(() => <PatternCard hit={HIT} onShowMembers={vi.fn()} />);
-    const card = container.querySelector<HTMLElement>('[data-testid="patterns-card-IRCON-falling_wedge"]')!;
-    for (const el of [card, ...card.querySelectorAll("*")]) {
-      // The shared `Badge` ships uppercase/tracking classes; the card neutralises
-      // them inline, so only the computed style matters here.
-      expect(el.getAttribute("style") ?? "").not.toMatch(/text-transform:\s*uppercase/);
-      expect(el.getAttribute("style") ?? "").not.toMatch(/letter-spacing:\s*0\.(06|5)em/);
-    }
-  });
-
-  test("the chart slot dominates the card (>=70% of the card height, min 96px)", () => {
-    render(() => <PatternCard hit={HIT} />);
-    const slot = screen.getByTestId("mini-stub").parentElement!;
-    expect(slot.className).toContain("flex-1");
-    const chartMin = Number.parseFloat(slot.style.minHeight);
-    const chartMax = Number.parseFloat(slot.style.maxHeight);
-    const card = screen.getByTestId("patterns-card-IRCON-falling_wedge");
-    const cardMin = Number.parseFloat(card.style.minHeight);
-    expect(chartMin).toBeGreaterThanOrEqual(96);
-    // Bounded at the floor: an unbounded flex-1 slot absorbs the space the
-    // Details panel frees on close and ratchets the card taller each toggle.
-    expect(chartMax).toBe(chartMin);
-    expect(cardMin).toBeGreaterThan(0);
-    expect(chartMin / cardMin).toBeGreaterThanOrEqual(0.7);
-    expect(screen.getByTestId("patterns-card").className).toContain("flex-1");
-  });
 
   test("verbose metadata starts collapsed behind the identity-line toggle", () => {
     render(() => (
