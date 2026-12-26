@@ -71,29 +71,43 @@ def _resolve_params(params: Dict[str, Any]) -> Dict[str, Any]:
         "trade_size": int(params.get("trade_size", 100)),
         "enable_filters": bool(params.get("enable_filters", ChaserDefaults.enable_filters)),
         # Absent flag means OFF (single source: HighSwingDefaults.enable_swing_gates).
-        # One-arg params.get keeps the canonical defaults-parity guard unchanged.
+        # One-arg params.get keeps the canonical defaults-parity guard unchanged,
+        # while an explicit False still overrides a future True default.
         "enable_swing_gates": bool(
-            params.get("enable_swing_gates") or HighSwingDefaults.enable_swing_gates
+            params.get("enable_swing_gates", HighSwingDefaults.enable_swing_gates)
         ),
     }
 
 
-def _precalc_swing_gate_arrays(lows, volumes):
-    """Causal prior-252-session low (l252_prev) and shifted 20-session volume baseline."""
+def _precalc_swing_gate_arrays(lows, volumes, closes):
+    """Causal prior-252 low, prior-20 volume mean and 20-bar turnover.
+
+    Definitions match api/screener_api/screener_52w_swing.py exactly:
+    - low[t-252:t-1] min (excludes signal bar)
+    - volume[t] / mean(volume[t-20:t-1]) (prior-20 mean, NOT 20-bar-lagged)
+    - mean(close*volume, 20 bars <= signal)
+    """
     low_s = pd.Series(np.asarray(lows, dtype=float))
     vol_s = pd.Series(np.asarray(volumes, dtype=float))
+    close_s = pd.Series(np.asarray(closes, dtype=float))
     return (
-        low_s.rolling(window=HighSwingDefaults.window_bars, min_periods=1).min().shift(1).to_numpy(dtype=float),
-        vol_s.rolling(window=20).mean().shift(1).to_numpy(dtype=float),
+        low_s.shift(1).rolling(window=HighSwingDefaults.window_bars, min_periods=HighSwingDefaults.window_bars).min().to_numpy(dtype=float),
+        vol_s.shift(1).rolling(window=20, min_periods=20).mean().to_numpy(dtype=float),
+        (close_s * vol_s).rolling(window=20, min_periods=20).mean().to_numpy(dtype=float),
     )
 
 
-def _swing_gates_pass(low_252_prev, vol_avg20, volume, close_price, open_price, prev_close) -> bool:
+def _swing_gates_pass(
+    low_252_prev, vol_avg20, volume, close_price, open_price, prev_close, turnover20
+) -> bool:
     """Locked Phase-1 causal gates; all inputs use bars <= signal."""
     if not (
         np.isfinite(low_252_prev) and low_252_prev > 0
         and np.isfinite(vol_avg20) and vol_avg20 > 0
+        and np.isfinite(volume) and volume >= 0
+        and np.isfinite(turnover20)
         and np.isfinite(prev_close) and prev_close > 0
+        and np.isfinite(open_price)
     ):
         return False
     dist_low_pct = pct_from_52w_low(float(low_252_prev), close_price)
@@ -105,6 +119,7 @@ def _swing_gates_pass(low_252_prev, vol_avg20, volume, close_price, open_price, 
         dist_low_pct >= HighSwingDefaults.dist_low_pct_min
         and vol_ratio20 >= HighSwingDefaults.vol_ratio20_min
         and overnight_gap_pct >= HighSwingDefaults.overnight_gap_pct_min
+        and float(turnover20) >= HighSwingDefaults.min_turnover20_inr
     )
 
 
@@ -145,9 +160,21 @@ class Week52ChaserCandleAdapter:
         enable_filters = p["enable_filters"]
         enable_swing_gates = p["enable_swing_gates"]
         if enable_swing_gates:
-            low_252_arr, swing_vol_avg_arr = _precalc_swing_gate_arrays(lows, volumes)
+            low_252_arr, swing_vol_avg_arr, turnover20_arr = _precalc_swing_gate_arrays(
+                lows, volumes, closes
+            )
+            # Screener's prior-252d high baseline (excludes signal bar); the legacy
+            # tracker remains untouched for the ungated parity-golden path.
+            prior_high_252_arr = (
+                pd.Series(highs)
+                .shift(1)
+                .rolling(window=HighSwingDefaults.window_bars, min_periods=HighSwingDefaults.window_bars)
+                .max()
+                .to_numpy(dtype=float)
+            )
         else:
-            low_252_arr = swing_vol_avg_arr = None
+            low_252_arr = swing_vol_avg_arr = turnover20_arr = None
+            prior_high_252_arr = None
         # UTC calendar date per bar, exactly as get_date_from_ns(ts_ns[i]).date():
         # integer day arithmetic on the UTC nanoseconds (independent of the
         # index tz, which direct CandleData construction does not normalise).
@@ -256,6 +283,8 @@ class Week52ChaserCandleAdapter:
 
         for i in range(n):
             high_52w = high_52w_arr[i]
+            if enable_swing_gates:
+                high_52w = prior_high_252_arr[i] if np.isfinite(prior_high_252_arr[i]) else None
             tracker_len = min(i + 1, 252)
             if tracker_len < 20 or high_52w is None:
                 continue
@@ -282,6 +311,7 @@ class Week52ChaserCandleAdapter:
                             close_price,
                             opens[i],
                             closes[i - 1],
+                            turnover20_arr[i],
                         )
                     )
                     if gates_ok and (not enable_filters or filters_pass(i, bar_dates[i])):

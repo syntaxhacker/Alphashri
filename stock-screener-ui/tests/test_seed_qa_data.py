@@ -302,12 +302,17 @@ def test_locked_52w_swing_variations_reference_swing_defaults():
     high_params = json.loads(high_row["params_json"])
     assert (high_params["days"], high_params["timeframe"]) == (2190, 1440)
     assert high_params["enable_swing_gates"] is True
-    for token in ("+0.808%", "+0.753%", "+0.801%", "9,729", "1.84", "58.3%",
+    for token in ("RESEARCH-ONLY", "NOT DEPLOYABLE", "-0.145%", "8,234",
+                  "SL-first", "+0.790%", "-0.112%", "+0.801%", "9,729", "17.8%",
+                  "0.20pp", "+2.484%", "NOT implemented", "-0.6668%",
                   "dist_low_pct>=100", "vol_ratio20>=1.5", "gap_pct>=0.5",
+                  "volume[t-20:t-1]", "turnover20>=10000000",
                   "100*(open[t]-close[t-1])/close[t-1]", "NIFTY50"):
         assert token in high_row["description"]
     assert "within 0.5%" not in high_row["description"]
+    assert "+0.808%" not in high_row["description"]
     assert high_params["overnight_gap_pct_min"] == 0.5
+    assert high_params["turnover20_min_inr"] == 10_000_000.0
     assert "gap_pct_max" not in high_params
     assert "EMA_CROSS" != high_row["strategy_type"]
 

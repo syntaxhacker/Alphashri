@@ -29,7 +29,7 @@ HIGH_GAP_PCT_MIN = _HIGH_DEFAULTS.overnight_gap_pct_min
 LOW_DIST_LOW_PCT_MAX = _LOW_DEFAULTS.dist_to_52w_low_pct_max
 LOW_RSI14_MAX = _LOW_DEFAULTS.rsi14_max
 LOW_VOL_RATIO20_MIN = _LOW_DEFAULTS.vol_ratio20_min
-MIN_TURNOVER20_INR = 10_000_000.0
+MIN_TURNOVER20_INR = _HIGH_DEFAULTS.min_turnover20_inr
 TOUCH_BAND_PCT = 0.5
 HIGH_TRADE_EXPRESSION = (
     "52W HIGH — CASH LONG: long NSE_EQ cash equity on the causal 52W-high "
@@ -161,6 +161,8 @@ def compute_swing_indicator_series(frame: pd.DataFrame) -> dict[str, pd.Series]:
         if last_touch is not None:
             bars_since_touch_values[i] = float(i - last_touch)
 
+    # Prior-20 mean volume[t-20:t-1] (NOT the 20-bar-lagged volume[t-39:t-20]
+    # used by high_engine.py research); matches the locked backtest adapter.
     vol_baseline = volume.shift(1).rolling(VOL_BASELINE_BARS, min_periods=VOL_BASELINE_BARS).mean()
     vol_ratio = volume / vol_baseline.where(vol_baseline > 0)
     turnover20 = (close * volume).rolling(VOL_BASELINE_BARS, min_periods=VOL_BASELINE_BARS).mean()
@@ -331,21 +333,63 @@ def evaluate_low_gate(indicators: dict, signals: dict) -> dict:
 
 
 def high_expectancy_evidence() -> dict:
-    """Phase 1 Lane A full NSE_EQ 6Y causal cash-long evidence (proxy: false)."""
+    """Research-only SL-first cash-long evidence; NOT deployable, no proven live edge."""
     return {
-        "label": "HISTORICAL BACKTEST — full NSE_EQ 6Y 1D, causal, costs exact",
+        "label": (
+            "RESEARCH-ONLY SIMULATION — NOT DEPLOYABLE "
+            "(SL-first conservative; full NSE_EQ 6Y 1D, causal)"
+        ),
         "proxy": False,
-        "universe": "NSE_EQ EQ (full, liquidity >= INR 10,000,000 20d turnover)",
+        "deployable": False,
+        "research_only": True,
+        "universe": (
+            "NSE_EQ EQ (full, liquidity >= INR 10,000,000 20d turnover; "
+            "Dec-2026 static master excludes delisted names — survivorship bias)"
+        ),
         "window": "2021-01-01..2026-12-24 (6Y daily Upstox 1D)",
-        "rule": "dist_low_pct>=100 AND vol_ratio20>=1.5 AND gap_pct>=0.5 (overnight open gap; base: dist_high_pct<=3 OR new_high)",
-        "trade": "cash long, SL 2% / TP 3% / max 30 bars, close_t entry, exact backtest/costs.py",
-        "train": {"expectancy_pct": 0.808, "trades": 4288, "pf": 1.895, "win_rate_pct": 58.68},
-        "heldout": {"expectancy_pct": 0.753, "trades": 5441, "pf": 1.804, "win_rate_pct": 57.97},
-        "full": {"expectancy_pct": 0.801, "trades": 9729, "pf": 1.843, "win_rate_pct": 58.28},
-        "causality_probe": "PASS",
+        "rule": (
+            "prior-252d-high base dist_high_pct<=3 AND dist_low_pct>=100 "
+            "(prior-252d low) AND vol_ratio20>=1.5 "
+            "(volume[t] / mean(volume[t-20:t-1])) AND gap_pct>=0.5 "
+            "(overnight open gap) AND turnover20>=10000000"
+        ),
+        "trade": (
+            "cash long, SL 2% / TP 3% / max 30 bars, close_t entry, SL-first "
+            "same-bar tie-break, backtest/costs.py intraday STT 0.025% sell-only / stamp 0.003%"
+        ),
+        "train": None,
+        "heldout": None,
+        "full": {
+            "expectancy_pct": -0.145404,
+            "trades": 8234,
+            "basis": "SL-first conservative (same-bar SL+TP ties resolved as SL)",
+            "tp_first_optimistic_pct": 0.790083,
+        },
+        "causality_probe": "PASS (bar-level only; not independent of config selection)",
+        "optimistic_reference": {
+            "lagged_vol_trades": 9729,
+            "lagged_vol_sl_first_pct": -0.11225,
+            "lagged_vol_tp_first_pct": 0.801,
+            "same_bar_ties": 1731,
+            "same_bar_tie_rate_pct": 17.79,
+        },
         "note": (
-            "Historical backtest, not a forecast; costs exact via backtest/costs.py. "
-            "Delivery STT is higher than the intraday-STT cost model."
+            "RESEARCH-ONLY, NOT DEPLOYABLE; no proven live edge. Conservative "
+            "SL-first tie-break is -0.145%/trade (8,234 trades, prior-20 volume "
+            "baseline volume[t-20:t-1]); the +0.790% TP-first figure is an "
+            "optimistic research-only tie-break artifact. The lagged-vol "
+            "reproduction (9,729 trades, volume[t-39:t-20]) was -0.112% "
+            "SL-first vs +0.801% TP-first with 1,731/9,729 (17.8%) same-bar "
+            "SL+TP ties. Cost caveat: backtest/costs.py prices intraday STT "
+            "0.025% sell-only + stamp 0.003%, while actual delivery swing trades "
+            "pay STT 0.1% buy+sell and higher stamp (~0.20pp drag/trade, not "
+            "modelled). The +2.484% trailing claim is NOT implemented by PR #877 "
+            "and is ~97% an exact-limit-stop artifact (0 trailing exits, "
+            "632/717 intrabar SL, 85/717 gap-open; bar low averages 1.72% below "
+            "stop); with the correct prior-20 volume baseline 649 trades +2.1196% "
+            "falls to +0.6298% moderate / -0.6668% conservative haircuts. "
+            "Thresholds were fitted on the same 2021-26 sample; not walk-forward "
+            "validated on a survivorship-free universe."
         ),
     }
 

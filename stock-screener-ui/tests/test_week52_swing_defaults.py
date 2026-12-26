@@ -33,20 +33,22 @@ def _make_gate_frame() -> pd.DataFrame:
     """Deterministic frame with base-event entries that fail/pass each causal gate."""
     n = 420
     closes = np.empty(n)
-    closes[:101] = 50.0
-    closes[101:252] = np.linspace(50.0, 100.0, 151)
+    closes[:101] = 55.0
+    closes[101:252] = np.linspace(55.0, 100.0, 151)
     closes[252:] = 100.0
     highs = closes + 0.2
     lows = np.empty(n)
-    # Trailing 252-session low stays 48.8 through bar 503, so close=100 gives
-    # dist_low_pct ~105% while early ramp bars give <100%.
-    lows[:252] = 48.8
+    # Prior-252 low is 51.0 until bar 312 resets it to 48.8: bars <=312 give
+    # dist_low_pct ~96% (<100) while later bars give ~105% (>=100).
+    lows[:252] = 51.0
     lows[252:] = 99.5
-    volumes = np.full(n, 1000.0)
+    # Base turnover20 ~ 2e7 INR >= 1e7; spikes create vol_ratio20 >= 1.5 candidates.
+    volumes = np.full(n, 200_000.0)
+    # A 20-bar illiquid stretch makes an early ungated entry fail turnover20.
+    volumes[234:254] = 1000.0
     opens = closes.copy()
-    # Volume spikes create vol_ratio20 >= 1.5 candidates; flat bars fail it.
     for bar in (160, 200, 260, 312, 320, 380):
-        volumes[bar] = 1600.0
+        volumes[bar] = 320_000.0
     # Positive overnight open gaps >= 0.5% on the qualifying spike bars.
     for bar in (160, 200, 260, 320, 380):
         opens[bar] = closes[bar - 1] * 1.006
@@ -95,18 +97,23 @@ class TestFrozenSingleSourceDefaults:
         )
         assert d.enable_swing_gates is False
         assert (d.dist_low_pct_min, d.vol_ratio20_min, d.overnight_gap_pct_min) == (100.0, 1.5, 0.5)
+        assert d.min_turnover20_inr == 10_000_000.0
         assert d.strategy_type == "52W_CHASER"
         assert d.backtest_strategy_id == "52w_chaser"
 
-    def test_high_evidence_records_train_heldout_full_and_ablation(self):
+    def test_high_evidence_records_conservative_sl_first_and_research_only_caveats(self):
         text = HighSwingDefaults().evidence
         for token in (
-            "2,838", "2190", "+0.808%", "+0.753%", "+0.801%", "9,729", "1.84", "58.3%",
-            "gap_pct>=0.5", "100*(open[t]-close[t-1])/close[t-1]", "dist_high_pct<=3",
+            "RESEARCH-ONLY", "NOT DEPLOYABLE", "2,838", "2190",
+            "-0.145%", "8,234", "SL-first", "+0.790%", "+0.801%", "-0.112%",
+            "9,729", "1,731/9,729", "17.8%", "0.20pp", "+2.484%", "NOT implemented",
+            "-0.6668%", "gap_pct>=0.5", "100*(open[t]-close[t-1])/close[t-1]",
+            "dist_high_pct<=3", "volume[t-20:t-1]", "turnover20>=10000000",
             "bars_since_touch>=3", "rsi14<=75", "ADX>=25", "display-only",
         ):
             assert token in text
         assert "within 0.5% of trailing" not in text
+        assert "+0.808%" not in text
 
     def test_low_exact_thresholds_proxy_and_data_gap(self):
         d = LowOptionsSwingDefaults()
@@ -146,6 +153,7 @@ class TestFrozenSingleSourceDefaults:
         assert (high["dist_low_pct_min"], high["vol_ratio20_min"], high["overnight_gap_pct_min"]) == (
             100.0, 1.5, 0.5
         )
+        assert high["turnover20_min_inr"] == 10_000_000.0
         assert "gap_pct_max" not in high
         assert low["locked"] is True and low["proxy"] is True and low["options_only"] is True
         assert (low["days"], low["timeframe"]) == (2190, 1440)
@@ -160,22 +168,25 @@ class TestFrozenSingleSourceDefaults:
 
 class TestCausalGateBehaviour:
     @pytest.mark.parametrize(
-        "low_252,vol_avg20,volume,close,open_,prev_close,expected",
+        "low_252,vol_avg20,volume,close,open_,prev_close,turnover20,expected",
         [
-            (50.0, 1000.0, 1500.0, 100.0, 100.6, 100.0, True),   # gap +0.6% passes
-            (50.1, 1000.0, 1500.0, 100.0, 100.6, 100.0, False),  # dist_low_pct < 100
-            (50.0, 1000.0, 1499.0, 100.0, 100.6, 100.0, False),  # vol_ratio20 < 1.5
-            (50.0, 1000.0, 1500.0, 100.0, 100.2, 100.0, False),  # gap +0.2% rejected
-            (50.0, 1000.0, 1500.0, 100.0, 100.0, 100.0, False),  # no overnight gap
-            (50.0, 1000.0, 1500.0, 100.0, 100.6, 0.0, False),    # missing prev close
-            (0.0, 1000.0, 1500.0, 100.0, 100.6, 100.0, False),   # non-positive low baseline
-            (50.0, float("nan"), 1500.0, 100.0, 100.6, 100.0, False),
+            (50.0, 1000.0, 1500.0, 100.0, 100.6, 100.0, 2e7, True),   # gap +0.6% passes
+            (50.1, 1000.0, 1500.0, 100.0, 100.6, 100.0, 2e7, False),  # dist_low_pct < 100
+            (50.0, 1000.0, 1499.0, 100.0, 100.6, 100.0, 2e7, False),  # vol_ratio20 < 1.5
+            (50.0, 1000.0, 1500.0, 100.0, 100.2, 100.0, 2e7, False),  # gap +0.2% rejected
+            (50.0, 1000.0, 1500.0, 100.0, 100.0, 100.0, 2e7, False),  # no overnight gap
+            (50.0, 1000.0, 1500.0, 100.0, 100.6, 100.0, 9e6, False),  # turnover20 < 1e7
+            (50.0, 1000.0, 1500.0, 100.0, 100.6, 0.0, 2e7, False),    # missing prev close
+            (0.0, 1000.0, 1500.0, 100.0, 100.6, 100.0, 2e7, False),   # non-positive low baseline
+            (50.0, float("nan"), 1500.0, 100.0, 100.6, 100.0, 2e7, False),
         ],
     )
     def test_each_gate_threshold_is_enforced(
-        self, low_252, vol_avg20, volume, close, open_, prev_close, expected
+        self, low_252, vol_avg20, volume, close, open_, prev_close, turnover20, expected
     ):
-        assert _swing_gates_pass(low_252, vol_avg20, volume, close, open_, prev_close) is expected
+        assert _swing_gates_pass(
+            low_252, vol_avg20, volume, close, open_, prev_close, turnover20
+        ) is expected
 
     def test_gated_entries_satisfy_thresholds_and_ungated_has_violations(self, monkeypatch):
         frame = _make_gate_frame()
@@ -190,14 +201,19 @@ class TestCausalGateBehaviour:
 
         normalized = bt_utils.normalize_ohlcv_utc(frame)
         candles = CandleData.from_frame(normalized)
-        low_252 = pd.Series(candles.low).rolling(252, min_periods=1).min().shift(1).to_numpy(dtype=float)
-        vol_avg20 = pd.Series(candles.volume).rolling(20).mean().shift(1).to_numpy(dtype=float)
+        low_252 = pd.Series(candles.low).shift(1).rolling(252, min_periods=252).min().to_numpy(dtype=float)
+        vol_avg20 = pd.Series(candles.volume).shift(1).rolling(20, min_periods=20).mean().to_numpy(dtype=float)
+        turnover20 = (
+            pd.Series(candles.close) * pd.Series(candles.volume)
+        ).rolling(20, min_periods=20).mean().to_numpy(dtype=float)
+        prior_high_252 = pd.Series(candles.high).shift(1).rolling(252, min_periods=252).max().to_numpy(dtype=float)
         positions = {str(ts.date()): idx for idx, ts in enumerate(normalized.index)}
 
         for trade in gated["trade_list"]:
             idx = positions[trade["entry_time"][:10]]
             close_price = float(candles.close[idx])
             assert trade["entry_price"] == close_price
+            assert (prior_high_252[idx] - close_price) / close_price * 100 <= HighSwingDefaults.entry_threshold_pct
             assert _swing_gates_pass(
                 low_252[idx],
                 vol_avg20[idx],
@@ -205,9 +221,10 @@ class TestCausalGateBehaviour:
                 close_price,
                 candles.open[idx],
                 candles.close[idx - 1],
-            ), (trade["entry_time"], low_252[idx], vol_avg20[idx], candles.volume[idx], candles.open[idx])
+                turnover20[idx],
+            ), (trade["entry_time"], low_252[idx], vol_avg20[idx], candles.volume[idx], turnover20[idx])
 
-        failed = {"dist_low": 0, "vol_ratio": 0, "overnight_gap": 0}
+        failed = {"dist_low": 0, "vol_ratio": 0, "overnight_gap": 0, "turnover20": 0}
         for trade in ungated["trade_list"]:
             idx = positions[trade["entry_time"][:10]]
             close_price = float(candles.close[idx])
@@ -220,6 +237,8 @@ class TestCausalGateBehaviour:
                 < HighSwingDefaults.overnight_gap_pct_min
             ):
                 failed["overnight_gap"] += 1
+            if turnover20[idx] < HighSwingDefaults.min_turnover20_inr:
+                failed["turnover20"] += 1
         assert all(count > 0 for count in failed.values()), failed
 
     def test_overnight_gap_0_2_percent_rejected_and_0_6_percent_passes(self, monkeypatch):

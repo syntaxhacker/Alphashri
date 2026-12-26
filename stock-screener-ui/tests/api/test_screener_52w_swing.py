@@ -242,8 +242,16 @@ def test_high_section_honesty_and_gated_qualified_rows():
     assert data["section"] == "52W HIGH — CASH LONG"
     assert "cash long" in data["trade_expression"].lower()
     assert data["expectancy_evidence"]["proxy"] is False
-    assert data["expectancy_evidence"]["full"]["expectancy_pct"] == pytest.approx(0.801, abs=0.002)
-    assert data["expectancy_evidence"]["full"]["trades"] == 9729
+    assert data["expectancy_evidence"]["deployable"] is False
+    assert "RESEARCH-ONLY" in data["expectancy_evidence"]["label"]
+    assert "NOT DEPLOYABLE" in data["expectancy_evidence"]["label"]
+    assert "0.20pp" in data["expectancy_evidence"]["note"]
+    assert "+2.484%" in data["expectancy_evidence"]["note"]
+    assert data["expectancy_evidence"]["full"]["expectancy_pct"] == pytest.approx(-0.145404, abs=0.0001)
+    assert data["expectancy_evidence"]["full"]["trades"] == 8234
+    assert data["expectancy_evidence"]["full"]["tp_first_optimistic_pct"] == pytest.approx(0.790083, abs=0.0001)
+    assert data["expectancy_evidence"]["train"] is None
+    assert data["expectancy_evidence"]["heldout"] is None
     assert data["source"] == "upstox"
     assert data["as_of"] == ist_session_date(frames["QUALIFIED"].index[-1])
     assert data["delay_label"]

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import { Swing52wPanel } from "./Swing52wPanel";
+import { HIGH_DEFAULT_GATE_RULE } from "./config";
 import {
   SWING_52W_HIGH_SECTION,
   SWING_52W_LOW_SECTION,
@@ -33,9 +34,12 @@ const PAYLOAD: Swing52wPayload = {
   stale_reason: "Causal 1D candle enrichment unavailable; indicators are null, not zero.",
   trade_expression: "SL 2% / TP 3% / 30 bars",
   expectancy_evidence: {
-    train: { expectancy_pct: 0.808, trades: 9729, profit_factor: 1.84 },
-    heldout: { expectancy_pct: 0.753, trades: 2100, profit_factor: 1.71 },
-    full: { expectancy_pct: 0.801, trades: 9729, profit_factor: 1.84 },
+    full: {
+      expectancy_pct: -0.145404,
+      trades: 8234,
+      basis: "SL-first conservative (same-bar SL+TP ties resolved as SL)",
+      tp_first_optimistic_pct: 0.790083,
+    },
   },
   approaching: [
     {
@@ -46,7 +50,7 @@ const PAYLOAD: Swing52wPayload = {
       trade_expression: "SL 2% / TP 3% / 30 bars",
       swing_gate: {
         passed: true,
-        rule: "dist_low_pct>=100 + vol_ratio20>=1.5 + gap_pct<=0.5",
+        rule: "dist_low_pct>=100 + vol_ratio20>=1.5 + gap_pct>=0.5 + turnover20>=10000000",
         reasons: [],
       },
       indicators: {
@@ -136,7 +140,8 @@ const HIGH_PAYLOAD: Swing52wPayload = {
   approaching: PAYLOAD.approaching!.filter((r) => r.section === SWING_52W_HIGH_SECTION),
   expectancy_evidence: {
     ...PAYLOAD.expectancy_evidence,
-    label: "HISTORICAL BACKTEST — full NSE_EQ 6Y 1D, causal, costs exact",
+    label: "RESEARCH-ONLY SIMULATION — NOT DEPLOYABLE (SL-first conservative; NSE_EQ 6Y 1D)",
+    note: "SL-first -0.145%/trade (8,234 trades); TP-first +0.790% is a tie-break artifact; delivery STT/stamp adds ~0.20pp drag; +2.484% trailing is unimplemented and not deployable.",
   },
 };
 
@@ -193,7 +198,9 @@ describe("Swing52wPanel — composed two-section render", () => {
     expect(screenerCalls.some((url) => url.includes("screener=52w_low"))).toBe(true);
   });
 
-  it("shows HIGH gate pass/fail badges, trade expression, train/held-out expectancy and informational ADX14", async () => {
+  it("shows HIGH gate pass/fail badges, trade expression, conservative SL-first expectancy and informational ADX14", async () => {
+    expect(HIGH_DEFAULT_GATE_RULE).toContain("gap_pct >= 0.5");
+    expect(HIGH_DEFAULT_GATE_RULE).not.toContain("gap_pct <= 0.5");
     renderPanel();
     await waitFor(() => expect(screen.getByTestId("swing52w-gate-RELIANCE")).toBeInTheDocument());
 
@@ -201,12 +208,41 @@ describe("Swing52wPanel — composed two-section render", () => {
     expect(screen.getByTestId("swing52w-gate-INFY")).toHaveTextContent("Gate FAIL");
     expect(screen.getByTestId("swing52w-high-expression")).toHaveTextContent("SL 2% / TP 3% / 30 bars");
     expect(screen.getByTestId("swing52w-high-evidence")).toHaveTextContent("Train / held-out expectancy");
-    expect(screen.getByTestId("swing52w-high-evidence")).toHaveTextContent("+0.808%");
-    expect(screen.getByTestId("swing52w-high-evidence")).toHaveTextContent("+0.753%");
-    expect(screen.getByTestId("swing52w-high-evidence-label")).toHaveTextContent("HISTORICAL BACKTEST");
+    expect(screen.getByTestId("swing52w-high-evidence")).toHaveTextContent("-0.145%");
+    expect(screen.getByTestId("swing52w-high-evidence").textContent).not.toContain("+0.801%");
+    expect(screen.getByTestId("swing52w-high-evidence-label")).toHaveTextContent("RESEARCH-ONLY");
+    expect(screen.getByTestId("swing52w-high-evidence-label")).toHaveTextContent("NOT DEPLOYABLE");
+    expect(screen.getByTestId("swing52w-high-evidence-note")).toHaveTextContent("not deployable");
     const highTable = within(screen.getByTestId("screener-table-swing52w-high"));
     expect(highTable.getByText("ADX14 (info)")).toBeInTheDocument();
     expect(screen.getByTestId("swing52w-high-gate-rule")).toHaveTextContent("ADX14 informational only");
+    expect(screen.getByTestId("swing52w-high-gate-rule")).toHaveTextContent("gap_pct>=0.5");
+  });
+
+  it("uses the corrected prior-252d-high + gap_pct >= 0.5 fallback gate rule when backend rule is absent", async () => {
+    const rowsWithoutGate = HIGH_PAYLOAD.approaching!.map((row) => ({
+      ...row,
+      swing_gate: null,
+    }));
+    screenerBody = {
+      ...HIGH_PAYLOAD,
+      swing_gate: null,
+      approaching: rowsWithoutGate,
+      sections: [
+        {
+          id: "swing52w-high",
+          label: SWING_52W_HIGH_SECTION,
+          rows: rowsWithoutGate,
+          trade_expression: HIGH_PAYLOAD.trade_expression,
+          expectancy_evidence: HIGH_PAYLOAD.expectancy_evidence,
+          swing_gate: null,
+        },
+      ],
+    };
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("swing52w-high-gate-rule")).toBeInTheDocument());
+    expect(screen.getByTestId("swing52w-high-gate-rule")).toHaveTextContent(HIGH_DEFAULT_GATE_RULE);
+    expect(screen.getByTestId("swing52w-high-gate-rule")).not.toHaveTextContent("gap_pct <= 0.5");
   });
 
   it("renders null indicators as — (never 0)", async () => {

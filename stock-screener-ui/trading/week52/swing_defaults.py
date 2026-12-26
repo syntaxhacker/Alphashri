@@ -21,32 +21,50 @@ class HighSwingDefaults:
     window_bars: int = 252
     proxy: bool = False
 
-    # Base event: dist_high_pct = 100*(h252_incl-close)/close <= 3 | new_high.
-    # The chaser's existing distance_to_52w_pct <= entry_threshold_pct check
-    # covers both (new_high gives a negative distance).
+    # Base event: dist_high_pct = 100*(prior_252d_high-close)/close <= 3.
+    # The high baseline excludes the signal bar (prior 252 sessions); a close above
+    # it gives a negative distance and covers new_high without any look-ahead.
     entry_threshold_pct: float = 3.0
     stop_loss_pct: float = 2.0
     take_profit_pct: float = 3.0
     max_holding_days: int = 30
 
-    # Opt-in causal gates, all evaluated from bars <= signal.
+    # Opt-in causal gates, all evaluated from bars <= signal, identical to the
+    # screener's evaluate_high_gate and the locked backtest adapter:
+    # - dist_low_pct from the prior 252-session low (excluding signal bar)
+    # - vol_ratio20 = volume[t] / mean(volume[t-20:t-1]) (prior-20 mean, NOT
+    #   the 20-bar-lagged volume[t-39:t-20] used by high_engine.py research)
+    # - overnight gap 100*(open[t]-close[t-1])/close[t-1] >= 0.5%
+    # - turnover20 = mean(close*volume, 20 bars <= signal) >= INR 1e7
     enable_swing_gates: bool = False
     dist_low_pct_min: float = 100.0
     vol_ratio20_min: float = 1.5
-    # Overnight open gap: 100*(open[t] - close[t-1]) / close[t-1] >= 0.5%.
-    # NOT a distance to the 52W high (that is the base event dist_high_pct<=3).
     overnight_gap_pct_min: float = 0.5
+    min_turnover20_inr: float = 10_000_000.0
 
     evidence: str = (
-        "Phase 1 causality PASS, exact costs, full NSE_EQ 2,838 symbols / 6Y "
-        "(days=2190, timeframe=1440): cash-long gate dist_low_pct>=100 "
-        "(close >= 2x trailing 252-session low, excluding current bar) + "
-        "vol_ratio20>=1.5 + gap_pct>=0.5 (overnight open gap "
-        "100*(open[t]-close[t-1])/close[t-1] >= 0.5%) on base event "
-        "dist_high_pct<=3 | new_high, SL2%/TP3%/max30 bars -> train +0.808%/trade, "
-        "held-out +0.753%, full +0.801%, 9,729 trades, PF 1.84, WR 58.3%. "
-        "NIFTY50 ablation: bars_since_touch>=3 and rsi14<=75 helpful; "
-        "ADX>=25 harmful (display-only, not a gate)."
+        "RESEARCH-ONLY, NOT DEPLOYABLE — no proven live edge. Phase 1 bar-level "
+        "causality PASS, full NSE_EQ 2,838 symbols / 6Y (days=2190, timeframe=1440): "
+        "cash-long gate dist_low_pct>=100 (close >= 2x prior 252-session low, "
+        "excluding signal bar) + vol_ratio20>=1.5 (volume[t] / prior-20 mean "
+        "volume[t-20:t-1]) + gap_pct>=0.5 (overnight open gap "
+        "100*(open[t]-close[t-1])/close[t-1]) + turnover20>=10000000 on base "
+        "event dist_high_pct<=3 (prior 252d high), SL2%/TP3%/max30 bars -> "
+        "CONSERVATIVE SL-first tie-break -0.145%/trade (8,234 trades, same-bar "
+        "SL+TP ties resolved as SL); optimistic TP-first +0.790%/trade is "
+        "research-only and NOT deployable. Prior lagged-vol research gate "
+        "(9,729 trades, volume[t-39:t-20]) gave -0.112% SL-first vs +0.801% "
+        "TP-first with 1,731/9,729 (17.8%) same-bar SL+TP ties. Cost caveat: "
+        "backtest/costs.py uses intraday STT 0.025% sell-only + stamp 0.003%, "
+        "while delivery swing trades pay STT 0.1% buy+sell and higher stamp "
+        "(~0.20pp drag/trade, not modelled). Trailing +2.484% is NOT implemented "
+        "here and is ~97% an exact-limit-stop artifact (0 trailing exits, "
+        "632/717 intrabar SL, 85/717 gap-open; bar low averages 1.72% below "
+        "stop); with the correct prior-20 volume baseline 649 trades +2.1196% "
+        "falls to +0.6298% moderate / -0.6668% conservative haircuts. "
+        "All thresholds were selected on the same 2021-26 sample on a static "
+        "Dec-2026 NSE_EQ universe that excludes delisted names; NIFTY50 ablation: "
+        "bars_since_touch>=3 and rsi14<=75 helpful, ADX>=25 harmful (display-only)."
     )
 
     def lock_params(self) -> Dict[str, object]:
@@ -66,6 +84,7 @@ class HighSwingDefaults:
             "dist_low_pct_min": self.dist_low_pct_min,
             "vol_ratio20_min": self.vol_ratio20_min,
             "overnight_gap_pct_min": self.overnight_gap_pct_min,
+            "turnover20_min_inr": self.min_turnover20_inr,
         }
 
 

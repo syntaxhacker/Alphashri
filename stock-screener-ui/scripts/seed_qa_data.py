@@ -300,14 +300,24 @@ STRATEGIES = [
         'strategy_type': '52W_CHASER',
         'template_name': '52W Chaser Template',
         'description': (
-            'Locked full-universe cash-long alpha (base dist_high_pct<=3 | new_high; causal gates '
-            'dist_low_pct>=100 + vol_ratio20>=1.5 + gap_pct>=0.5 overnight open gap '
-            '100*(open[t]-close[t-1])/close[t-1]; SL2%/TP3%/max30 bars): '
-            'train +0.808%/trade, held-out +0.753%, full +0.801%, 9,729 trades, PF 1.84, WR 58.3% '
-            '(2,838 NSE_EQ symbols / 6Y, exact costs). NIFTY50 ablation: bars_since_touch>=3 and '
-            'rsi14<=75 helpful; ADX>=25 harmful (display-only). Do not tweak params.'
+            'RESEARCH-ONLY, NOT DEPLOYABLE — no proven live edge. Locked full-universe cash-long '
+            'causal gate (prior-252d-high base dist_high_pct<=3; dist_low_pct>=100 prior-252d low; '
+            'vol_ratio20>=1.5 = volume[t]/mean(volume[t-20:t-1]); gap_pct>=0.5 overnight open gap '
+            '100*(open[t]-close[t-1])/close[t-1]; turnover20>=10000000; SL2%/TP3%/max30 bars): '
+            'CONSERVATIVE SL-first tie-break -0.145%/trade (8,234 trades, 2,838 NSE_EQ / 6Y); '
+            'optimistic TP-first +0.790%/trade is research-only tie-break artifact. Prior '
+            'lagged-vol research (9,729 trades) gave -0.112% SL-first vs +0.801% TP-first with '
+            '1,731/9,729 (17.8%) same-bar SL+TP ties. backtest/costs.py uses intraday STT 0.025% '
+            'sell-only + stamp 0.003%, while delivery swing trades pay STT 0.1% buy+sell and higher '
+            'stamp (~0.20pp drag/trade, not modelled). +2.484% trailing is NOT implemented here '
+            'and is ~97% an exact-limit-stop artifact (0 trailing exits, 632/717 intrabar SL, '
+            '85/717 gap-open; bar low averages 1.72% below stop); with prior-20 vol baseline 649 '
+            'trades +2.1196% falls to +0.6298% moderate / -0.6668% conservative haircuts. '
+            'Selected on the same 2021-26 sample on a survivorship-biased static Dec-2026 universe. '
+            'NIFTY50 ablation: bars_since_touch>=3 and rsi14<=75 helpful; ADX>=25 harmful '
+            '(display-only). Do not tweak params; not deployable.'
         ),
-        'params_json': '{"locked":true,"proxy":false,"strategy_id":"52w_chaser","days":2190,"timeframe":1440,"window_bars":252,"entry_threshold_pct":3.0,"stop_loss_pct":2.0,"take_profit_pct":3.0,"max_holding_days":30,"enable_swing_gates":true,"dist_low_pct_min":100.0,"vol_ratio20_min":1.5,"overnight_gap_pct_min":0.5}',
+        'params_json': '{"locked":true,"proxy":false,"strategy_id":"52w_chaser","days":2190,"timeframe":1440,"window_bars":252,"entry_threshold_pct":3.0,"stop_loss_pct":2.0,"take_profit_pct":3.0,"max_holding_days":30,"enable_swing_gates":true,"dist_low_pct_min":100.0,"vol_ratio20_min":1.5,"overnight_gap_pct_min":0.5,"turnover20_min_inr":10000000.0}',
     },
     {
         'name': '52W Low Reversal — ATM CE Proxy (Options Only)',
