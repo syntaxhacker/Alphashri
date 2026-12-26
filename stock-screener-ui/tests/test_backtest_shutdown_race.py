@@ -61,7 +61,8 @@ def _isolated_router_state(monkeypatch):
         monkeypatch.setattr("cache.redis_client.is_cache_available", lambda: False)
     except Exception:  # pragma: no cover - redis module unavailable
         pass
-    monkeypatch.setattr("api.upstox_token.get_upstox_token", lambda: "test-token")
+    # backtest_routes imports get_upstox_token by value, so patch the router binding.
+    monkeypatch.setattr(routes, "get_upstox_token", lambda: "test-token")
     yield
     handler.backtest_cache.clear()
     handler.backtest_cache.update(cache_snapshot)
