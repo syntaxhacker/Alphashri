@@ -1,0 +1,43 @@
+{
+  "feature": "swing52w",
+  "route": "/screener?tab=swing52w",
+  "head": "5f96aa2b46a9e555b8f4cef84501eb048aec44a4",
+  "viewports": [1600],
+  "sha256": {
+    "swing52w-loaded-1600.png": "95f329a594465d132cf62e386d1339ae0d28519be2b1989b52c308f239240789",
+    "swing52w-loaded-low-1600.png": "e02508d462f03041f13aeb2701d60817dc04a216668de7af4e6133558a9d589e",
+    "swing52w-loading-1600.png": "9f7d9e9315a6b16213536de0ac79ef5d8c439db597d391688d95e5f66d93ec09",
+    "swing52w-error-1600.png": "60ac107dbcdb39f9869ded60a4b358018bbcea56ba600d058c0271227217b3c1",
+    "swing52w-empty-1600.png": "5300241f0ee99d4789bfcd12cefa940abddc9dcaf4028782f2ab3177ecba8855"
+  },
+  "states": [
+    {
+      "id": "loaded-high",
+      "files": { "1600": "swing52w-loaded-1600.png" },
+      "covers": "Loaded 52W HIGH — CASH LONG section with honesty strip, gate column and table."
+    },
+    {
+      "id": "loaded-low",
+      "files": { "1600": "swing52w-loaded-low-1600.png" },
+      "covers": "Loaded 52W LOW — OPTIONS ONLY section with proxy honesty and data-gap notes."
+    },
+    {
+      "id": "loading",
+      "files": { "1600": "swing52w-loading-1600.png" },
+      "covers": "Loading state while the two screener sections are in flight (delayed route).",
+      "mock": "Network response delayed via Playwright route; no fabricated UI."
+    },
+    {
+      "id": "error",
+      "files": { "1600": "swing52w-error-1600.png" },
+      "covers": "Error state with Retry control (synthetic 500 response via Playwright route).",
+      "mock": "Synthetic 500 /api/screener response; live app error path."
+    },
+    {
+      "id": "empty",
+      "files": { "1600": "swing52w-empty-1600.png" },
+      "covers": "Empty state for both HIGH and LOW sections (empty sections payload).",
+      "mock": "Empty sections payload via Playwright route; live app empty path."
+    }
+  ]
+}
