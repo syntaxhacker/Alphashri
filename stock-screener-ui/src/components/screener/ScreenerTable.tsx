@@ -368,6 +368,7 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
               dataTestId="screener-table"
               ariaLabel="Screener results"
               scrollRegionLabel="Screener results table, scroll sideways for all columns"
+              scrollHints={{ start: "Scroll →", end: "Scroll ←" }}
               enableSorting
               sorting={prefs().sorting}
               onSortingChange={setSorting}

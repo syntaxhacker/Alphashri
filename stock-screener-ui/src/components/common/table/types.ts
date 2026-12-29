@@ -104,6 +104,8 @@ export interface TableProps<T> {
    * scroll instruction.
    */
   scrollRegionLabel?: string;
+  /** Cue wording above a horizontally overflowing table. Defaults to time-axis wording. */
+  scrollHints?: { start: string; end: string };
   getRowClassName?: (row: T) => string | undefined;
   getRowStyle?: (row: T) => CSSProperties | undefined;
   getRowTestId?: (row: T, index: number) => string | undefined;

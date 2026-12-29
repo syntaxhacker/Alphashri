@@ -78,6 +78,10 @@ const WIDE_MIN: Readonly<Record<string, number>> = {
   rsi: 60,
   adx: 60,
   sector: 110,
+  // "Gate FAIL" badge (97px) and the "Trade Expression" header (135px) need
+  // room for their full labels so the swing52w columns never clip.
+  swing_gate: 108,
+  trade_expression: 156,
 };
 
 export function useScreenerNarrow() {

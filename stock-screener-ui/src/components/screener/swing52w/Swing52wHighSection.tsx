@@ -33,9 +33,10 @@ export function Swing52wHighSection(props: Swing52wHighSectionProps) {
         </Text>
       }
       padded={false}
-      style={{ flex: "0 1 auto" }}
+      scrollable
+      style={{ flex: "1 1 0%" }}
     >
-      <Box className="flex flex-col gap-1 border-b border-fin-border px-4 py-2">
+      <Box className="flex shrink-0 flex-col gap-1 border-b border-fin-border px-4 py-2">
         <Text size="xs" data-testid="swing52w-high-expression">
           Trade expression: {props.section.trade_expression || HIGH_DEFAULT_EXPRESSION}
         </Text>

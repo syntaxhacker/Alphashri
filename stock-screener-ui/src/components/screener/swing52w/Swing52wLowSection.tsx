@@ -26,9 +26,10 @@ export function Swing52wLowSection(props: Swing52wLowSectionProps) {
         </Text>
       }
       padded={false}
-      style={{ flex: "0 1 auto" }}
+      scrollable
+      style={{ flex: "1 1 0%" }}
     >
-      <Box className="flex flex-col gap-2 border-b border-fin-border px-4 py-2">
+      <Box className="flex shrink-0 flex-col gap-2 border-b border-fin-border px-4 py-2">
         <Alert
           color="warning"
           variant="light"
