@@ -1,7 +1,7 @@
 {
   "feature": "usa-chart",
   "route": "/chart/NET?market=usa",
-  "head": "164acb326f0aecdd20694a03c5cf6344f696cd61",
+  "head": "b2b9cf2886a10412eb93047e5d296e4e1355ae53",
   "viewports": [1600],
   "sha256": {
     "usa-chart-loaded-1600.png": "051fc5fecba717760e432690e80635040572fffc6c64e24bde23af6017f42d8f",
