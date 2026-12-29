@@ -1649,6 +1649,7 @@ describe("MarketScreenerPanel — views & presets", () => {
     );
   });
 
+
   test("an unknown initialVis falls back to the first VIS_OPTIONS id", async () => {
     renderPanel({ initialView: "vis", initialVis: "notareal" as never });
 
@@ -3135,7 +3136,10 @@ describe("MarketScreenerPanel — chart icon routes by exchange", () => {
     expect(routerMocks.navigate).not.toHaveBeenCalled();
   });
 
-  function renderWithMockDock(open: SymbolDockApi["open"]) {
+  function renderWithMockDock(
+    open: SymbolDockApi["open"],
+    initial?: { initialView?: "vis"; initialVis?: string },
+  ) {
     const dockValue: SymbolDockApi = {
       preview: () => {},
       endPreview: () => {},
@@ -3149,7 +3153,7 @@ describe("MarketScreenerPanel — chart icon routes by exchange", () => {
     render(() => (
       <UIProvider>
         <SymbolDockContext.Provider value={dockValue}>
-          <MarketScreenerPanel />
+          <MarketScreenerPanel {...initial} />
         </SymbolDockContext.Provider>
       </UIProvider>
     ));
@@ -3160,6 +3164,16 @@ describe("MarketScreenerPanel — chart icon routes by exchange", () => {
     renderWithMockDock(open);
     fireEvent.click(screen.getByTestId("market-row-AAPL"));
     expect(open).toHaveBeenCalledWith("AAPL", "chart", "NASDAQ");
+  });
+
+  test("USA theme member click forwards the usa market so yfinance is used instead of Upstox", async () => {
+    const open = vi.fn();
+    renderWithMockDock(open, { initialView: "vis", initialVis: "themes" });
+    expect(await screen.findByTestId("theme-board")).toBeInTheDocument();
+    chooseUniverse("USA");
+    await waitFor(() => expect(themeBoardStub.latestProps.currency).toBe("USD"));
+    themeBoardStub.latestProps.onSymbolClick?.("NET");
+    expect(open).toHaveBeenCalledWith("NET", "chart", "usa");
   });
 
   test("symbol-text click forwards the US exchange to the dock", () => {
