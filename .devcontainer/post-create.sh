@@ -120,26 +120,27 @@ else
   echo "WARNING: instruments JSON absent and fetch failed — run scripts/fetch_instruments.py then scripts/seed_instruments.py (bulk-OHLC/watch/movers stay empty until seeded)"
 fi
 
-# Curated themes: the Theme board and classify=theme sector groups read them
-# from the DB only (api/sector.py _load_theme_membership); an empty table shows
-# "No themes for this period." even though data/themes.json ships the curated
-# themes. seed_themes.py is an idempotent upsert, but run it only when the table
-# is empty so local theme edits survive a rebuild. Runs after instruments so the
-# symbol validation can use the seeded cache. Non-fatal.
-echo "==> Checking themes table (seeding only if empty)"
-if .venv/bin/python -c "
-from db.database import SessionLocal
-from db.models.taxonomy import Theme
-db = SessionLocal()
-n = db.query(Theme).count()
-db.close()
-exit(0 if n > 0 else 1)
-" 2>/dev/null; then
-  echo "Themes table already seeded — skipping"
-else
-  .venv/bin/python scripts/seed_themes.py \
-    || echo "WARNING: theme seed failed — rerun scripts/seed_themes.py manually (Theme board stays empty)"
-fi
+# Curated themes: India themes are DB-backed (data/themes.json -> themes /
+# theme_constituents); an empty table shows "No themes for this period."
+# seed_themes.py is an idempotent upsert (constituents replaced from the seed
+# file), so run it unconditionally on every setup to guarantee a complete,
+# current taxonomy. US themes are file-backed (data/us_themes.json) and always
+# available to the america frame without DB rows, avoiding bare-ticker
+# collisions with NSE constituents. Runs after instruments so symbol validation
+# can use the seeded cache. Non-fatal.
+echo "==> Seeding India curated themes (idempotent)"
+.venv/bin/python scripts/seed_themes.py \
+  || echo "WARNING: theme seed failed — rerun scripts/seed_themes.py manually (India Theme board stays empty)"
+echo "==> Verifying US curated themes taxonomy"
+.venv/bin/python -c "
+import json
+from pathlib import Path
+p = Path('data/us_themes.json')
+themes = json.loads(p.read_text(encoding='utf-8'))
+assert isinstance(themes, list) and themes and all(t.get('slug') and t.get('symbols') for t in themes)
+print(f'US themes ready: {len(themes)} curated themes ({p})')
+" \
+  || echo "WARNING: US theme taxonomy missing or invalid — US Theme board stays empty"
 
 echo ""
 echo "Alphashri ready:"
