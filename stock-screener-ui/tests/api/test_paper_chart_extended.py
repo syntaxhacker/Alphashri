@@ -698,6 +698,39 @@ class TestChartErrors:
         assert "No price data for INVALID on 2026-03-28" in detail["message"]
         assert "error" not in response.json()
 
+    def test_non_nse_symbol_without_yahoo_data_falls_back_to_india_error(
+        self, client, auth_headers, mock_trading_deps
+    ):
+        """Auto-detected US symbols with no Yahoo candles keep the India error contract."""
+        from market_data.providers.base import ProviderNoData
+
+        mock_trader, mock_journal = mock_trading_deps
+        mock_api = MagicMock()
+        mock_api.fetch_intraday_data_v3.return_value = None
+        mock_api.fetch_historical_data_v3.return_value = None
+        provider = MagicMock()
+        provider.candles.side_effect = ProviderNoData("no data")
+        with patch(
+            "api.symbols._load_instruments",
+            return_value=[{"trading_symbol": "RELIANCE", "segment": "NSE_EQ"}],
+        ), \
+             patch("market_data.providers.registry.provider_for", return_value=provider), \
+             patch("upstox_trader.config_and_utils.upstox_api.UpstoxAPI", return_value=mock_api), \
+             patch("api.paper.endpoints.get_cached_candles", return_value=(None, False)), \
+             patch("api.paper.endpoints.save_cached_candles"), \
+             patch("api.paper.endpoints._find_last_trading_day", return_value="2026-03-28"), \
+             patch("api.paper.endpoints.get_paper_trader", return_value=mock_trader), \
+             patch("api.paper_trading.get_journal", return_value=mock_journal, create=True):
+            response = client.get(
+                "/api/paper/chart/INVALID?timeframe=5min&date=2026-03-28",
+                headers=auth_headers,
+            )
+        provider.candles.assert_called_once_with("INVALID", "5m")
+        assert response.status_code == 404
+        detail = response.json()["detail"]
+        assert detail["code"] == "no_candles"
+        assert detail["details"] == {"symbol": "INVALID", "date": "2026-03-28"}
+
     def test_api_exception_handled(self, client, auth_headers):
         with patch("upstox_trader.config_and_utils.upstox_api.UpstoxAPI", side_effect=Exception("API down")):
             response = client.get("/api/paper/chart/ONGC?timeframe=5min", headers=auth_headers)
