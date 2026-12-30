@@ -8,13 +8,16 @@ runs chart_patterns.detectors.structure.enumerate_structural_patterns, and maps:
   W (bullish double bottom) -> ITM CE
   M (bearish double top)    -> ITM PE
 Sends newly discovered signals to Telegram via trading.telegram_notifier.send_alert,
-and writes nifty-sensex-tomorrow.html + signals.json. Advisory only: no orders.
+logs real Upstox /v2/option/chain bid/ask premiums for newly discovered signals
+(never backfilled, never a Δ0.70 assumption), and writes
+nifty-sensex-tomorrow.html + signals.json. Advisory only: no orders.
 """
 from __future__ import annotations
 import argparse
 import html
 import json
 import logging
+import math
 import sys
 import time
 from datetime import datetime, timedelta
@@ -115,6 +118,121 @@ def itm_option(symbol: str, spot: float, kind: str) -> dict:
     return {'type': opt, 'strike': strike, 'lot': LOT[symbol],
             'step': step, 'moneyness': 'ITM (1 step)',
             'note': 'Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade.'}
+
+UPSTOX_BASE = 'https://api.upstox.com/v2'
+UNDERLYING_KEY = {'NIFTY': 'NSE_INDEX|Nifty 50', 'SENSEX': 'BSE_INDEX|SENSEX'}
+_CHAIN_TIMEOUT = 8.0
+_EXPIRY_TTL_SEC = 300.0
+_expiry_cache: dict[str, tuple[float, str]] = {}
+
+
+def _num(v):
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _upstox_get(path: str, params: dict) -> dict:
+    """GET-only Upstox read using the Analytics Token; never log headers or token."""
+    import requests
+    token = getattr(config, 'UPSTOX_ANALYTICS_TOKEN', '') or ''
+    if not token:
+        return {}
+    resp = requests.get(f'{UPSTOX_BASE}{path}',
+                        headers={'Authorization': f'Bearer {token}', 'Accept': 'application/json'},
+                        params=params, timeout=_CHAIN_TIMEOUT)
+    if resp.status_code != 200:
+        return {}
+    payload = resp.json()
+    return payload if isinstance(payload, dict) and payload.get('status') == 'success' else {}
+
+
+def real_expiry(sym: str, now: datetime | None = None) -> str | None:
+    """Nearest listed expiry >= today; never invent a date (matches option_premium_probe)."""
+    now = now or datetime.now(IST)
+    cached = _expiry_cache.get(sym)
+    if cached and time.monotonic() - cached[0] < _EXPIRY_TTL_SEC:
+        return cached[1]
+    key = UNDERLYING_KEY.get(sym)
+    if not key:
+        return None
+    payload = _upstox_get('/option/contract', {'instrument_key': key})
+    today = now.date().isoformat()
+    dates = sorted({c['expiry'] for c in (payload.get('data') or [])
+                    if isinstance(c, dict) and c.get('expiry') and c['expiry'] >= today})
+    if not dates:
+        return None
+    _expiry_cache[sym] = (time.monotonic(), dates[0])
+    return dates[0]
+
+
+def fetch_chain_quotes(sym: str) -> dict[tuple[str, float], dict]:
+    """One /option/chain call per symbol -> real order-book quote by (CE/PE, strike)."""
+    key = UNDERLYING_KEY.get(sym)
+    expiry = real_expiry(sym)
+    if not key or not expiry:
+        return {}
+    payload = _upstox_get('/option/chain', {'instrument_key': key, 'expiry_date': expiry})
+    ts_ist = vg.hdt(datetime.now(IST))
+    out = {}
+    for row in (payload.get('data') or []):
+        strike = _num(row.get('strike_price'))
+        if strike is None:
+            continue
+        for typ, field in (('CE', 'call_options'), ('PE', 'put_options')):
+            leg = row.get(field) or {}
+            if not leg:
+                continue
+            md = leg.get('market_data') or {}
+            gk = leg.get('option_greeks') or {}
+            out[(typ, strike)] = {
+                'ltp': _num(md.get('ltp')), 'bid': _num(md.get('bid_price')),
+                'ask': _num(md.get('ask_price')), 'delta': _num(gk.get('delta')),
+                'iv': _num(gk.get('iv')), 'oi': _num(md.get('oi')),
+                'volume': _num(md.get('volume')), 'expiry': expiry,
+                'instrument_key': leg.get('instrument_key'),
+                'trading_symbol': leg.get('trading_symbol'),
+                'ts_ist': ts_ist, 'source': 'upstox /v2/option/chain',
+            }
+    return out
+
+
+def _premium_leg(q: dict | None, fill_side: str) -> dict | None:
+    """Snapshot a real order-book leg: ask for long entry, bid for long exit."""
+    if not q:
+        return None
+    fill = q.get(fill_side)
+    if fill is None or fill <= 0:
+        return None
+    return {
+        'fill': round(float(fill), 2), 'fill_side': fill_side,
+        'ltp': q.get('ltp'), 'bid': q.get('bid'), 'ask': q.get('ask'),
+        'delta': q.get('delta'), 'iv': q.get('iv'), 'oi': q.get('oi'),
+        'volume': q.get('volume'), 'expiry': q.get('expiry'),
+        'instrument_key': q.get('instrument_key'),
+        'ts_ist': q.get('ts_ist'), 'source': q.get('source'),
+    }
+
+
+def update_real_premium(s: dict, quotes: dict, cost_fn) -> None:
+    """Sample the real exit bid vs entry ask; never substitute the Δ0.70 proxy."""
+    prem = s.get('premium')
+    if not isinstance(prem, dict) or not prem.get('entry'):
+        return
+    entry_ask = prem['entry'].get('ask')
+    q = quotes.get((s['option']['type'], s['option']['strike']))
+    exit_leg = _premium_leg(q, 'bid')
+    prem['exit'] = exit_leg
+    if entry_ask is None or entry_ask <= 0 or exit_leg is None:
+        prem['real_net_rs'] = None
+        return
+    lot = s['option']['lot']
+    costs = cost_fn(entry_ask, exit_leg['fill'], lot)['total_costs']
+    prem['real_net_rs'] = round((exit_leg['fill'] - entry_ask) * lot - costs, 1)
 
 CHART_DIR = HERE / 'live_charts'
 CHART_DIR.mkdir(exist_ok=True)
@@ -253,9 +371,21 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
         img = charts.get(key)
         pnl = s.get('live_pnl_rs', 0.0) if is_live else s.get('realized_pnl_rs', 0.0)
         pcol = '#4ade80' if pnl >= 0 else '#fb7185'
-        pnl_line = (f"<span style='color:{pcol}'>{s.get('live_pts', 0):+.1f} pts · ₹{pnl:+,.0f} proxy · {s.get('r_mult', 0):+.1f}R</span> &nbsp; <span class='dim'>{s.get('hits','')}</span>"
+        pnl_line = (f"<span style='color:{pcol}'>{s.get('live_pts', 0):+.1f} pts · ₹{pnl:+,.0f} Δ0.70 proxy · {s.get('r_mult', 0):+.1f}R</span> &nbsp; <span class='dim'>{s.get('hits','')}</span>"
                     if is_live else
-                    f"<span style='color:{pcol}'>{s.get('realized_pts', 0):+.1f} pts · ₹{pnl:+,.0f} realized</span> &nbsp; <span class='dim'>{html.escape(s.get('exit_reason',''))}</span>")
+                    f"<span style='color:{pcol}'>{s.get('realized_pts', 0):+.1f} pts · ₹{pnl:+,.0f} Δ0.70 proxy realized</span> &nbsp; <span class='dim'>{html.escape(s.get('exit_reason',''))}</span>")
+        prem = s.get('premium') if isinstance(s.get('premium'), dict) else None
+        entry_p = prem.get('entry') if prem else None
+        exit_p = prem.get('exit') if prem else None
+        ba = (f"real bid/ask ₹{entry_p['bid']:.2f}/{entry_p['ask']:.2f}"
+              if entry_p and entry_p.get('bid') is not None and entry_p.get('ask') is not None
+              else "real bid/ask unavailable")
+        if prem and prem.get('real_net_rs') is not None and exit_p:
+            rcol = '#4ade80' if prem['real_net_rs'] >= 0 else '#fb7185'
+            real_line = (f"REAL PREMIUM · {ba} · entry ask ₹{entry_p['ask']:.2f} → exit bid ₹{exit_p['fill']:.2f}"
+                         f" · real net <b style='color:{rcol}'>₹{prem['real_net_rs']:+,.0f}</b>")
+        else:
+            real_line = f"REAL PREMIUM · {ba} · <b>real premium unavailable</b>"
         card = f'''<div class="card" style="border-left:4px solid {col}" onclick="selectTrade('{s['symbol']}','{s['t_breakout']}',this)">
 <div class="top"><span class="badge" style="background:{col};color:#0b0e14">{badge}</span>
 <b style="color:{col}">{s['kind']} → {o['type']} {o['strike']:.0f}</b>
@@ -263,6 +393,7 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
 <div class="row">ENTRY <b>{s['spot']:.2f}</b> &nbsp; STOP <b class="red">{s['stop']:.2f}</b> &nbsp;
 0.5R <b>{s['partial']:.2f}</b> &nbsp; 1R <b>{s['target']:.2f}</b> &nbsp; 1.5R <b>{s['runner']:.2f}</b> &nbsp; lot {o['lot']}</div>
 <div class="row">{'MARK' if is_live else 'EXIT'} <b>{(s.get('spot_now', 0) if is_live else s.get('exit_price', s.get('spot_now', 0))):.2f}</b> &nbsp; {pnl_line}</div>
+<div class="row dim">{real_line}</div>
 {f'<img src="live_charts/{img}" alt="chart"/>' if (is_live and img) else ''}
 </div>'''
         (live_cards if is_live else closed_cards).append(card)
@@ -407,6 +538,17 @@ def main():
         today = now.date().isoformat()
         status = {'updated': now.isoformat(), 'feed': 'standby'}
         frames_map, rec_map, feed_map = {}, {}, {}
+        chain_cache = {}
+
+        def get_chain(sym):
+            if sym not in chain_cache:
+                try:
+                    chain_cache[sym] = fetch_chain_quotes(sym)
+                except Exception as exc:
+                    logger.warning("option chain failed for %s: %s", sym, type(exc).__name__)
+                    chain_cache[sym] = {}
+            return chain_cache[sym]
+
         for sym in ('NIFTY', 'SENSEX'):
             try:
                 d, src = fetch_1m(sym)
@@ -444,6 +586,12 @@ def main():
                         'apex_confluence': getattr(r, 'apex_confluence', False),
                         }
                         apply_fill_levels(s, frame, entry_idx)
+                        s['premium'] = {'entry': None, 'exit': None, 'real_net_rs': None}
+                        try:
+                            q = get_chain(sym).get((s['option']['type'], s['option']['strike']))
+                            s['premium']['entry'] = _premium_leg(q, 'ask')
+                        except Exception as exc:
+                            logger.warning("premium entry failed for %s: %s", sym, type(exc).__name__)
                         signals.append(s)
                         bt = pd.Timestamp(s['t_breakout']).strftime('%Y%m%d%H%M')
                         try:
@@ -482,6 +630,11 @@ def main():
                          live_pnl_rs=round(pts * 0.70 * s['option']['lot'] - costs, 1),
                          r_mult=round(pts / s['depth'], 2) if s['depth'] else 0.0, hits=hits)
                 classify_signal(s, d)
+                if isinstance(s.get('premium'), dict) and s['premium'].get('entry'):
+                    try:
+                        update_real_premium(s, get_chain(sym), calculate_trading_costs)
+                    except Exception as exc:
+                        logger.warning("premium exit failed for %s: %s", sym, type(exc).__name__)
         # One LIVE signal per symbol (strongest tier, newest on tie); keep CLOSED history
         best_live = {}
         for s in signals:

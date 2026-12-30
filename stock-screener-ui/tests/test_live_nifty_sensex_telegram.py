@@ -74,6 +74,7 @@ def _install(monkeypatch, frame, recs_by_tf, send_alert, target_sym='NIFTY'):
     monkeypatch.setattr(mod, 'fetch_1m', fake_fetch)
     monkeypatch.setattr(mod, 'enumerate_structural_patterns', fake_enumerate)
     monkeypatch.setattr(mod, 'draw_signal_chart', lambda *a, **k: 'stub.png')
+    monkeypatch.setattr(mod, 'fetch_chain_quotes', lambda sym: {})
     monkeypatch.setattr(mod, 'send_alert', send_alert)
     return state
 
