@@ -90,6 +90,14 @@ def _run_once():
         sys.argv = saved
 
 
+def _assert_markdown_safe(text: str, *, styled: bool = True, pill: bool = False) -> None:
+    """Only the intended static wrappers may be unescaped in legacy Markdown."""
+    assert len(re.findall(r'(?<!\\)\*', text)) == (6 if styled else 0)
+    assert len(re.findall(r'(?<!\\)`', text)) == (2 if pill else 0)
+    assert len(re.findall(r'(?<!\\)_', text)) == (2 if styled else 0)
+    assert not re.search(r'(?<!\\)[\[\]]', text)
+
+
 def test_one_alert_per_new_qualifying_signal(workdir, frame, monkeypatch):
     send_alert = MagicMock(return_value=True)
     recs = {'1m': [{'kind': 'W', 'grade': 'GOLD', 'offset': 10},
@@ -151,21 +159,27 @@ def test_message_fields_and_markdown_safety(workdir, frame, monkeypatch):
     spot = float(frame['open'].iloc[i + 1])
     strike = float(math.floor(spot / 50) * 50)
     expected = '\n'.join([
-        'NIFTY 1m W · GOLD',
-        mod.hdt(frame.index[i]),
-        f'CE {strike:.0f} × 65 · ENTRY {spot:.2f}',
-        f'STOP {spot - 10.0:.2f} · TARGET {spot + 30.0:.2f}',
-        'REAL PREMIUM UNAVAILABLE · ADVISORY, NO ORDERS',
+        '*W · NIFTY 1m · GOLD*',
+        f"{mod.hdt(frame.index[i]).replace(', ', ' · ', 1)}",
+        '',
+        f'*CE {strike:.0f}* × 65',
+        (f'ENTRY *{spot:.2f}*   STOP {spot - 10.0:.2f}   '
+         f'TGT {spot + 30.0:.2f}'),
+        'REAL PREMIUM UNAVAILABLE',
+        '────────────────────',
+        '_Advisory · no orders_',
     ])
     assert text == expected
-    assert len(text.splitlines()) == 5
+    assert '*' in text
+    assert '────────────────────' in text
+    assert '_Advisory · no orders_' in text
     assert 'IST' in text
-    assert len(text) <= 300
-    assert not re.search(r'(?<!\\)[_*\[\]`]', text)
-    assert not any(clutter in text for clutter in ('PROXY', 'S/R', 'IV', 'OI'))
+    assert len(text) <= 400
+    _assert_markdown_safe(text)
+    assert not any(clutter in text for clutter in ('Δ', 'IV', 'OI', 'S/R', 'PROXY', 'exp'))
 
 
-def test_format_signal_alert_v2_template_with_real_premium():
+def test_format_signal_alert_v3_template_with_real_premium_and_proxy():
     s = {
         'symbol': 'NIFTY', 'tf': '1m', 'kind': 'W', 'grade': 'PLATINUM',
         'quality_tier': 'A+', 'quality_score': 92,
@@ -179,22 +193,26 @@ def test_format_signal_alert_v2_template_with_real_premium():
         }},
         'fvg': {'dir': 'BULL', 'edge_lo': 25044.00, 'edge_hi': 25051.00},
         'pivot': 25281.87, 'pdh': 25428.95,
-        'live_pnl_rs': 919.0,
+        'realized_pnl_rs': 919.0,
     }
     expected = '\n'.join([
-        'NIFTY 1m W · PLATINUM · A+ 92',
-        '30 Dec 2026, 3:10 PM IST',
-        'CE 25000 × 65 · ENTRY 25047.30',
-        'STOP 25037.10 · TARGET 25077.90',
-        'REAL ₹145.20/144.35 · ADVISORY, NO ORDERS',
+        '*W · NIFTY 1m · PLATINUM*  `A+ 92`',
+        '30 Dec 2026 · 3:10 PM IST',
+        '',
+        '*CE 25000* × 65',
+        'ENTRY *25047.30*   STOP 25037.10   TGT 25077.90',
+        'REAL ₹145.20 / ₹144.35  ·  proxy ₹+919',
+        '────────────────────',
+        '_Advisory · no orders_',
     ])
     text = mod.format_signal_alert(s)
     assert text == expected
-    assert len(text.splitlines()) == 5
-    assert len(text) <= 300
-    assert 'IST' in text
-    assert not re.search(r'(?<!\\)[_*\[\]`]', text)
-    assert not any(clutter in text for clutter in ('PROXY', 'S/R', 'IV', 'OI', 'Δ', 'exp'))
+    assert '*' in text
+    assert '────────────────────' in text
+    assert '_Advisory · no orders_' in text
+    assert len(text) <= 400
+    _assert_markdown_safe(text, pill=True)
+    assert not any(clutter in text for clutter in ('Δ', 'IV', 'OI', 'S/R', 'exp'))
 
 
 def test_format_signal_alert_escapes_markdown_in_dynamic_fields():
@@ -209,20 +227,20 @@ def test_format_signal_alert_escapes_markdown_in_dynamic_fields():
             'ask': 145.20, 'bid': 144.35, 'delta': 0.62, 'iv': 11.8, 'oi': 210000.0,
             'expiry': 'n/a', 'ts_ist': '30 Dec 2026, 3:*[11]` PM IST',
         }},
-        'live_pnl_rs': 919.0,
+        'realized_pnl_rs': 919.0,
     }
     text = mod.format_signal_alert(s)
-    assert len(text) <= 300
-    assert not re.search(r'(?<!\\)[_*\[\]`]', text)
+    assert len(text) <= 400
+    _assert_markdown_safe(text, pill=True)
     assert r'N\_F\[T\]Y\`\*' in text
     assert r'GOLD\_\[1\]\`' in text
-    assert r'A\* 88' in text
-    assert not any(clutter in text for clutter in ('PROXY', 'S/R', 'IV', 'OI'))
+    assert r'`A\* 88`' in text
+    assert not any(clutter in text for clutter in ('Δ', 'IV', 'OI', 'S/R'))
 
 
 def test_format_signal_alert_long_payload_falls_back_to_single_line():
     s = {
-        'symbol': 'N' * 155, 'tf': '1m', 'kind': 'M', 'grade': 'EDGE',
+        'symbol': 'N' * 380, 'tf': '1m', 'kind': 'M', 'grade': 'EDGE',
         't_breakout': '2026-12-30T15:10:00+05:30',
         'source': 'x' * 700,
         'option': {'type': 'PE', 'strike': 25050.0, 'lot': 65, 'moneyness': 'ITM (1 step)'},
@@ -231,10 +249,10 @@ def test_format_signal_alert_long_payload_falls_back_to_single_line():
     }
     text = mod.format_signal_alert(s)
     assert '\n' not in text
-    assert len(text) <= 300
-    assert 'REAL PREMIUM UNAVAILABLE' in text
-    assert not re.search(r'(?<!\\)[_*\[\]`]', text)
-    assert not any(clutter in text for clutter in ('PROXY', 'S/R', 'IV', 'OI'))
+    assert len(text) <= 400
+    assert 'EDGE' in text
+    _assert_markdown_safe(text, styled=False)
+    assert not any(clutter in text for clutter in ('Δ', 'IV', 'OI', 'S/R'))
 
 
 def test_monitor_survives_send_alert_exception(workdir, frame, monkeypatch, caplog):

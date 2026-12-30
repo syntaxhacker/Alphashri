@@ -665,7 +665,7 @@ def _sig_key(sym: str, tf: str, kind: str, t_breakout) -> tuple[str, str, str, s
     return (sym, tf, kind, ts.tz_convert(IST).isoformat())
 
 def format_signal_alert(s: dict) -> str:
-    """Five-line, Markdown-safe IST alert for a newly discovered W/M signal."""
+    """Styled, Markdown-safe IST alert for a newly discovered W/M signal."""
     import re
 
     def md(value) -> str:
@@ -683,31 +683,39 @@ def format_signal_alert(s: dict) -> str:
     q_score = _num(s.get('quality_score'))
     if q_score is None:
         q_score = _num(s.get('score'))
-    quality = ''
-    if q_tier:
-        quality = f" · {md(q_tier).strip()}"
-        if q_score is not None:
-            quality += f" {q_score:.0f}"
-    elif q_score is not None:
-        quality = f" · {q_score:.0f}"
+    pill = ''
+    pill_plain = ''
+    if q_score is not None:
+        q_text = f"{md(q_tier).strip()} {q_score:.0f}" if q_tier else f"{q_score:.0f}"
+        pill = f"  `{q_text}`"
+        pill_plain = f" {q_text}"
 
+    head = f"{md(s['kind'])} · {md(s['symbol'])} {md(s.get('tf', '1m'))} · {md(s['grade'])}"
+    dt = md(hdt(pd.Timestamp(s['t_breakout'])).replace(', ', ' · ', 1))
     strike = _num(o.get('strike'))
+    opt = f"*{md(o['type'])} {'n/a' if strike is None else f'{strike:.0f}'}* × {md(o.get('lot', 'n/a'))}"
+    levels = (f"ENTRY *{num(s.get('spot'))}*   STOP {num(s.get('stop'))}   "
+              f"TGT {num(s.get('runner'))}")
+
     ask, bid = (_num(entry.get('ask')), _num(entry.get('bid'))) if entry else (None, None)
-    real = (f"REAL ₹{ask:.2f}/{bid:.2f}" if ask is not None and bid is not None
-            else 'REAL PREMIUM UNAVAILABLE')
-    lines = [
-        f"{md(s['symbol'])} {md(s.get('tf', '1m'))} {md(s['kind'])} · {md(s['grade'])}{quality}",
-        md(hdt(pd.Timestamp(s['t_breakout']))),
-        (f"{md(o['type'])} {'n/a' if strike is None else f'{strike:.0f}'} "
-         f"× {md(o.get('lot', 'n/a'))} · ENTRY {num(s.get('spot'))}"),
-        f"STOP {num(s.get('stop'))} · TARGET {num(s.get('runner'))}",
-        f"{real} · ADVISORY, NO ORDERS",
-    ]
+    proxy = _num(s.get('realized_pnl_rs'))
+    if ask is not None and bid is not None:
+        real = f"REAL ₹{ask:.2f} / ₹{bid:.2f}"
+        if proxy is not None:
+            real += f"  ·  proxy ₹{proxy:+,.0f}"
+    else:
+        real = 'REAL PREMIUM UNAVAILABLE'
+
+    lines = [f"*{head}*{pill}", dt, '', opt, levels, real,
+             '────────────────────', '_Advisory · no orders_']
     text = '\n'.join(lines)
-    if len(text) <= 300:
+    if len(text) <= 400:
         return text
-    fallback = ' · '.join(lines)
-    return fallback[:300].rstrip('\\')
+    fallback = ' · '.join([head + pill_plain, dt,
+                           f"{md(o['type'])} {'n/a' if strike is None else f'{strike:.0f}'} × {md(o.get('lot', 'n/a'))}",
+                           f"ENTRY {num(s.get('spot'))} STOP {num(s.get('stop'))} TGT {num(s.get('runner'))}",
+                           real, 'Advisory · no orders'])
+    return fallback[:400].rstrip('\\')
 
 def main():
     ap = argparse.ArgumentParser()
