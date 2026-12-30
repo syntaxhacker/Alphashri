@@ -22,6 +22,7 @@ mod = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(mod)
 
 ARTIFACT_ROOT = Path('/workspaces/test-rag/.agent-artifacts/w-m-research')
+pytestmark = [pytest.mark.unit]
 
 
 @pytest.fixture
