@@ -140,3 +140,4 @@ source .venv/bin/activate && CI_MODE=1 python -m pytest tests/contract/test_open
 - Never inspect `app.routes` to discover endpoints — use `openapi.yaml`.
 - If a helper already exists for the flow, use it; do not re-derive mocks.
 - Return: files changed, exact test command, pass/fail counts, blockers.
+- **Human-readable date-times (standing rule):** reports, HTML, charts, evidence manifests and summaries always show `29 Dec 2026, 10:11 AM IST / 28 Dec 2026, 11:41 PM ET` (explicit zone; chart ticks `Dec 29, 4:07 PM IST`), never raw `2026-12-29 10:11 IST` or bare ISO; ISO stays in machine-readable JSON/API fields and logs.

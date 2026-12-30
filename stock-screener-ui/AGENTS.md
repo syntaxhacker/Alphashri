@@ -1196,6 +1196,7 @@ Vitest spawns a worker per file and a worker pool can saturate the box; a strand
 - `isMarketOpenIst()` (`src/utils/marketClock.ts`) is a **session-clock primitive**, not a trading gate: weekday + IST window only, no holiday calendar. Keep it for pure session/derivatives window maths (`isDerivativesOpenIst`, `isUsMarketOpen`); never wire it into a user-facing gate.
 - Backend canonical gate: `trading.utils.is_market_open()` (weekends + exchange holidays + 09:15–15:30 IST). `api_server_fastapi._is_market_hours()` and app-adjacent scripts such as `scripts/daily/daily_runner.py` delegate to it instead of restating the window.
 - `india_board/**` is a **separate product** with its own market-open helpers — leave it out of this single-source rule.
+- **Human-readable date-times (MANDATORY):** all user-facing date-times in reports, HTML, charts, evidence manifests and summaries must be human-readable with an explicit zone, e.g. `29 Dec 2026, 10:11 AM IST / 28 Dec 2026, 11:41 PM ET`. Never show raw `2026-12-29 10:11 IST` or bare ISO timestamps (`2026-12-29T10:11:00`) in user-facing text; chart axis ticks also use short human-readable labels (`Dec 29, 4:07 PM IST`). Keep ISO only in machine-readable JSON/API fields and logs.
 
 ## Backend ↔ frontend vocabulary parity (MANDATORY)
 
