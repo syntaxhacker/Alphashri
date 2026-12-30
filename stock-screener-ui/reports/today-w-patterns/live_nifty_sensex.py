@@ -2,15 +2,19 @@
 """Standby live W/M signal monitor for NIFTY & SENSEX (1m, causal EDGE tier).
 
 Polls Upstox Analytics Token (yfinance fallback) during 09:15-15:30 IST,
+admits new breakouts only in the 09:30-14:55 IST window (LODO 6/6 validated
+guard; the 15:25 relaxation was rejected OOS in reports/today-w-patterns/cutoff-check.md),
 runs chart_patterns.detectors.structure.enumerate_structural_patterns, and maps:
   W (bullish double bottom) -> ITM CE
   M (bearish double top)    -> ITM PE
-Writes nifty-sensex-tomorrow.html + signals.json. Advisory only: no orders.
+Sends newly discovered signals to Telegram via trading.telegram_notifier.send_alert,
+and writes nifty-sensex-tomorrow.html + signals.json. Advisory only: no orders.
 """
 from __future__ import annotations
 import argparse
 import html
 import json
+import logging
 import sys
 import time
 from datetime import datetime, timedelta
@@ -28,9 +32,11 @@ from dotenv import load_dotenv
 load_dotenv(ROOT / '.env')
 import config
 from chart_patterns.detectors.structure import enumerate_structural_patterns
+from trading.telegram_notifier import send_alert
 import generate_visual_grid as vg
 import generate as gen
 
+logger = logging.getLogger(__name__)
 IST = vg.IST
 TF_RULES = {'1m': None, '5m': '5min', '15m': '15min', '30m': '30min'}
 LOT = {'NIFTY': 65, 'SENSEX': 20}
@@ -38,7 +44,7 @@ STEP = {'NIFTY': 50, 'SENSEX': 100}
 YF_SYM = {'NIFTY': '^NSEI', 'SENSEX': '^BSESN'}
 GRADE_RANK = {'APEX': 5, 'EDGE': 4, 'PLATINUM': 3, 'GOLD': 2, 'STANDARD': 1, 'WEAK': 0, 'FAILED': -1}
 def vg_time_ok(ts: pd.Timestamp) -> bool:
-    """Session-edge guard validated leave-one-day-out 6/6 on NIFTY/SENSEX."""
+    """LODO 6/6 validated guard: 09:30 <= t < 14:55 IST (no opening auction or closing-hour churn)."""
     t = ts.time()
     return pd.Timestamp('09:30').time() <= t < pd.Timestamp('14:55').time()
 
@@ -171,12 +177,32 @@ def draw_signal_chart(rec, frame, s: dict) -> str:
     plt.close(fig)
     return fname
 
+def apply_fill_levels(s: dict, frame: pd.DataFrame, entry_idx: int) -> None:
+    """Derive entry and exit levels from the next-bar open fill."""
+    sig_spot = float(frame['open'].iloc[entry_idx])
+    depth = float(s['depth'])
+    dirn = 1 if s['kind'] == 'W' else -1
+    s.update(spot=sig_spot, entry_idx=entry_idx,
+             entry_t=frame.index[entry_idx].isoformat(),
+             partial=sig_spot + dirn * 0.5 * depth,
+             target=sig_spot + dirn * depth,
+             runner=sig_spot + dirn * 1.5 * depth,
+             stop=sig_spot - dirn * 0.5 * depth,
+             option=itm_option(s['symbol'], sig_spot, s['kind']))
+
 def classify_signal(s: dict, d: pd.DataFrame) -> None:
     """Realized outcome under 50% @0.5R + runner to 1.5R / stop."""
     from backtest.costs import calculate_trading_costs
     dirn = 1 if s['kind'] == 'W' else -1
+    spot = float(d['close'].iloc[-1])
     stop_hit = partial_hit = runner_hit = False
-    for ts, r in d.loc[pd.Timestamp(s['t_breakout']):].iterrows():
+    if s.get('entry_t'):
+        entry_ts = pd.Timestamp(s['entry_t'])
+    else:
+        pos = int(d.index.searchsorted(pd.Timestamp(s['t_breakout']), side='left'))
+        entry_ts = d.index[min(pos + 1, len(d) - 1)]
+    start = int(d.index.searchsorted(entry_ts, side='left'))
+    for ts, r in d.iloc[start:].iterrows():
         if ts.time() >= pd.Timestamp('15:25').time():
             break
         hi, lo = float(r['high']), float(r['low'])
@@ -188,22 +214,32 @@ def classify_signal(s: dict, d: pd.DataFrame) -> None:
         if (hi >= s['runner']) if dirn == 1 else (lo <= s['runner']):
             runner_hit = True
             break
+    exit_price = None
     if stop_hit and not partial_hit:
         status, reason = 'CLOSED', 'STOP'
         pts = dirn * (s['stop'] - s['spot'])
+        exit_price = s['stop']
+    elif partial_hit and stop_hit:
+        status, reason = 'CLOSED', '0.5R banked, STOP'
+        pts = 0.5 * (0.5 * s['depth'] - 0.5 * s['depth'])
+        exit_price = s['stop']
     elif runner_hit and partial_hit:
         status, reason = 'CLOSED', '0.5R + 1.5R'
         pts = 1.0 * s['depth']
+        exit_price = s['runner']
     elif d.index[-1] - pd.Timestamp(s['t_breakout']) > pd.Timedelta(minutes=60):
         status, reason = 'CLOSED', 'TIME EXIT 60m'
-        pts = dirn * (float(d['close'].iloc[-1]) - s['spot'])
+        pts = 0.5 * (0.5 * s['depth'] + dirn * (spot - s['spot'])) if partial_hit \
+              else dirn * (spot - s['spot'])
+        exit_price = spot
     else:
         status, reason = 'LIVE', ('0.5R banked, runner open' if partial_hit else 'open')
-        pts = 0.5 * s['depth'] if partial_hit else 0.0
+        pts = 0.5 * (0.5 * s['depth'] + dirn * (spot - s['spot'])) if partial_hit else 0.0
     prem = max(abs(s['spot'] - s['option']['strike']), 0.05 * STEP[s['symbol']]) + 0.003 * s['spot']
     costs = calculate_trading_costs(prem, max(0.05, prem + pts * 0.70),
                                     s['option']['lot'])['total_costs']
-    s.update(status=status, exit_reason=reason, realized_pts=round(pts, 2),
+    s.update(status=status, exit_reason=reason, exit_price=exit_price,
+             realized_pts=round(pts, 2),
              realized_pnl_rs=round(pts * 0.70 * s['option']['lot'] - costs, 1))
 
 def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> None:
@@ -226,12 +262,12 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
 <span>{s['symbol']} {s.get('tf','1m')} · {html.escape(s['grade'])} · {html.escape(vg.hdt(pd.Timestamp(s['t_breakout'])))}</span></div>
 <div class="row">ENTRY <b>{s['spot']:.2f}</b> &nbsp; STOP <b class="red">{s['stop']:.2f}</b> &nbsp;
 0.5R <b>{s['partial']:.2f}</b> &nbsp; 1R <b>{s['target']:.2f}</b> &nbsp; 1.5R <b>{s['runner']:.2f}</b> &nbsp; lot {o['lot']}</div>
-<div class="row">{'MARK' if is_live else 'EXIT'} <b>{s.get('spot_now', 0):.2f}</b> &nbsp; {pnl_line}</div>
+<div class="row">{'MARK' if is_live else 'EXIT'} <b>{(s.get('spot_now', 0) if is_live else s.get('exit_price', s.get('spot_now', 0))):.2f}</b> &nbsp; {pnl_line}</div>
 {f'<img src="live_charts/{img}" alt="chart"/>' if (is_live and img) else ''}
 </div>'''
         (live_cards if is_live else closed_cards).append(card)
     body = (f'<h2 class="live">LIVE — active positions</h2>{"".join(live_cards) if live_cards else "<div class=card dim>None</div>"}'
-            f'<h2 class="closed">CLOSED — today</h2>{"".join(closed_cards[-8:]) if closed_cards else "<div class=card dim>None</div>"}')
+            f'<h2 class="closed">CLOSED — today</h2>{"".join(closed_cards) if closed_cards else "<div class=card dim>None</div>"}')
     HTML_OUT.write_text(f'''<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="60"><title>NIFTY / SENSEX live W/M</title>
 <style>
 body{{background:#0b0e14;color:#e8e8e8;font:13px/1.5 system-ui;margin:16px;max-width:1200px}}
@@ -329,21 +365,43 @@ def export_live_data(signals: list[dict], frames_map: dict) -> None:
             out.append(s)
         (DATA_DIR / f'{sym}.json').write_text(json.dumps({'candles': candles, 'signals': out}))
 
+def _sig_key(sym: str, tf: str, kind: str, t_breakout) -> tuple[str, str, str, str]:
+    ts = pd.Timestamp(t_breakout)
+    if ts.tz is None:
+        ts = ts.tz_localize(IST)
+    return (sym, tf, kind, ts.tz_convert(IST).isoformat())
+
+def format_signal_alert(s: dict) -> str:
+    """Plain-text, Markdown-safe IST alert for a newly discovered W/M signal."""
+    o = s['option']
+    return (f"W/M SIGNAL · {vg.hdt(pd.Timestamp(s['t_breakout']))} · "
+            f"{s['symbol']} {s['tf']} {s['kind']} {s['grade']} · "
+            f"ENTRY {s['spot']:.2f} → {o['type']} {o['strike']:.0f} (lot {o['lot']}) · "
+            f"STOP {s['stop']:.2f} · 0.5R {s['partial']:.2f} · 1.5R {s['runner']:.2f} · "
+            "advisory only, no orders")
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--once', action='store_true')
     args = ap.parse_args()
+    today = datetime.now(IST).date().isoformat()
     seen = set()
     signals = []
     if JSON_OUT.exists():
         try:
             saved = json.loads(JSON_OUT.read_text())
             signals = saved.get('signals', []) if isinstance(saved, dict) else saved
-            seen = {(s['symbol'], s.get('tf', '1m'), s['kind'], s['t_breakout'])
-                    for s in signals
-                    if isinstance(s, dict) and {'symbol', 'kind', 't_breakout'} <= s.keys()}
+            if isinstance(saved, dict):
+                for k in saved.get('seen', []):
+                    if isinstance(k, (list, tuple)) and len(k) == 4:
+                        seen.add(_sig_key(k[0], k[1], k[2], k[3]))
+            signals = [s for s in signals
+                       if isinstance(s, dict) and {'symbol', 'kind', 't_breakout'} <= s.keys()
+                       and _sig_key(s['symbol'], s.get('tf', '1m'), s['kind'], s['t_breakout'])[3][:10] == today]
+            seen |= {_sig_key(s['symbol'], s.get('tf', '1m'), s['kind'], s['t_breakout'])
+                     for s in signals}
         except Exception:
-            signals = []
+            signals, seen = [], set()
     while True:
         now = datetime.now(IST)
         today = now.date().isoformat()
@@ -365,31 +423,46 @@ def main():
                              and r.grade in ('EDGE', 'PLATINUM', 'GOLD', 'STANDARD')]
                     # Keep all qualifying fresh signals; LIVE/CLOSED dedupe happens below
                     for r in sorted(fresh, key=lambda x: (GRADE_RANK.get(tier(x), 0), x.breakout), reverse=True):
-                        key = (sym, tf, r.kind, r.t_breakout)
+                        key = _sig_key(sym, tf, r.kind, r.t_breakout)
                         if key in seen:
                             continue
+                        entry_idx = r.breakout + 1
+                        if entry_idx >= len(frame):
+                            continue
                         seen.add(key)
-                        sig_spot = float(frame['close'].iloc[min(r.breakout + 1, len(frame) - 1)])
-                        rec_map[(sym, tf, r.kind, r.t_breakout)] = r
-                        signals.append({
+                        rec_map[key] = r
+                        s = {
                         'symbol': sym, 'tf': tf, 'kind': r.kind,
                         'grade': tier(r),
-                        't_breakout': pd.Timestamp(r.t_breakout).tz_convert(IST).isoformat(),
-                        'spot': sig_spot, 'spot_now': spot, 'source': src,
+                        't_breakout': key[3],
+                        'spot_now': spot, 'source': src,
                         'neckline': r.neckline, 'base': r.base, 'depth': r.depth,
                         'depth_atr': r.depth_atr, 'body_atr': r.breakout_body_atr,
                         'margin_atr': r.breakout_margin_atr, 'impulse': r.breakout_impulse_ratio,
                         'range_atr': r.breakout_range_atr,
-                        'partial': sig_spot + (0.5*r.depth if r.kind == 'W' else -0.5*r.depth),
-                        'target': sig_spot + (r.depth if r.kind == 'W' else -r.depth),
-                        'runner': sig_spot + (1.5*r.depth if r.kind == 'W' else -1.5*r.depth),
-                        'stop': sig_spot - (0.5*r.depth if r.kind == 'W' else -0.5*r.depth),
-                        'option': itm_option(sym, sig_spot, r.kind),
                         'edge_confluence': r.edge_confluence,
                         'apex_confluence': getattr(r, 'apex_confluence', False),
-                    })
+                        }
+                        apply_fill_levels(s, frame, entry_idx)
+                        signals.append(s)
+                        bt = pd.Timestamp(s['t_breakout']).strftime('%Y%m%d%H%M')
+                        try:
+                            send_alert(format_signal_alert(s),
+                                       cooldown_key=f"wm_live_{sym}_{tf}_{r.kind}_{bt}")
+                        except Exception as exc:
+                            logger.warning("Telegram alert failed for %s %s %s: %s",
+                                           sym, tf, r.kind, type(exc).__name__)
             except Exception as exc:
                 status['feed'] = f'error: {type(exc).__name__}: {str(exc)[:120]}'
+        for s in signals:
+            frame = frames_map.get((s['symbol'], s.get('tf', '1m')))
+            if frame is None:
+                continue
+            bo_pos = int(frame.index.searchsorted(pd.Timestamp(s['t_breakout']), side='left'))
+            entry_idx = bo_pos + 1
+            if bo_pos < len(frame) and frame.index[bo_pos] == pd.Timestamp(s['t_breakout']) \
+                    and entry_idx < len(frame):
+                apply_fill_levels(s, frame, entry_idx)
         from backtest.costs import calculate_trading_costs
         for sym, (d, src) in feed_map.items():
             spot = float(d['close'].iloc[-1])
@@ -419,7 +492,7 @@ def main():
             if old is None or (GRADE_RANK.get(s['grade'], 0), s['t_breakout']) >= \
                               (GRADE_RANK.get(old['grade'], 0), old['t_breakout']):
                 best_live[k] = s
-        closed = [s for s in signals if s.get('status') != 'LIVE'][-20:]
+        closed = [s for s in signals if s.get('status') != 'LIVE']
         signals = list(best_live.values()) + closed
         charts = {}
         for s in signals:
@@ -431,7 +504,8 @@ def main():
             if r is not None and (s['symbol'], s.get('tf', '1m')) in frames_map:
                 charts[key] = draw_signal_chart(r, frames_map[(s['symbol'], s.get('tf', '1m'))], s)
         export_live_data(signals, frames_map)
-        JSON_OUT.write_text(json.dumps({'status': status, 'signals': signals}, indent=2, default=str))
+        JSON_OUT.write_text(json.dumps({'status': status, 'seen': [list(k) for k in sorted(seen)],
+                                        'signals': signals}, indent=2, default=str))
         render_html(signals, status, charts)
         if args.once:
             print('updated', HTML_OUT, 'signals=', len(signals), 'feed=', status['feed'])
