@@ -9,6 +9,8 @@ import types
 import pytest
 from fastapi import HTTPException
 
+pytestmark = pytest.mark.unit
+
 from api.abnormal_radar.quotes import AbnormalQuoteFetchError
 from api_server_fastapi import app
 

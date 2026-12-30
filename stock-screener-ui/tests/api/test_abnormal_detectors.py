@@ -7,6 +7,10 @@ import re
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 from api.abnormal_radar.detectors import (
     detect_all,
     detect_bearish_oi_flow,
