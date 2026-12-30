@@ -11,8 +11,10 @@ from the canonical scorer's gate predicates (reason explainer only, never a
 second quality scorer).
 
 Usage:
-    .venv/bin/python reports/today-w-patterns/quick_check.py SYMBOL [SYMBOL ...] \\
-        [--tfs 1m,5m,15m,30m,1h,4h,1D] [--lookback 12] [--sr] [--json-out PATH]
+    .venv/bin/python reports/today-w-patterns/quick_check.py \\
+        [--universe {us,india,all}] [SYMBOL ...] \\
+        [--tfs 1m,5m,15m,30m,1h,4h,1D] [--lookback 12] [--sr] [--json-out PATH] \\
+        [--telegram] [--loop SECONDS] [--until "30 Dec 2026, 11:00 PM IST"]
 
 GET-only market data. No orders, no DB writes, no secrets printed.
 """
@@ -23,7 +25,9 @@ import argparse
 import bisect
 import json
 import math
+import re
 import sys
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -75,6 +79,10 @@ IST = ZoneInfo("Asia/Kolkata")
 ET = ZoneInfo("America/New_York")
 UTC = ZoneInfo("UTC")
 
+UNIVERSE_SYMBOLS = {
+    "us": ["MNQ=F", "MGC=F", "CL=F", "MES=F"],
+    "india": ["NIFTY", "SENSEX"],
+}
 DEFAULT_TFS = "1m,5m,15m,30m,1h,4h,1D"
 MODE_FULL = "0.5R/1.5R (full size)"
 MODE_PARTIAL = "50%@0.5R + 50%@1.5R"
@@ -98,7 +106,7 @@ FUTURES_SPECS = {
     "MES=F": (5.0, 4.0),
     "YM=F": (5.0, 4.0),
     "RTY=F": (5.0, 4.0),
-    "MGC=F": (10.0, 6.0),
+    "MGC=F": (1.0, 6.0),
     "GC=F": (100.0, 6.0),
     "CL=F": (1000.0, 12.0),
 }
@@ -138,6 +146,12 @@ INDIA_YF_FALLBACK = {
 }
 UPSTOX_LABEL = "Upstox V3 (GET-only Analytics Token; historical+intraday; feed delay unspecified / non-streaming)"
 YF_LABEL = "yfinance (Yahoo delayed, non-real-time)"
+YF_US_LABEL = "yfinance (Yahoo delayed ~10 min, non-real-time; CME futures)"
+TELEGRAM_STATE = Path(
+    "/workspaces/test-rag/.agent-artifacts/w-m-research/quick_check_telegram_seen.json"
+)
+QUALIFYING_QUALITY_TIERS = {"PLATINUM", "GOLD", "STANDARD"}
+QUALIFYING_STRUCTURAL_GRADES = {"PLATINUM", "GOLD", "STANDARD", "EDGE"}
 
 
 @dataclass(frozen=True)
@@ -154,6 +168,7 @@ class MarketSpec:
     upstox_symbol: str | None = None
     upstox_exchange: str = "NSE_EQ"
     upstox_inst_type: str = "EQ"
+    universe: str = "us"
 
 
 def zone_name(z: ZoneInfo) -> str:
@@ -242,7 +257,8 @@ def classify_symbol(raw: str) -> MarketSpec:
     sym = raw.strip().upper()
     if sym in FUTURES_SPECS:
         mult, fee = FUTURES_SPECS[sym]
-        return MarketSpec(sym, sym, ET, "ET", mult, fee, "USD/contract", "yfinance", YF_LABEL)
+        return MarketSpec(sym, sym, ET, "ET", mult, fee, "USD/contract", "yfinance",
+                          YF_US_LABEL, universe="us")
     if "=" in sym:
         raise ValueError(f"unsupported future {sym!r}: no verified multiplier / round-turn fee")
     if sym in INDEX_KEYS:
@@ -253,10 +269,11 @@ def classify_symbol(raw: str) -> MarketSpec:
             UPSTOX_LABEL if upstox_client() else YF_LABEL,
             upstox_symbol=sym,
             upstox_exchange="NSE_INDEX" if INDEX_KEYS[sym].startswith("NSE_") else "BSE_INDEX",
-            upstox_inst_type="INDEX",
+            upstox_inst_type="INDEX", universe="india",
         )
     if sym.startswith("^"):
-        return MarketSpec(sym, sym, ET, "ET", None, None, "index points", "yfinance", YF_LABEL)
+        return MarketSpec(sym, sym, ET, "ET", None, None, "index points", "yfinance",
+                          YF_LABEL, universe="us")
     if sym.endswith(".NS") or sym.endswith(".BO"):
         exch = "BSE_EQ" if sym.endswith(".BO") else "NSE_EQ"
         base = sym.rsplit(".", 1)[0]
@@ -266,6 +283,7 @@ def classify_symbol(raw: str) -> MarketSpec:
             "Upstox V3" if has_up else "yfinance",
             UPSTOX_LABEL if has_up else YF_LABEL,
             upstox_symbol=base, upstox_exchange=exch, upstox_inst_type="EQ",
+            universe="india",
         )
     # Plain symbol: Upstox NSE_EQ first when the Analytics Token is present,
     # otherwise yfinance US equity. A failed Upstox NSE lookup falls back below.
@@ -274,8 +292,10 @@ def classify_symbol(raw: str) -> MarketSpec:
             sym, sym, IST, "IST", None, None, "stock points",
             "Upstox V3 -> yfinance fallback", UPSTOX_LABEL,
             upstox_symbol=sym, upstox_exchange="NSE_EQ", upstox_inst_type="EQ",
+            universe="india",
         )
-    return MarketSpec(sym, sym, ET, "ET", None, None, "stock points", "yfinance", YF_LABEL)
+    return MarketSpec(sym, sym, ET, "ET", None, None, "stock points", "yfinance",
+                      YF_LABEL, universe="us")
 
 
 def _upstox_frame(api, spec: MarketSpec, tf: str) -> pd.DataFrame | None:
@@ -355,6 +375,7 @@ def fetch_frame(spec: MarketSpec, tf: str) -> tuple[pd.DataFrame, MarketSpec]:
                 spec.raw, spec.yf_symbol, spec.zone, spec.zone_label, spec.mult, spec.fee,
                 spec.unit, "Upstox V3", UPSTOX_LABEL,
                 spec.upstox_symbol, spec.upstox_exchange, spec.upstox_inst_type,
+                universe=spec.universe,
             )
         if spec.provider == "Upstox V3 -> yfinance fallback":
             candidates = [spec.raw]
@@ -362,19 +383,23 @@ def fetch_frame(spec: MarketSpec, tf: str) -> tuple[pd.DataFrame, MarketSpec]:
                 candidates.append(spec.raw + ".NS")
             for yf_sym in candidates:
                 fb = MarketSpec(spec.raw, yf_sym, spec.zone, spec.zone_label,
-                                None, None, spec.unit, "yfinance", YF_LABEL)
+                                None, None, spec.unit, "yfinance", YF_LABEL,
+                                universe=spec.universe)
                 d = _yf_frame(fb, tf)
                 if d is not None and not d.empty:
                     if yf_sym.endswith(".NS"):
                         fb = MarketSpec(spec.raw, yf_sym, IST, "IST", None, None,
-                                        spec.unit, "yfinance", YF_LABEL)
+                                        spec.unit, "yfinance", YF_LABEL,
+                                        universe=spec.universe)
                     return d, fb
     d = _yf_frame(spec, tf)
     if d is None or d.empty:
         raise RuntimeError(f"no candles for {spec.raw} {tf} (Upstox/yfinance)")
     used = MarketSpec(
         spec.raw, spec.yf_symbol, spec.zone, spec.zone_label, spec.mult, spec.fee,
-        spec.unit, "yfinance", YF_LABEL,
+        spec.unit, "yfinance", spec.delay_label,
+        spec.upstox_symbol, spec.upstox_exchange, spec.upstox_inst_type,
+        universe=spec.universe,
     )
     return d, used
 
@@ -763,8 +788,8 @@ def simulate_outcome(frame: pd.DataFrame, dec_idx: int, side: int, depth: float,
     blended_exit = entry + side * pts
     gross = spec.mult * pts if spec.mult is not None else None
     net = gross - spec.fee if gross is not None else None
-    cost = (f"${spec.fee:.2f}/contract round-turn fee deducted "
-            f"{'once on blended 0.5+0.5 contract' if partial else ''} "
+    cost = (f"${spec.fee:.2f}/contract round-turn fee deducted"
+            f"{' once on blended 0.5+0.5 contract' if partial else ''} "
             f"(multiplier ${spec.mult:.0f}/pt; no slippage)"
             if spec.mult is not None else "0 costs modelled (index/stock points; no slippage or option premium)")
     return {
@@ -815,10 +840,171 @@ def causal_prefix_check(frame: pd.DataFrame, tf: str, decision_idx: int,
             "prefix_bars": decision_idx + 1, "full_bars": len(frame)}
 
 
+def real_chain_premium(spec: MarketSpec, side: int, spot: float, cache: dict) -> dict | None:
+    """Real GET-only Upstox chain quote for the nearest 1-step ITM option leg."""
+    if spec.universe != "india" or spec.raw not in ("NIFTY", "SENSEX") or not upstox_client():
+        return None
+    if spec.raw not in cache:
+        try:
+            import live_nifty_sensex as vg
+            cache[spec.raw] = vg.fetch_chain_quotes(spec.raw)
+        except Exception as exc:
+            print(f"CHAIN: {spec.raw} unavailable ({type(exc).__name__})")
+            cache[spec.raw] = {}
+    quotes = cache[spec.raw]
+    if not quotes:
+        return None
+    step = 50 if spec.raw == "NIFTY" else 100
+    opt = "CE" if side == 1 else "PE"
+    strike = (math.floor(spot / step) * step - step if side == 1
+              else math.ceil(spot / step) * step + step)
+    q = quotes.get((opt, strike))
+    if not q or q.get("ask") is None:
+        return None
+    return {
+        "option": f"{spec.raw} {int(strike)} {opt}",
+        "expiry": q.get("expiry"), "ask": round(float(q["ask"]), 2),
+        "bid": None if q.get("bid") is None else round(float(q["bid"]), 2),
+        "delta": q.get("delta"), "iv": q.get("iv"), "oi": q.get("oi"),
+        "ts_ist": q.get("ts_ist"),
+        "source": q.get("source", "upstox /v2/option/chain"),
+        "note": "real order-book snapshot only; NOT used in point outcomes; no Δ0.70 proxy, no assumed ₹ P&L",
+    }
+
+
+def telegram_ready() -> bool:
+    return (bool(config.TELEGRAM_CONFIG.get("enabled", True))
+            and bool(config.TELEGRAM_CONFIG.get("bot_token"))
+            and bool(config.TELEGRAM_CONFIG.get("chat_id")))
+
+
+def load_seen() -> set[str]:
+    if not TELEGRAM_STATE.is_file():
+        return set()
+    try:
+        data = json.loads(TELEGRAM_STATE.read_text(encoding="utf-8"))
+        return set(data.get("seen", [])) if isinstance(data, dict) else set()
+    except Exception as exc:
+        print(f"TELEGRAM: state read failed ({type(exc).__name__})")
+        return set()
+
+
+def save_seen(seen: set[str]) -> None:
+    try:
+        TELEGRAM_STATE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = TELEGRAM_STATE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"seen": sorted(seen)[-500:]}, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(TELEGRAM_STATE)
+    except Exception as exc:
+        print(f"TELEGRAM: state write failed ({type(exc).__name__})")
+
+
+def adapt_signal_for_alert(row: dict, out: dict) -> dict:
+    """Map a quick_check row to the canonical live_nifty_sensex.format_signal_alert dict."""
+    q, st = row["quality"], row["structural"]
+    partial = row["outcomes"][MODE_PARTIAL]
+    chain = row.get("chain")
+    if chain:
+        parts = chain["option"].split()
+        option = {
+            "type": parts[-1], "strike": float(parts[1]),
+            "lot": 65 if row["symbol"] == "NIFTY" else 20,
+            "moneyness": "1-step ITM",
+        }
+        premium = {"entry": {
+            "ask": chain["ask"], "bid": chain["bid"], "delta": chain["delta"],
+            "iv": chain.get("iv"), "oi": chain.get("oi"),
+            "expiry": chain.get("expiry"), "ts_ist": chain.get("ts_ist"),
+        }}
+    else:
+        option = {"type": "FUT" if row["unit"] == "USD/contract" else "IDX",
+                  "strike": None, "lot": 1, "moneyness": "n/a (no assumed premium)"}
+        premium = {}
+    sr = out["sr"].get(f"{row['symbol']}|{row['tf']}", {})
+    levels = sr.get("levels", [])
+    pivot = next((lv["price"] for lv in levels if lv["name"] == "P"), None)
+    pdh = next((lv["price"] for lv in levels if lv["name"] == "PDH"), None)
+    pdl = next((lv["price"] for lv in levels if lv["name"] == "PDL"), None)
+    aligned = "BULL" if row["side"] == 1 else "BEAR"
+    fvg = sr.get("fvg", {}).get(aligned)
+    if fvg:
+        fvg = {"dir": aligned, "edge_lo": fvg["edge_lo"], "edge_hi": fvg["edge_hi"]}
+    provider = next((s["provider"] for s in out["sources"]
+                     if s["symbol"] == row["symbol"] and s["tf"] == row["tf"]), "n/a")
+    return {
+        "symbol": row["symbol"], "tf": row["tf"], "kind": row["kind"],
+        "grade": q["grade"] if q else (st["grade"] if st else "n/a"),
+        "quality_tier": q["tier"] if q else "structural-only",
+        "quality_score": q["score"] if q else None,
+        "t_breakout": pd.Timestamp(row["decision_ts"]),
+        "source": f"{row['universe'].upper()} · {row['time']} · {provider}",
+        "option": option, "premium": premium,
+        "spot": partial["entry"], "stop": partial["stop"],
+        "partial": partial["partial_target"], "runner": partial["target"],
+        "pivot": pivot, "pdh": pdh, "pdl": pdl, "fvg": fvg,
+        "live_pnl_rs": None,
+    }
+
+
+def telegram_send_qualifying(out: dict) -> dict:
+    """One canonical-format alert per newly discovered qualifying row; deduped in JSON state."""
+    if not telegram_ready():
+        return {"status": "disabled (credentials empty) — no-op", "sent": 0, "skipped": 0}
+    try:
+        from trading.telegram_notifier import send_alert
+        from live_nifty_sensex import format_signal_alert
+    except Exception as exc:
+        return {"status": f"import failed ({type(exc).__name__})", "sent": 0, "skipped": 0}
+    seen = load_seen()
+    sent = skipped = 0
+    for r in out["rows"]:
+        q, st = r["quality"], r["structural"]
+        q_ok = bool(q and q["tier"] in QUALIFYING_QUALITY_TIERS)
+        st_grade = (st["grade"] if st else None) or ("EDGE" if st and st.get("edge_confluence") else None)
+        st_ok = bool(st and (st["grade"] in QUALIFYING_STRUCTURAL_GRADES or st.get("edge_confluence")))
+        if not (q_ok or st_ok):
+            continue
+        key = (f"{r['symbol']}|{r['tf']}|{r['kind']}|{r['decision_idx']}|"
+               f"{q['tier'] if q else 'structural-only'}|{st_grade or 'n/a'}")
+        if key in seen:
+            skipped += 1
+            continue
+        try:
+            msg = format_signal_alert(adapt_signal_for_alert(r, out))
+        except Exception as exc:
+            print(f"TELEGRAM: format failed ({type(exc).__name__})")
+            continue
+        try:
+            ok = send_alert(msg, cooldown_key="quick_check:" + key)
+        except Exception as exc:
+            print(f"TELEGRAM: send failed ({type(exc).__name__})")
+            continue
+        if ok:
+            seen.add(key)
+            sent += 1
+    if sent:
+        save_seen(seen)
+    return {"status": "ok", "sent": sent, "skipped": skipped,
+            "formatter": "live_nifty_sensex.format_signal_alert"}
+
+
+def parse_until(text: str) -> pd.Timestamp:
+    s = text.strip()
+    m = re.fullmatch(r"(\d{1,2}:\d{2})\s+(IST|ET|UTC)", s)
+    if m:
+        zone = ZONES[m.group(2)]
+        h, minute = (int(v) for v in m.group(1).split(":"))
+        now = datetime.now(zone)
+        return pd.Timestamp(now.replace(hour=h, minute=minute, second=0, microsecond=0)).tz_convert(UTC)
+    return parse_when(s, IST)
+
+
 def run(args) -> dict:
     tfs = [t.strip() for t in args.tfs.split(",") if t.strip()]
     out = {
         "cli": " ".join(sys.argv),
+        "universe": args.universe,
+        "symbols": args.symbols,
         "quality_settings": QUALITY_SETTINGS,
         "quality_tiers": QUALITY_TIERS,
         "lookback": args.lookback,
@@ -828,7 +1014,9 @@ def run(args) -> dict:
         "focus_candles": {},
         "sr": {},
         "rows": [],
+        "real_chain_quotes": {},
     }
+    chain_cache: dict = {}
     specs = [classify_symbol(s) for s in args.symbols]
     focus_window = None
     if args.focus:
@@ -848,7 +1036,8 @@ def run(args) -> dict:
                     raise RuntimeError(f"--as-of {args.as_of} precedes first bar for {spec.raw} {tf}")
             start_idx = max(0, dec_idx - args.lookback + 1)
             out["sources"].append({
-                "symbol": spec.raw, "tf": tf, "provider": used.provider,
+                "symbol": spec.raw, "tf": tf, "universe": used.universe,
+                "provider": used.provider,
                 "delay_label": used.delay_label, "unit": used.unit,
                 "bars": len(frame), "first": human_both(frame.index[0], used.zone),
                 "last": human_both(frame.index[-1], used.zone),
@@ -926,9 +1115,10 @@ def run(args) -> dict:
                              for m in OUTCOME_MODES}
                 sr = out["sr"].get(key)
                 row = {
-                    "symbol": spec.raw, "tf": tf,
+                    "symbol": spec.raw, "tf": tf, "universe": used.universe,
                     "zone": used.zone_label, "unit": used.unit,
                     "decision_idx": conf_idx,
+                    "decision_ts": frame.index[conf_idx].isoformat(),
                     "time": human_both(frame.index[conf_idx], used.zone),
                     "kind": kind, "side": side,
                     "quality": None if q is None else {
@@ -963,6 +1153,15 @@ def run(args) -> dict:
                         "quality absent",
                     ),
                 }
+                qualifies = bool(
+                    (q and q["quality_tier"] in QUALIFYING_QUALITY_TIERS)
+                    or (sp and (sp.grade in QUALIFYING_STRUCTURAL_GRADES or sp.edge_confluence))
+                )
+                if qualifies and used.universe == "india" and spec.raw in ("NIFTY", "SENSEX"):
+                    ch = real_chain_premium(used, side, float(frame["close"].iloc[conf_idx]), chain_cache)
+                    if ch:
+                        row["chain"] = ch
+                        out["real_chain_quotes"].setdefault(spec.raw, ch)
                 out["rows"].append(row)
 
     # Sort: quality_score desc (None last), then decision bar recency desc (UTC).
@@ -996,17 +1195,24 @@ def render(out: dict, sr_on: bool) -> str:
     a("      (partial then stop = 0.00 pts; stop before partial = -0.5*depth).")
     a("  1:4 = 100% unit: stop 1*ATR(14 at decision), target 4*R = 4*ATR.")
     a("UNITS: equities/indices in points; US futures in USD/contract = multiplier * points - stated")
-    a("       round-turn fee (NQ $4, MNQ $2, ES/MES $4, MGC $6, CL $12). No Δ0.70 proxy.")
+    a("       round-turn fee (MNQ $2/pt − $2, MGC $1/pt − $6, CL $1000/pt − $12, MES $5/pt − $4,")
+    a("       NQ $20/pt − $4, ES $50/pt − $4). No Δ0.70 proxy, no assumed ₹, no invented slippage.")
+    a(f"UNIVERSE SYMBOLS: us={UNIVERSE_SYMBOLS['us']} · india={UNIVERSE_SYMBOLS['india']} "
+      f"(selected={out['universe']})")
     a("")
     a("SOURCE + DELAY LABELS")
     for s in out["sources"]:
-        a(f"  {s['symbol']:<10} {s['tf']:<4} {s['provider']:<24} | {s['delay_label']}")
+        a(f"  {s['symbol']:<10} {s['universe']:<6} {s['tf']:<4} {s['provider']:<24} | {s['delay_label']}")
         a(f"             unit={s['unit']} · bars={s['bars']} · {s['first']} → {s['last']}")
         a(f"             decision window={s['decision_start']} → {s['decision_end']} "
           f"(lookback={out['lookback']} bars); forward outcomes evaluated through {s['outcome_through']}")
     causal = {c["status"] for c in out["causal_checks"]}
     a(f"CAUSAL PREFIX CHECK: {'PASS' if causal == {'PASS'} else 'FAIL'} "
       f"({len(out['causal_checks'])} symbol/TF frames; full-frame records == prefix-frame records)")
+    if "telegram" in out:
+        t = out["telegram"]
+        a(f"TELEGRAM: {t['status']} (sent={t.get('sent', 0)}, deduped={t.get('skipped', 0)}); "
+          f"state={TELEGRAM_STATE}")
     a("")
 
     if out["focus_candles"]:
@@ -1045,6 +1251,15 @@ def render(out: dict, sr_on: bool) -> str:
                     f"gap {f['gap_atr']:,.2f} pts)" if f else "n/a (no confirmed 3-candle FVG <= decision bar)"))
         a("")
 
+    if out.get("real_chain_quotes"):
+        a("REAL GET-ONLY CHAIN PREMIUMS (informational; NOT used in point outcomes)")
+        for sym, ch in out["real_chain_quotes"].items():
+            a(f"  {sym}: {ch['option']} expiry {ch['expiry']} · ask {ch['ask']:.2f} / "
+              f"bid {ch['bid'] if ch['bid'] is not None else 'n/a'} / Δ "
+              f"{ch['delta'] if ch['delta'] is not None else 'n/a'} · {ch['source']} @ {ch['ts_ist']}")
+            a(f"    {ch['note']}")
+        a("")
+
     a("UNIFIED RANKED TABLE — sorted by quality_score desc, then decision recency")
     a("-" * 118)
     hdr = (f"{'#':>2} {'Symbol':<9} {'TF':<4} {'Time (IST / ET)':<54} {'Kind':<4} "
@@ -1062,6 +1277,12 @@ def render(out: dict, sr_on: bool) -> str:
             a(f"   {mode:<24}: {outcome_text(r['outcomes'][mode])}")
         if q is None:
             a(f"   REJECT: {r['rejection']}")
+        if r.get("chain"):
+            ch = r["chain"]
+            a(f"   REAL CHAIN: {ch['option']} ask {ch['ask']:.2f} / bid "
+              f"{ch['bid'] if ch['bid'] is not None else 'n/a'} / Δ "
+              f"{ch['delta'] if ch['delta'] is not None else 'n/a'} "
+              f"({ch['source']}; informational only, no Δ0.70 proxy)")
         a("-" * 118)
 
     rej = [r for r in out["rows"] if r["quality"] is None]
@@ -1096,7 +1317,9 @@ def render(out: dict, sr_on: bool) -> str:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("symbols", nargs="+", help="Stocks or indices (NIFTY, SENSEX, NSE stocks, MNQ=F, AAPL, ...)")
+    p.add_argument("symbols", nargs="*", help="optional explicit symbols; overrides --universe expansion")
+    p.add_argument("--universe", choices=("us", "india", "all"), default="all",
+                   help="canonical symbol array when no positional symbols are given (default all)")
     p.add_argument("--tfs", default=DEFAULT_TFS, help=f"comma-separated timeframes (default {DEFAULT_TFS})")
     p.add_argument("--lookback", type=int, default=12, help="recent bars per TF used as the decision window (default 12)")
     p.add_argument("--sr", action=argparse.BooleanOptionalAction, default=True,
@@ -1104,22 +1327,49 @@ def main() -> int:
     p.add_argument("--json-out", type=Path, help="write full structured output to PATH")
     p.add_argument("--as-of", help="right edge of decision window, e.g. '30 Dec 2026, 3:53 PM IST'")
     p.add_argument("--focus", help="print exact candles in 'START -> END' (IST/ET human or ISO)")
+    p.add_argument("--telegram", action="store_true",
+                   help="send ONE canonical-format alert per newly discovered qualifying signal")
+    p.add_argument("--loop", type=float, metavar="SECONDS",
+                   help="optional on-demand repeat interval; one-shot by default")
+    p.add_argument("--until", help="optional clock stop for --loop, e.g. '23:00 IST' or full date-time")
     args = p.parse_args()
     if args.lookback < 1:
         p.error("--lookback must be >= 1")
+    if args.loop is not None and args.loop <= 0:
+        p.error("--loop must be > 0 seconds")
+    if args.until and args.loop is None:
+        p.error("--until requires --loop")
+    until_utc = parse_until(args.until) if args.until else None
+    if not args.symbols:
+        keys = ("us", "india") if args.universe == "all" else (args.universe,)
+        args.symbols = [s for k in keys for s in UNIVERSE_SYMBOLS[k]]
     if args.focus:
         left, sep, right = args.focus.partition(" -> ")
         if not sep:
             p.error("--focus requires 'START -> END'")
         parse_when(left, IST)
         parse_when(right, IST)
-    result = run(args)
-    print(render(result, args.sr))
-    if args.json_out:
-        args.json_out.parent.mkdir(parents=True, exist_ok=True)
-        args.json_out.write_text(json.dumps(result, indent=2, default=str) + "\n", encoding="utf-8")
-        print(f"JSON written: {args.json_out}")
-    return 0
+    while True:
+        started = time.monotonic()
+        result = run(args)
+        if args.telegram:
+            result["telegram"] = telegram_send_qualifying(result)
+        print(render(result, args.sr))
+        if args.json_out:
+            args.json_out.parent.mkdir(parents=True, exist_ok=True)
+            args.json_out.write_text(json.dumps(result, indent=2, default=str) + "\n", encoding="utf-8")
+            print(f"JSON written: {args.json_out}")
+        if args.loop is None:
+            return 0
+        if until_utc is not None and pd.Timestamp(datetime.now(UTC)) >= until_utc:
+            return 0
+        wait = max(0.0, args.loop - (time.monotonic() - started))
+        if until_utc is not None:
+            remain = (until_utc - pd.Timestamp(datetime.now(UTC))).total_seconds()
+            if remain <= 0:
+                return 0
+            wait = min(wait, remain)
+        time.sleep(wait)
 
 
 if __name__ == "__main__":

@@ -3,14 +3,30 @@
 `reports/today-w-patterns/quick_check.py` replaces the juggling of multiple W/M graders. It is
 GET-only market data, makes no orders and performs no DB writes.
 
-## Exact CLI
+## Exact CLI and canonical universe arrays
 
 From `stock-screener-ui/`:
 
 ```bash
-.venv/bin/python reports/today-w-patterns/quick_check.py SYMBOL [SYMBOL ...] \
-    [--tfs 1m,5m,15m,30m,1h,4h,1D] [--lookback 12] [--sr] [--json-out PATH]
+.venv/bin/python reports/today-w-patterns/quick_check.py \
+    [--universe {us,india,all}] [SYMBOL ...] \
+    [--tfs 1m,5m,15m,30m,1h,4h,1D] [--lookback 12] [--sr] [--json-out PATH] \
+    [--telegram] [--loop SECONDS] [--until "23:00 IST"]
 ```
+
+One canonical registry lives in `quick_check.py`:
+
+```python
+UNIVERSE_SYMBOLS = {
+    'us': ['MNQ=F', 'MGC=F', 'CL=F', 'MES=F'],
+    'india': ['NIFTY', 'SENSEX'],
+}
+```
+
+- `--universe us` → `MNQ=F MGC=F CL=F MES=F` (one command, all 4 US futures).
+- `--universe india` → `NIFTY SENSEX` (one command, both Indian indices).
+- `--universe all` (default) → both arrays.
+- Positional `SYMBOL` args override the array expansion for ad-hoc checks (e.g. `RELIANCE`, `AAPL`).
 
 `--sr` is on by default (`--no-sr` disables it). Optional focus flags:
 
@@ -25,12 +41,13 @@ From `stock-screener-ui/`:
 Run the verification commands:
 
 ```bash
+.venv/bin/python reports/today-w-patterns/quick_check.py --universe us --tfs 1m,5m,15m,30m,1h --sr
+.venv/bin/python reports/today-w-patterns/quick_check.py --universe india --tfs 1m,5m,15m,30m,1h --sr
+
 .venv/bin/python reports/today-w-patterns/quick_check.py MNQ=F --tfs 1m,5m,15m --lookback 24 \
     --as-of "30 Dec 2026, 3:53 PM IST" \
     --focus "30 Dec 2026, 3:45 PM IST -> 30 Dec 2026, 3:53 PM IST" --sr \
     --json-out /workspaces/test-rag/.agent-artifacts/w-m-research/quick_check_mnq_focus.json
-
-.venv/bin/python reports/today-w-patterns/quick_check.py NIFTY SENSEX --tfs 1m,5m,15m,30m,1h --sr
 ```
 
 ## One-table contract (no competing grades)
@@ -92,30 +109,45 @@ rather than invented.
 
 Every run prints the provider and delay label per symbol/timeframe:
 
-- **Indian indices / NSE stocks** (including `NIFTY`, `SENSEX` and plain NSE names): Upstox V3
-  `fetch_historical_data_v3` + `fetch_intraday_data_v3` (GET-only Analytics Token from gitignored
-  `.env`, pattern in `live_nifty_sensex.py:fetch_1m`), labelled
-  `Upstox V3 (GET-only Analytics Token; historical+intraday; feed delay unspecified / non-streaming)`.
-  If the token is absent or the Upstox NSE lookup has no rows, yfinance is used and labelled
-  `yfinance (Yahoo delayed, non-real-time)`.
-- **US futures / US stocks / US indices**: yfinance fallback, labelled
-  `yfinance (Yahoo delayed, non-real-time)`.
+| Universe / symbols | Source | Zone | Units | Stated fee / cost |
+| --- | --- | --- | --- | --- |
+| `india`: `NIFTY`, `SENSEX`, NSE stocks | Upstox V3 `fetch_historical_data_v3` + `fetch_intraday_data_v3` (GET-only Analytics Token from gitignored `.env`, pattern in `live_nifty_sensex.py:fetch_1m`), labelled `Upstox V3 (GET-only Analytics Token; historical+intraday; feed delay unspecified / non-streaming)`. If unavailable, yfinance fallback is labelled `yfinance (Yahoo delayed, non-real-time)`. | IST | index / stock points | 0 costs modelled (no slippage, no assumed ₹, no Δ0.70 proxy) |
+| `us`: `MNQ=F` | yfinance, labelled `yfinance (Yahoo delayed ~10 min, non-real-time; CME futures)` | ET | USD/contract | `$2/pt − $2` round-turn/contract |
+| `us`: `MGC=F` | same | ET | USD/contract | `$1/pt − $6` round-turn/contract |
+| `us`: `CL=F` | same | ET | USD/contract | `$1000/pt − $12` round-turn/contract |
+| `us`: `MES=F` | same | ET | USD/contract | `$5/pt − $4` round-turn/contract |
+| `us`: other registered futures (`NQ=F`, `ES=F`, `YM=F`, `RTY=F`, `GC=F`) | same | ET | USD/contract | `NQ $20/pt − $4`, `ES $50/pt − $4`, `YM/RTY $5/pt − $4`, `GC $100/pt − $6` |
 
-Units:
-
-- Equities and indices are reported in **index/stock points** with **0 costs modelled** (no
-  slippage, no assumed option premium, no Δ0.70 proxy).
-- US futures are reported in **USD per contract** = real multiplier × points − stated round-turn
-  fee per contract: `MNQ=F` $2/pt − $2, `NQ=F` $20/pt − $4, `MES=F` $5/pt − $4, `ES=F` $50/pt − $4,
-  `MGC=F` $10/pt − $6, `CL=F` $1000/unit − $12. The fee is stated on every outcome; no slippage
-  or option premium is invented.
+- Indian point outcomes never use a Δ0.70 proxy or an assumed ₹ premium. On qualifying Indian
+  signals, real GET-only `/v2/option/chain` ask/bid/delta/IV/OI quotes are shown **informationally**
+  (when available) with their real snapshot time; they never enter point P&L.
+- US futures P&L = real multiplier × points − stated round-turn fee per contract, deducted once on
+  the blended `0.5+0.5` contract in the partial mode; no invented slippage or option premium.
 - Every human-readable date-time carries an explicit IST/ET zone (e.g.
   `30 Dec 2026, 3:53 PM IST / 5:23 AM ET`).
 
+## Telegram and loop contract
+
+`--telegram` is off by default and never starts a persistent loop:
+
+- On qualifying **newly discovered** signals (quality tier `PLATINUM`/`GOLD`/`STANDARD` or
+  structural `PLATINUM`/`GOLD`/`STANDARD`/`EDGE`), `adapt_signal_for_alert` maps the row to the
+  single-source `live_nifty_sensex.format_signal_alert` dict and sends **one** Markdown-safe alert
+  via `trading.telegram_notifier.send_alert`. No second competing message format is maintained.
+- Dedupe state: `/workspaces/test-rag/.agent-artifacts/w-m-research/quick_check_telegram_seen.json`
+  (symbol, TF, kind, decision bar, quality tier, structural grade). Repeat runs skip seen keys.
+- Empty credentials (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` blank or `TELEGRAM_ENABLED=false`
+  in `.env`) = safe no-op (`sent=0`); exceptions are logged by type only, never stringified, so no
+  credentials reach logs.
+- One-shot by default. `--loop SECONDS` is an explicit on-demand repeat interval; `--until` is an
+  optional clock stop (`HH:MM IST` / `HH:MM ET` or a full human date-time). `--until` without
+  `--loop` is rejected.
+
 ## Verdict — MNQ=F, 30 Dec 2026, 3:45–3:53 PM IST / 5:15–5:23 AM ET ("clean double bottom")
 
-Source: `yfinance (Yahoo delayed, non-real-time)`, USD per contract (MNQ $2/pt − $2 round-turn
-fee). Decision bar: **30 Dec 2026, 3:53 PM IST / 5:23 AM ET** (1m, bar index 6372).
+Source: `yfinance (Yahoo delayed ~10 min, non-real-time; CME futures)`, USD per contract
+(MNQ $2/pt − $2 round-turn fee). Decision bar: **30 Dec 2026, 3:53 PM IST / 5:23 AM ET**
+(1m, bar index 6372).
 
 | IST | ET | Open | High | Low | Close | Volume |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
