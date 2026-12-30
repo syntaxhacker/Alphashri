@@ -163,7 +163,12 @@ class TestCostsAndCausality:
             assert base["equity_curve"][i]["equity"] == altered["equity_curve"][i]["equity"]
             assert (base["equity_curve"][i]["benchmark_equity"]
                     == altered["equity_curve"][i]["benchmark_equity"])
-        assert abs(_stat(base, "total_pnl") - _stat(altered, "total_pnl")) > 100_000
+        # Scale-invariant magnitude: the synthetic fixture has 12 symbols x
+        # Rs 100k (Rs 1.2M capital), so the old absolute Rs 100k probe from
+        # the 50-symbol / Rs 5M dataset is unreachable for fixed-Q exposure.
+        assert abs(_stat(base, "total_pnl") - _stat(altered, "total_pnl")) > (
+            0.02 * _stat(base, "initial_capital")
+        )
 
 
 class TestApiRoute:

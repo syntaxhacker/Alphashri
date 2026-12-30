@@ -1,0 +1,52 @@
+{
+  "feature": "abnormal-radar",
+  "route": "/screener/abnormal",
+  "head": "26a6069be34e2dab549ec5cb587cc5ab67aefc96",
+  "viewports": [1600],
+  "sha256": {
+    "abnormal-radar-before-1600.png": "d0c378dc35578c70ae904e3b6ec9429031a664a01256672c5f9bb6f914913d27",
+    "abnormal-radar-empty-1600.png": "563980a09fb58c130fc21f85e7ba7968b74196eb9e037f13bfc8690c7b451f04",
+    "abnormal-radar-error-1600.png": "bc02ae12b91b8b4d0d07022838ab0f32f785f7b4dd60055ffc1e7f3b2177681f",
+    "abnormal-radar-loaded-1600.png": "df90d06f5935fa30a5a4b8b537664907e0db2c192beb8132f94b279fcda57dc8",
+    "abnormal-radar-loading-1600.png": "1079789944a7c0b6373db55ad03a41a153662c0dce48ba2065dafc5f50a43d07",
+    "abnormal-radar-playbook-open-1600.png": "7d9b9f5e6b53b5b0e955943d697b4e2ca71e79955ab9ac69cfdb0596d33790cd",
+    "abnormal-radar-severity-1600.png": "b516329ce7f2bde4c65256a0dc4c2e95027cc20618aa68482927c32ef87812b6"
+  },
+  "states": [
+    {
+      "id": "loaded",
+      "files": { "1600": "abnormal-radar-loaded-1600.png" },
+      "covers": "Real Upstox V3 scan at 30 Dec 2026 15:03 IST: 12 abnormal symbols, severity badges, IST stamps and source/delay footer."
+    },
+    {
+      "id": "loading",
+      "files": { "1600": "abnormal-radar-loading-1600.png" },
+      "covers": "Single inline spinner and message while the scan request is in flight."
+    },
+    {
+      "id": "error",
+      "files": { "1600": "abnormal-radar-error-1600.png" },
+      "covers": "Honest upstream 503 error with Retry; no invented rows."
+    },
+    {
+      "id": "empty",
+      "files": { "1600": "abnormal-radar-empty-1600.png" },
+      "covers": "Zero-item scan showing explicit No abnormal activity state."
+    },
+    {
+      "id": "severity-critical",
+      "files": { "1600": "abnormal-radar-severity-1600.png" },
+      "covers": "Severity selector changed to Critical with active chip and Clear all; 6 real critical rows."
+    },
+    {
+      "id": "playbook-open",
+      "files": { "1600": "abnormal-radar-playbook-open-1600.png" },
+      "covers": "CUPID row selected: master-detail rail, ECharts 1m timeline (351 bars, 9 inferred circuit steps), 5-level resting book ladder, derivatives chain, catalyst, linked-names caveat, levels, assessment caveats and unavailable evidence."
+    },
+    {
+      "id": "before",
+      "files": { "1600": "abnormal-radar-before-1600.png" },
+      "covers": "Before evidence from base commit eb0841a9e (UI-identical dist at 76a6b844b): /screener/abnormal falls back to the default screener tab strip with no Abnormal Radar tab."
+    }
+  ]
+}

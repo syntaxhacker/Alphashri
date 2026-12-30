@@ -31,8 +31,8 @@ pytestmark = pytest.mark.unit
 # PLAN §1 order (paired rows expand to one entry each), plus the V738
 # watchlist per-user types interleaved after their siblings
 # (watch_price_cross after price_move_spike, watch_sma_cross after
-# sr_level_break): the sequence is part of the contract, not an
-# implementation detail.
+# sr_level_break) and the 8 abnormal-radar types appended at the end:
+# the sequence is part of the contract, not an implementation detail.
 EXPECTED_IDS = [
     "sector_turn_bullish",
     "sector_turn_bearish",
@@ -52,6 +52,14 @@ EXPECTED_IDS = [
     "sr_level_break",
     "watch_sma_cross",
     "price_surge_legacy",
+    "abnormal_circuit_lock",
+    "abnormal_queue_imbalance",
+    "abnormal_vwap_dislocation",
+    "abnormal_circuit_steps",
+    "abnormal_fno_debut",
+    "abnormal_put_one_sided",
+    "abnormal_call_write_wall",
+    "abnormal_bearish_oi_flow",
 ]
 
 LOADER_KEYS = {
@@ -68,10 +76,10 @@ LOADER_KEYS = {
 class TestNotifierCatalog:
     def test_event_types_len_unique_and_order(self):
         assert isinstance(EVENT_TYPES, tuple)
-        assert len(EVENT_TYPES) == 18
+        assert len(EVENT_TYPES) == 26
         ids = [entry.id for entry in EVENT_TYPES]
         assert ids == EXPECTED_IDS
-        assert len(set(ids)) == 18
+        assert len(set(ids)) == 26
 
     def test_event_type_entries_are_frozen_dataclasses(self):
         for entry in EVENT_TYPES:

@@ -1,7 +1,7 @@
 {
   "feature": "backtest-candle-engine",
   "route": "/backtest",
-  "head": "8155263f183443066e2c6de13c21644b3034a62a",
+  "head": "26a6069be34e2dab549ec5cb587cc5ab67aefc96",
   "viewports": [
     1600
   ],
