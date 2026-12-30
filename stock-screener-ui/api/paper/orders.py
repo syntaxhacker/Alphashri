@@ -24,6 +24,35 @@ from .helpers import build_trade_log_entry, trader_lock
 from api.utils import _BUY_SIDES, _get_market_price
 
 
+class StrategyOrderRequest(OrderRequest):
+    """OrderRequest with an optional registered strategy attribution."""
+
+    strategy_id: str | int | None = None
+    strategy_name: str | None = None
+
+
+def _resolve_order_strategy(
+    strategy_id: str | int | None,
+    strategy_name: str | None,
+) -> tuple[int | None, str | None]:
+    """Resolve a strategy UUID/internal id to its registered StrategyConfig id + name."""
+    if strategy_id is None:
+        return None, strategy_name
+
+    from db.database import SessionLocal
+    from db.models import StrategyConfig
+
+    raw = str(strategy_id).strip()
+    with SessionLocal() as db:
+        if isinstance(strategy_id, int) or raw.isdigit():
+            config = db.query(StrategyConfig).filter(StrategyConfig.id == int(raw)).first()
+        else:
+            config = db.query(StrategyConfig).filter(StrategyConfig.uuid == raw).first()
+    if config is None:
+        raise HTTPException(status_code=422, detail=f"Unknown strategy_id: {strategy_id}")
+    return config.id, config.name
+
+
 def _calc_costs(entry_price: float, exit_price: float, quantity: int, side: str) -> float:
     from backtest.costs import calculate_trading_costs
     return calculate_trading_costs(entry_price, exit_price, quantity, side)['total_costs']
@@ -214,7 +243,7 @@ def _close_position_in_db(db, user_id: int, symbol: str, exit_price: float) -> d
 
 
 @router.post("/order")
-def place_order(request: OrderRequest, user: "User" = Depends(get_current_user)):
+def place_order(request: StrategyOrderRequest, user: "User" = Depends(get_current_user)):
     """Place a paper trading order."""
     user_id = _get_user_id(user)
 
@@ -222,6 +251,10 @@ def place_order(request: OrderRequest, user: "User" = Depends(get_current_user))
         side = OrderSide[request.side.upper()]
     except KeyError:
         raise HTTPException(status_code=400, detail=f"Invalid side: {request.side}. Use BUY or SELL.")
+
+    strategy_id, strategy_name = _resolve_order_strategy(
+        getattr(request, "strategy_id", None), getattr(request, "strategy_name", None)
+    )
 
     # Pin the trader instance for the whole order: a concurrent reset takes the
     # same per-user lock and waits instead of swapping it out mid-order. Inside
@@ -254,6 +287,13 @@ def place_order(request: OrderRequest, user: "User" = Depends(get_current_user))
             duplicate = symbol in getattr(trader, "positions", {})
             cash_before = getattr(trader, "cash", 0.0)
 
+            order_kwargs = {}
+            if strategy_id is not None:
+                order_kwargs["strategy_id"] = strategy_id
+                order_kwargs["strategy_name"] = strategy_name
+            elif strategy_name is not None:
+                order_kwargs["strategy_name"] = strategy_name
+
             order = trader.place_order(
                 symbol=symbol,
                 side=side,
@@ -261,6 +301,7 @@ def place_order(request: OrderRequest, user: "User" = Depends(get_current_user))
                 price=request.price,
                 stop_loss=request.stop_loss,
                 take_profit=request.take_profit,
+                **order_kwargs,
             )
 
     payload = {
@@ -274,6 +315,10 @@ def place_order(request: OrderRequest, user: "User" = Depends(get_current_user))
         "take_profit": order.take_profit,
         "timestamp": order.timestamp.isoformat(),
     }
+    position = getattr(trader, "positions", {}).get(symbol)
+    if position is not None:
+        payload["strategy_id"] = getattr(position, "strategy_id", None)
+        payload["strategy_name"] = getattr(position, "strategy_name", None)
     if order.status.value == "CANCELLED":
         reason_code, message = _cancelled_order_reason(
             trader, order, request, cash_before, duplicate

@@ -1,0 +1,30 @@
+{
+  "feature": "paper-wm-strategy",
+  "route": "/paper?view=live",
+  "theme": "night",
+  "head": "a54adf502be110dbff8d37b100ef936ba3d554a4",
+  "viewports": [
+    1600
+  ],
+  "dimensions": {
+    "paper-positions-1600.png": [
+      1600,
+      1000
+    ]
+  },
+  "sha256": {
+    "paper-positions-1600.png": "ec91854c3676ef726567ee2eff61c8202f3aa30ee5eec6df0af568061ea1c873"
+  },
+  "states": [
+    {
+      "id": "real-premium-wm-option-positions",
+      "files": {
+        "1600": "paper-positions-1600.png"
+      },
+      "covers": "1600x1000 night-theme paper positions page showing 3 WM_STRUCTURAL real-premium option positions (real Upstox ask entries, real bid marks, real-delta premium SL/TP)."
+    }
+  ],
+  "ui_display_bridge": "Market closed + bot auto-selected: browser route forwarded real authenticated /api/paper/positions and /api/paper/portfolio verbatim (portfolio wrapped in bot envelope) to the UI's bot-scoped display calls; no synthetic data.",
+  "visual_check": "Read back PNG: 3 real-premium option rows visible under 'WM Structural 1m/5m (Causal)' with real ask entries (₹139.85, ₹360.85, ₹225.90); 85px horizontal table scroll with 'Scroll →' affordance leaves the current-price column partially off-scroll by default (full real bid marks ₹138.50, ₹355.75, ₹224.55 confirmed in the DOM diag and live /api/paper/positions); no JS errors, no overlays.",
+  "console_errors": []
+}

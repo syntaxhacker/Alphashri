@@ -60,6 +60,8 @@ def mock_paper_trader():
     trader.daily_pnl = 0.0
     trader.daily_trades = 0
     trader.user_id = 1
+    trader.strategy_id = 7
+    trader.strategy_name = "ORB Conservative"
 
     def get_portfolio_status():
         return {
@@ -84,7 +86,8 @@ def mock_paper_trader():
     def get_positions():
         return list(trader.positions.values())
 
-    def place_order(symbol, side, quantity, price, stop_loss, take_profit):
+    def place_order(symbol, side, quantity, price, stop_loss, take_profit,
+                    strategy_id=None, strategy_name=None):
         from trading.paper_trader import PaperOrder, OrderSide, OrderStatus
         trader._order_counter += 1
         order = PaperOrder(
@@ -117,6 +120,8 @@ def mock_paper_trader():
                 take_profit=take_profit,
                 entry_time=datetime.now(),
                 current_price=price,
+                strategy_id=trader.strategy_id if strategy_id is None else strategy_id,
+                strategy_name=trader.strategy_name if strategy_name is None else strategy_name,
             )
         trader.cash -= (price * quantity)
         trader.margin_used += (price * quantity)
@@ -526,6 +531,110 @@ class TestOrderManagement:
         assert data["price"] == 2500.0
         assert "status" in data
 
+    def test_place_order_without_strategy_id_keeps_default(self, client, mock_paper_trader):
+        """Omitting strategy_id leaves the trader's default strategy attribution intact."""
+        with patch.object(mock_paper_trader, "place_order", wraps=mock_paper_trader.place_order) as spy:
+            response = client.post("/api/paper/order", json={
+                "symbol": "RELIANCE",
+                "side": "BUY",
+                "quantity": 100,
+                "price": 2500.0,
+                "stop_loss": 2475.0,
+                "take_profit": 2575.0,
+            })
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["strategy_id"] == 7
+        assert data["strategy_name"] == "ORB Conservative"
+        pos = mock_paper_trader.positions["RELIANCE"]
+        assert pos.strategy_id == 7
+        assert pos.strategy_name == "ORB Conservative"
+        assert "strategy_id" not in spy.call_args.kwargs
+        assert "strategy_name" not in spy.call_args.kwargs
+
+    @pytest.mark.parametrize("strategy_id", [
+        "00c13ada-1106-48b5-bd2d-a203c8cf27c6",
+        24,
+        "24",
+    ])
+    def test_place_order_resolves_registered_strategy(
+        self, client, mock_paper_trader, strategy_id
+    ):
+        """A registered strategy UUID/internal id tags the position and response with its DB name."""
+        config = MagicMock()
+        config.id = 24
+        config.uuid = "00c13ada-1106-48b5-bd2d-a203c8cf27c6"
+        config.name = "WM Structural 1m/5m (Causal)"
+        config.strategy_type = "WM_STRUCTURAL"
+        mock_db = MagicMock()
+        mock_db.__enter__.return_value.query.return_value.filter.return_value.first.return_value = config
+
+        with patch("db.database.SessionLocal", return_value=mock_db), \
+             patch.object(mock_paper_trader, "place_order", wraps=mock_paper_trader.place_order) as spy:
+            response = client.post("/api/paper/order", json={
+                "symbol": "RELIANCE",
+                "side": "BUY",
+                "quantity": 100,
+                "price": 2500.0,
+                "stop_loss": 2475.0,
+                "take_profit": 2575.0,
+                "strategy_id": strategy_id,
+            })
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["strategy_id"] == 24
+        assert data["strategy_name"] == "WM Structural 1m/5m (Causal)"
+        pos = mock_paper_trader.positions["RELIANCE"]
+        assert pos.strategy_id == 24
+        assert pos.strategy_name == "WM Structural 1m/5m (Causal)"
+        assert spy.call_args.kwargs["strategy_id"] == 24
+        assert spy.call_args.kwargs["strategy_name"] == "WM Structural 1m/5m (Causal)"
+
+    @pytest.mark.parametrize("strategy_id", [
+        "00000000-0000-0000-0000-000000000000",
+        999999,
+        "not-a-strategy",
+    ])
+    def test_place_order_unknown_strategy_id_returns_422(self, client, strategy_id):
+        """Unknown or invalid strategy_id is rejected before any order is placed."""
+        mock_db = MagicMock()
+        mock_db.__enter__.return_value.query.return_value.filter.return_value.first.return_value = None
+
+        with patch("db.database.SessionLocal", return_value=mock_db):
+            response = client.post("/api/paper/order", json={
+                "symbol": "RELIANCE",
+                "side": "BUY",
+                "quantity": 100,
+                "price": 2500.0,
+                "stop_loss": 2475.0,
+                "take_profit": 2575.0,
+                "strategy_id": strategy_id,
+            })
+
+        assert response.status_code == 422
+        assert "Unknown strategy_id" in str(response.json()["detail"])
+
+    def test_place_order_explicit_strategy_name_without_id(self, client, mock_paper_trader):
+        """An explicit strategy_name without an id is passed through without inventing an id."""
+        with patch.object(mock_paper_trader, "place_order", wraps=mock_paper_trader.place_order) as spy:
+            response = client.post("/api/paper/order", json={
+                "symbol": "RELIANCE",
+                "side": "BUY",
+                "quantity": 100,
+                "price": 2500.0,
+                "stop_loss": 2475.0,
+                "take_profit": 2575.0,
+                "strategy_name": "Custom Desk",
+            })
+
+        assert response.status_code == 200
+        assert response.json()["strategy_name"] == "Custom Desk"
+        assert response.json()["strategy_id"] == 7
+        assert "strategy_id" not in spy.call_args.kwargs
+        assert spy.call_args.kwargs["strategy_name"] == "Custom Desk"
+
     def test_place_sell_order(self, client, mock_paper_trader):
         """Test POST /api/paper/order for SELL."""
         order_data = {
@@ -631,7 +740,7 @@ class TestOrderManagement:
         """Make the mock trader return a CANCELLED order like the real engine can."""
         from trading.paper_trader import PaperOrder, OrderStatus
 
-        def cancelled(symbol, side, quantity, price, stop_loss, take_profit):
+        def cancelled(symbol, side, quantity, price, stop_loss, take_profit, **kwargs):
             return PaperOrder(
                 order_id="ORD-CANCELLED",
                 symbol=symbol,
