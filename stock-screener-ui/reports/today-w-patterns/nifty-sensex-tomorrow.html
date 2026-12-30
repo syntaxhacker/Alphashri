@@ -20,7 +20,7 @@ img{width:100%;height:auto;display:block;margin-top:8px;border-radius:4px}
 #lc-chart{height:420px;border:1px solid #2c313b;border-radius:6px;margin-bottom:12px}
 </style></head><body>
 <h1>NIFTY / SENSEX — W/M → ITM CE / PE</h1>
-<div class="dim">30 Dec 2026, 2:14 PM IST · upstox (live) · refreshes 60s · P&amp;L is index-point proxy (Δ0.70) · advisory only</div>
+<div class="dim">30 Dec 2026, 3:42 PM IST · upstox (live) · refreshes 60s · P&amp;L is index-point proxy (Δ0.70) · advisory only</div>
 <div class="hint">Click a trade card to show only its entry / exit markers on the chart.</div>
 <div class="tvbar"><button onclick="loadSym('NIFTY')">NIFTY</button> <button onclick="loadSym('SENSEX')">SENSEX</button></div>
 <div id="lc-chart"></div>
@@ -51,78 +51,334 @@ function loadSym(sym) {
     chart.timeScale().fitContent();
   });
 }
-loadSym('NIFTY');
+loadSym('SENSEX');
 </script>
-<h2 class="live">LIVE — active positions</h2><div class="card" style="border-left:4px solid #38bdf8" onclick="selectTrade('NIFTY','2026-12-30T13:51:00+05:30',this)">
-<div class="top"><span class="badge" style="background:#38bdf8;color:#0b0e14">LIVE</span>
-<b style="color:#38bdf8">W → CE 25050</b>
-<span>NIFTY 1m · GOLD · 30 Dec 2026, 1:51 PM IST</span></div>
-<div class="row">ENTRY <b>25081.20</b> &nbsp; STOP <b class="red">25070.38</b> &nbsp;
-0.5R <b>25092.03</b> &nbsp; 1R <b>25102.85</b> &nbsp; 1.5R <b>25113.67</b> &nbsp; lot 65</div>
-<div class="row">MARK <b>25127.50</b> &nbsp; <span style='color:#4ade80'>+46.3 pts · ₹+2,098 proxy · +2.1R</span> &nbsp; <span class='dim'>0.5R ✓ 1R ✓ 1.5R ✓</span></div>
-<img src="live_charts/NIFTY_1m_W_1351.png" alt="chart"/>
-</div><h2 class="closed">CLOSED — today</h2><div class="card" style="border-left:4px solid #4ade80" onclick="selectTrade('SENSEX','2026-12-30T09:50:00+05:30',this)">
+<h2 class="live">LIVE — active positions</h2><div class=card dim>None</div><h2 class="closed">CLOSED — today</h2><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('SENSEX','2026-12-30T14:55:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">M → PE 81700</b>
+<span>SENSEX 5m · STANDARD · 30 Dec 2026, 2:55 PM IST</span></div>
+<div class="row">ENTRY <b>81612.31</b> &nbsp; STOP <b class="red">81676.11</b> &nbsp;
+0.5R <b>81548.51</b> &nbsp; 1R <b>81484.71</b> &nbsp; 1.5R <b>81420.91</b> &nbsp; lot 20</div>
+<div class="row">EXIT <b>81676.11</b> &nbsp; <span style='color:#fb7185'>+0.0 pts · ₹-7 realized</span> &nbsp; <span class='dim'>0.5R banked, STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #4ade80" onclick="selectTrade('SENSEX','2026-12-30T15:11:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#4ade80;color:#0b0e14">CLOSED</span>
+<b style="color:#4ade80">W → CE 81500</b>
+<span>SENSEX 1m · STANDARD · 30 Dec 2026, 3:11 PM IST</span></div>
+<div class="row">ENTRY <b>81569.90</b> &nbsp; STOP <b class="red">81527.86</b> &nbsp;
+0.5R <b>81611.93</b> &nbsp; 1R <b>81653.97</b> &nbsp; 1.5R <b>81696.00</b> &nbsp; lot 20</div>
+<div class="row">EXIT <b>81696.00</b> &nbsp; <span style='color:#4ade80'>+84.1 pts · ₹+1,170 realized</span> &nbsp; <span class='dim'>0.5R + 1.5R</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T14:55:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">M → PE 25100</b>
+<span>NIFTY 5m · STANDARD · 30 Dec 2026, 2:55 PM IST</span></div>
+<div class="row">ENTRY <b>25074.25</b> &nbsp; STOP <b class="red">25095.88</b> &nbsp;
+0.5R <b>25052.62</b> &nbsp; 1R <b>25031.00</b> &nbsp; 1.5R <b>25009.38</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25095.88</b> &nbsp; <span style='color:#fb7185'>+0.0 pts · ₹-7 realized</span> &nbsp; <span class='dim'>0.5R banked, STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #4ade80" onclick="selectTrade('NIFTY','2026-12-30T15:10:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#4ade80;color:#0b0e14">CLOSED</span>
+<b style="color:#4ade80">W → CE 25000</b>
+<span>NIFTY 1m · GOLD · 30 Dec 2026, 3:10 PM IST</span></div>
+<div class="row">ENTRY <b>25047.30</b> &nbsp; STOP <b class="red">25037.10</b> &nbsp;
+0.5R <b>25057.50</b> &nbsp; 1R <b>25067.70</b> &nbsp; 1.5R <b>25077.90</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25077.90</b> &nbsp; <span style='color:#4ade80'>+20.4 pts · ₹+919 realized</span> &nbsp; <span class='dim'>0.5R + 1.5R</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T14:51:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">M → PE 25100</b>
+<span>NIFTY 1m · STANDARD · 30 Dec 2026, 2:51 PM IST</span></div>
+<div class="row">ENTRY <b>25089.05</b> &nbsp; STOP <b class="red">25098.50</b> &nbsp;
+0.5R <b>25079.60</b> &nbsp; 1R <b>25070.15</b> &nbsp; 1.5R <b>25060.70</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25098.50</b> &nbsp; <span style='color:#fb7185'>-9.4 pts · ₹-436 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T14:39:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">M → PE 25150</b>
+<span>NIFTY 1m · STANDARD · 30 Dec 2026, 2:39 PM IST</span></div>
+<div class="row">ENTRY <b>25106.80</b> &nbsp; STOP <b class="red">25115.30</b> &nbsp;
+0.5R <b>25098.30</b> &nbsp; 1R <b>25089.80</b> &nbsp; 1.5R <b>25081.30</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25115.30</b> &nbsp; <span style='color:#fb7185'>-8.5 pts · ₹-395 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('SENSEX','2026-12-30T10:10:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">W → CE 82800</b>
+<span>SENSEX 1m · STANDARD · 30 Dec 2026, 10:10 AM IST</span></div>
+<div class="row">ENTRY <b>82823.89</b> &nbsp; STOP <b class="red">82810.90</b> &nbsp;
+0.5R <b>82836.88</b> &nbsp; 1R <b>82849.87</b> &nbsp; 1.5R <b>82862.86</b> &nbsp; lot 20</div>
+<div class="row">EXIT <b>82810.90</b> &nbsp; <span style='color:#fb7185'>+0.0 pts · ₹-6 realized</span> &nbsp; <span class='dim'>0.5R banked, STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('SENSEX','2026-12-30T10:11:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">W → CE 82800</b>
+<span>SENSEX 1m · STANDARD · 30 Dec 2026, 10:11 AM IST</span></div>
+<div class="row">ENTRY <b>82836.59</b> &nbsp; STOP <b class="red">82802.95</b> &nbsp;
+0.5R <b>82870.23</b> &nbsp; 1R <b>82903.88</b> &nbsp; 1.5R <b>82937.52</b> &nbsp; lot 20</div>
+<div class="row">EXIT <b>82802.95</b> &nbsp; <span style='color:#fb7185'>-33.6 pts · ₹-477 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #4ade80" onclick="selectTrade('SENSEX','2026-12-30T09:48:00+05:30',this)">
 <div class="top"><span class="badge" style="background:#4ade80;color:#0b0e14">CLOSED</span>
 <b style="color:#4ade80">M → PE 82900</b>
+<span>SENSEX 1m · GOLD · 30 Dec 2026, 9:48 AM IST</span></div>
+<div class="row">ENTRY <b>82865.01</b> &nbsp; STOP <b class="red">82902.38</b> &nbsp;
+0.5R <b>82827.64</b> &nbsp; 1R <b>82790.27</b> &nbsp; 1.5R <b>82752.90</b> &nbsp; lot 20</div>
+<div class="row">EXIT <b>82752.90</b> &nbsp; <span style='color:#4ade80'>+74.7 pts · ₹+1,040 realized</span> &nbsp; <span class='dim'>0.5R + 1.5R</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('SENSEX','2026-12-30T09:50:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">M → PE 82900</b>
 <span>SENSEX 1m · GOLD · 30 Dec 2026, 9:50 AM IST</span></div>
-<div class="row">ENTRY <b>82864.07</b> &nbsp; STOP <b class="red">82897.80</b> &nbsp;
-0.5R <b>82830.35</b> &nbsp; 1R <b>82796.62</b> &nbsp; 1.5R <b>82762.90</b> &nbsp; lot 20</div>
-<div class="row">EXIT <b>81782.21</b> &nbsp; <span style='color:#4ade80'>+67.5 pts · ₹+938 realized</span> &nbsp; <span class='dim'>0.5R + 1.5R</span></div>
+<div class="row">ENTRY <b>82831.11</b> &nbsp; STOP <b class="red">82864.83</b> &nbsp;
+0.5R <b>82797.39</b> &nbsp; 1R <b>82763.66</b> &nbsp; 1.5R <b>82729.93</b> &nbsp; lot 20</div>
+<div class="row">EXIT <b>82864.83</b> &nbsp; <span style='color:#fb7185'>-33.7 pts · ₹-479 realized</span> &nbsp; <span class='dim'>STOP</span></div>
 
 </div><div class="card" style="border-left:4px solid #4ade80" onclick="selectTrade('SENSEX','2026-12-30T11:46:00+05:30',this)">
 <div class="top"><span class="badge" style="background:#4ade80;color:#0b0e14">CLOSED</span>
 <b style="color:#4ade80">W → CE 82200</b>
 <span>SENSEX 1m · GOLD · 30 Dec 2026, 11:46 AM IST</span></div>
-<div class="row">ENTRY <b>82264.30</b> &nbsp; STOP <b class="red">82246.19</b> &nbsp;
-0.5R <b>82282.41</b> &nbsp; 1R <b>82300.52</b> &nbsp; 1.5R <b>82318.63</b> &nbsp; lot 20</div>
-<div class="row">EXIT <b>81782.21</b> &nbsp; <span style='color:#4ade80'>+36.2 pts · ₹+500 realized</span> &nbsp; <span class='dim'>0.5R + 1.5R</span></div>
+<div class="row">ENTRY <b>82263.46</b> &nbsp; STOP <b class="red">82245.35</b> &nbsp;
+0.5R <b>82281.57</b> &nbsp; 1R <b>82299.68</b> &nbsp; 1.5R <b>82317.79</b> &nbsp; lot 20</div>
+<div class="row">EXIT <b>82317.79</b> &nbsp; <span style='color:#4ade80'>+36.2 pts · ₹+500 realized</span> &nbsp; <span class='dim'>0.5R + 1.5R</span></div>
 
 </div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('SENSEX','2026-12-30T09:52:00+05:30',this)">
 <div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
 <b style="color:#fb7185">M → PE 82900</b>
 <span>SENSEX 1m · PLATINUM · 30 Dec 2026, 9:52 AM IST</span></div>
-<div class="row">ENTRY <b>82810.22</b> &nbsp; STOP <b class="red">82851.40</b> &nbsp;
-0.5R <b>82769.04</b> &nbsp; 1R <b>82727.85</b> &nbsp; 1.5R <b>82686.66</b> &nbsp; lot 20</div>
-<div class="row">EXIT <b>81782.21</b> &nbsp; <span style='color:#fb7185'>-41.2 pts · ₹-583 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+<div class="row">ENTRY <b>82806.56</b> &nbsp; STOP <b class="red">82847.74</b> &nbsp;
+0.5R <b>82765.38</b> &nbsp; 1R <b>82724.19</b> &nbsp; 1.5R <b>82683.00</b> &nbsp; lot 20</div>
+<div class="row">EXIT <b>82847.74</b> &nbsp; <span style='color:#fb7185'>-41.2 pts · ₹-584 realized</span> &nbsp; <span class='dim'>STOP</span></div>
 
 </div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T10:10:00+05:30',this)">
 <div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
 <b style="color:#fb7185">W → CE 25450</b>
 <span>NIFTY 1m · STANDARD · 30 Dec 2026, 10:10 AM IST</span></div>
-<div class="row">ENTRY <b>25455.65</b> &nbsp; STOP <b class="red">25448.08</b> &nbsp;
-0.5R <b>25463.22</b> &nbsp; 1R <b>25470.80</b> &nbsp; 1.5R <b>25478.38</b> &nbsp; lot 65</div>
-<div class="row">EXIT <b>25127.50</b> &nbsp; <span style='color:#fb7185'>-7.6 pts · ₹-350 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+<div class="row">ENTRY <b>25454.85</b> &nbsp; STOP <b class="red">25447.28</b> &nbsp;
+0.5R <b>25462.42</b> &nbsp; 1R <b>25470.00</b> &nbsp; 1.5R <b>25477.57</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25447.28</b> &nbsp; <span style='color:#fb7185'>-7.6 pts · ₹-350 realized</span> &nbsp; <span class='dim'>STOP</span></div>
 
 </div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T11:27:00+05:30',this)">
 <div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
-<b style="color:#fb7185">M → PE 25250</b>
+<b style="color:#fb7185">M → PE 25300</b>
 <span>NIFTY 1m · STANDARD · 30 Dec 2026, 11:27 AM IST</span></div>
-<div class="row">ENTRY <b>25243.35</b> &nbsp; STOP <b class="red">25251.17</b> &nbsp;
-0.5R <b>25235.52</b> &nbsp; 1R <b>25227.70</b> &nbsp; 1.5R <b>25219.87</b> &nbsp; lot 65</div>
-<div class="row">EXIT <b>25127.50</b> &nbsp; <span style='color:#fb7185'>-7.8 pts · ₹-362 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+<div class="row">ENTRY <b>25253.70</b> &nbsp; STOP <b class="red">25261.53</b> &nbsp;
+0.5R <b>25245.88</b> &nbsp; 1R <b>25238.05</b> &nbsp; 1.5R <b>25230.22</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25261.53</b> &nbsp; <span style='color:#fb7185'>+0.0 pts · ₹-8 realized</span> &nbsp; <span class='dim'>0.5R banked, STOP</span></div>
 
 </div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T11:36:00+05:30',this)">
 <div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
 <b style="color:#fb7185">M → PE 25250</b>
 <span>NIFTY 1m · STANDARD · 30 Dec 2026, 11:36 AM IST</span></div>
-<div class="row">ENTRY <b>25244.75</b> &nbsp; STOP <b class="red">25251.10</b> &nbsp;
-0.5R <b>25238.40</b> &nbsp; 1R <b>25232.05</b> &nbsp; 1.5R <b>25225.70</b> &nbsp; lot 65</div>
-<div class="row">EXIT <b>25127.50</b> &nbsp; <span style='color:#fb7185'>-6.3 pts · ₹-294 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+<div class="row">ENTRY <b>25247.60</b> &nbsp; STOP <b class="red">25253.95</b> &nbsp;
+0.5R <b>25241.25</b> &nbsp; 1R <b>25234.90</b> &nbsp; 1.5R <b>25228.55</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25253.95</b> &nbsp; <span style='color:#fb7185'>+0.0 pts · ₹-5 realized</span> &nbsp; <span class='dim'>0.5R banked, STOP</span></div>
 
 </div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T09:48:00+05:30',this)">
 <div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
 <b style="color:#fb7185">M → PE 25500</b>
 <span>NIFTY 1m · GOLD · 30 Dec 2026, 9:48 AM IST</span></div>
-<div class="row">ENTRY <b>25470.40</b> &nbsp; STOP <b class="red">25482.85</b> &nbsp;
-0.5R <b>25457.95</b> &nbsp; 1R <b>25445.50</b> &nbsp; 1.5R <b>25433.05</b> &nbsp; lot 65</div>
-<div class="row">EXIT <b>25127.50</b> &nbsp; <span style='color:#fb7185'>-12.4 pts · ₹-573 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+<div class="row">ENTRY <b>25467.30</b> &nbsp; STOP <b class="red">25479.75</b> &nbsp;
+0.5R <b>25454.85</b> &nbsp; 1R <b>25442.40</b> &nbsp; 1.5R <b>25429.95</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25479.75</b> &nbsp; <span style='color:#fb7185'>+0.0 pts · ₹-8 realized</span> &nbsp; <span class='dim'>0.5R banked, STOP</span></div>
 
-</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T10:13:00+05:30',this)">
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T09:50:00+05:30',this)">
 <div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
-<b style="color:#fb7185">M → PE 25450</b>
+<b style="color:#fb7185">M → PE 25500</b>
+<span>NIFTY 1m · GOLD · 30 Dec 2026, 9:50 AM IST</span></div>
+<div class="row">ENTRY <b>25456.25</b> &nbsp; STOP <b class="red">25467.30</b> &nbsp;
+0.5R <b>25445.20</b> &nbsp; 1R <b>25434.15</b> &nbsp; 1.5R <b>25423.10</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25467.30</b> &nbsp; <span style='color:#fb7185'>-11.1 pts · ₹-511 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #4ade80" onclick="selectTrade('NIFTY','2026-12-30T10:13:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#4ade80;color:#0b0e14">CLOSED</span>
+<b style="color:#4ade80">M → PE 25450</b>
 <span>NIFTY 1m · GOLD · 30 Dec 2026, 10:13 AM IST</span></div>
-<div class="row">ENTRY <b>25427.25</b> &nbsp; STOP <b class="red">25438.53</b> &nbsp;
-0.5R <b>25415.97</b> &nbsp; 1R <b>25404.70</b> &nbsp; 1.5R <b>25393.43</b> &nbsp; lot 65</div>
-<div class="row">EXIT <b>25127.50</b> &nbsp; <span style='color:#fb7185'>-11.3 pts · ₹-520 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+<div class="row">ENTRY <b>25437.90</b> &nbsp; STOP <b class="red">25449.18</b> &nbsp;
+0.5R <b>25426.62</b> &nbsp; 1R <b>25415.35</b> &nbsp; 1.5R <b>25404.08</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25404.08</b> &nbsp; <span style='color:#4ade80'>+22.6 pts · ₹+1,019 realized</span> &nbsp; <span class='dim'>0.5R + 1.5R</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T13:51:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">W → CE 25050</b>
+<span>NIFTY 1m · GOLD · 30 Dec 2026, 1:51 PM IST</span></div>
+<div class="row">ENTRY <b>25089.40</b> &nbsp; STOP <b class="red">25078.58</b> &nbsp;
+0.5R <b>25100.22</b> &nbsp; 1R <b>25111.05</b> &nbsp; 1.5R <b>25121.88</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25078.58</b> &nbsp; <span style='color:#fb7185'>-10.8 pts · ₹-500 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #4ade80" onclick="selectTrade('NIFTY','2026-12-30T12:33:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#4ade80;color:#0b0e14">CLOSED</span>
+<b style="color:#4ade80">M → PE 25200</b>
+<span>NIFTY 1m · PLATINUM · 30 Dec 2026, 12:33 PM IST</span></div>
+<div class="row">ENTRY <b>25186.95</b> &nbsp; STOP <b class="red">25194.58</b> &nbsp;
+0.5R <b>25179.33</b> &nbsp; 1R <b>25171.70</b> &nbsp; 1.5R <b>25164.08</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25164.08</b> &nbsp; <span style='color:#4ade80'>+15.2 pts · ₹+687 realized</span> &nbsp; <span class='dim'>0.5R + 1.5R</span></div>
+
+</div><div class="card" style="border-left:4px solid #4ade80" onclick="selectTrade('SENSEX','2026-12-30T10:15:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#4ade80;color:#0b0e14">CLOSED</span>
+<b style="color:#4ade80">M → PE 82800</b>
+<span>SENSEX 5m · STANDARD · 30 Dec 2026, 10:15 AM IST</span></div>
+<div class="row">ENTRY <b>82744.23</b> &nbsp; STOP <b class="red">82814.64</b> &nbsp;
+0.5R <b>82673.82</b> &nbsp; 1R <b>82603.41</b> &nbsp; 1.5R <b>82533.00</b> &nbsp; lot 20</div>
+<div class="row">EXIT <b>82533.00</b> &nbsp; <span style='color:#4ade80'>+140.8 pts · ₹+1,964 realized</span> &nbsp; <span class='dim'>0.5R + 1.5R</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('SENSEX','2026-12-30T12:56:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">W → CE 81900</b>
+<span>SENSEX 1m · STANDARD · 30 Dec 2026, 12:56 PM IST</span></div>
+<div class="row">ENTRY <b>81922.29</b> &nbsp; STOP <b class="red">81898.67</b> &nbsp;
+0.5R <b>81945.91</b> &nbsp; 1R <b>81969.53</b> &nbsp; 1.5R <b>81993.15</b> &nbsp; lot 20</div>
+<div class="row">EXIT <b>81898.67</b> &nbsp; <span style='color:#fb7185'>-23.6 pts · ₹-336 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #4ade80" onclick="selectTrade('SENSEX','2026-12-30T10:12:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#4ade80;color:#0b0e14">CLOSED</span>
+<b style="color:#4ade80">M → PE 82800</b>
+<span>SENSEX 1m · PLATINUM · 30 Dec 2026, 10:12 AM IST</span></div>
+<div class="row">ENTRY <b>82789.32</b> &nbsp; STOP <b class="red">82817.24</b> &nbsp;
+0.5R <b>82761.40</b> &nbsp; 1R <b>82733.49</b> &nbsp; 1.5R <b>82705.58</b> &nbsp; lot 20</div>
+<div class="row">EXIT <b>82705.58</b> &nbsp; <span style='color:#4ade80'>+55.8 pts · ₹+776 realized</span> &nbsp; <span class='dim'>0.5R + 1.5R</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('SENSEX','2026-12-30T11:27:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">M → PE 82200</b>
+<span>SENSEX 1m · PLATINUM · 30 Dec 2026, 11:27 AM IST</span></div>
+<div class="row">ENTRY <b>82186.69</b> &nbsp; STOP <b class="red">82207.67</b> &nbsp;
+0.5R <b>82165.71</b> &nbsp; 1R <b>82144.74</b> &nbsp; 1.5R <b>82123.76</b> &nbsp; lot 20</div>
+<div class="row">EXIT <b>82207.67</b> &nbsp; <span style='color:#fb7185'>+0.0 pts · ₹-6 realized</span> &nbsp; <span class='dim'>0.5R banked, STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #4ade80" onclick="selectTrade('NIFTY','2026-12-30T10:15:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#4ade80;color:#0b0e14">CLOSED</span>
+<b style="color:#4ade80">M → PE 25450</b>
+<span>NIFTY 5m · STANDARD · 30 Dec 2026, 10:15 AM IST</span></div>
+<div class="row">ENTRY <b>25428.05</b> &nbsp; STOP <b class="red">25452.57</b> &nbsp;
+0.5R <b>25403.53</b> &nbsp; 1R <b>25379.00</b> &nbsp; 1.5R <b>25354.47</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25354.47</b> &nbsp; <span style='color:#4ade80'>+49.0 pts · ₹+2,224 realized</span> &nbsp; <span class='dim'>0.5R + 1.5R</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T11:40:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">W → CE 25250</b>
+<span>NIFTY 5m · STANDARD · 30 Dec 2026, 11:40 AM IST</span></div>
+<div class="row">ENTRY <b>25281.70</b> &nbsp; STOP <b class="red">25265.97</b> &nbsp;
+0.5R <b>25297.43</b> &nbsp; 1R <b>25313.15</b> &nbsp; 1.5R <b>25328.88</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25265.97</b> &nbsp; <span style='color:#fb7185'>+0.0 pts · ₹-7 realized</span> &nbsp; <span class='dim'>0.5R banked, STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T13:02:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">M → PE 25150</b>
+<span>NIFTY 1m · STANDARD · 30 Dec 2026, 1:02 PM IST</span></div>
+<div class="row">ENTRY <b>25147.35</b> &nbsp; STOP <b class="red">25156.80</b> &nbsp;
+0.5R <b>25137.90</b> &nbsp; 1R <b>25128.45</b> &nbsp; 1.5R <b>25119.00</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25156.80</b> &nbsp; <span style='color:#fb7185'>-9.4 pts · ₹-435 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T11:45:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">W → CE 25250</b>
+<span>NIFTY 1m · GOLD · 30 Dec 2026, 11:45 AM IST</span></div>
+<div class="row">ENTRY <b>25274.15</b> &nbsp; STOP <b class="red">25267.93</b> &nbsp;
+0.5R <b>25280.38</b> &nbsp; 1R <b>25286.60</b> &nbsp; 1.5R <b>25292.83</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25267.93</b> &nbsp; <span style='color:#fb7185'>-6.2 pts · ₹-290 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T12:27:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">W → CE 25200</b>
+<span>NIFTY 1m · GOLD · 30 Dec 2026, 12:27 PM IST</span></div>
+<div class="row">ENTRY <b>25203.30</b> &nbsp; STOP <b class="red">25196.05</b> &nbsp;
+0.5R <b>25210.55</b> &nbsp; 1R <b>25217.80</b> &nbsp; 1.5R <b>25225.05</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25196.05</b> &nbsp; <span style='color:#fb7185'>-7.2 pts · ₹-335 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T09:52:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">M → PE 25500</b>
+<span>NIFTY 1m · PLATINUM · 30 Dec 2026, 9:52 AM IST</span></div>
+<div class="row">ENTRY <b>25451.65</b> &nbsp; STOP <b class="red">25466.50</b> &nbsp;
+0.5R <b>25436.80</b> &nbsp; 1R <b>25421.95</b> &nbsp; 1.5R <b>25407.10</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25466.50</b> &nbsp; <span style='color:#fb7185'>-14.8 pts · ₹-684 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #4ade80" onclick="selectTrade('NIFTY','2026-12-30T10:12:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#4ade80;color:#0b0e14">CLOSED</span>
+<b style="color:#4ade80">M → PE 25450</b>
+<span>NIFTY 1m · PLATINUM · 30 Dec 2026, 10:12 AM IST</span></div>
+<div class="row">ENTRY <b>25441.30</b> &nbsp; STOP <b class="red">25451.30</b> &nbsp;
+0.5R <b>25431.30</b> &nbsp; 1R <b>25421.30</b> &nbsp; 1.5R <b>25411.30</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25411.30</b> &nbsp; <span style='color:#4ade80'>+20.0 pts · ₹+904 realized</span> &nbsp; <span class='dim'>0.5R + 1.5R</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T11:48:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">W → CE 25250</b>
+<span>NIFTY 1m · PLATINUM · 30 Dec 2026, 11:48 AM IST</span></div>
+<div class="row">ENTRY <b>25292.85</b> &nbsp; STOP <b class="red">25284.20</b> &nbsp;
+0.5R <b>25301.50</b> &nbsp; 1R <b>25310.15</b> &nbsp; 1.5R <b>25318.80</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25284.20</b> &nbsp; <span style='color:#fb7185'>-8.7 pts · ₹-402 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T14:21:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">W → CE 25100</b>
+<span>NIFTY 1m · PLATINUM · 30 Dec 2026, 2:21 PM IST</span></div>
+<div class="row">ENTRY <b>25110.00</b> &nbsp; STOP <b class="red">25099.38</b> &nbsp;
+0.5R <b>25120.62</b> &nbsp; 1R <b>25131.25</b> &nbsp; 1.5R <b>25141.88</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25099.38</b> &nbsp; <span style='color:#fb7185'>+0.0 pts · ₹-6 realized</span> &nbsp; <span class='dim'>0.5R banked, STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #4ade80" onclick="selectTrade('SENSEX','2026-12-30T13:58:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#4ade80;color:#0b0e14">CLOSED</span>
+<b style="color:#4ade80">W → CE 81600</b>
+<span>SENSEX 1m · APEX · 30 Dec 2026, 1:58 PM IST</span></div>
+<div class="row">ENTRY <b>81663.12</b> &nbsp; STOP <b class="red">81653.94</b> &nbsp;
+0.5R <b>81672.30</b> &nbsp; 1R <b>81681.48</b> &nbsp; 1.5R <b>81690.66</b> &nbsp; lot 20</div>
+<div class="row">EXIT <b>81690.66</b> &nbsp; <span style='color:#4ade80'>+18.4 pts · ₹+250 realized</span> &nbsp; <span class='dim'>0.5R + 1.5R</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T13:54:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">M → PE 25100</b>
+<span>NIFTY 1m · GOLD · 30 Dec 2026, 1:54 PM IST</span></div>
+<div class="row">ENTRY <b>25061.35</b> &nbsp; STOP <b class="red">25070.52</b> &nbsp;
+0.5R <b>25052.17</b> &nbsp; 1R <b>25043.00</b> &nbsp; 1.5R <b>25033.83</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25070.52</b> &nbsp; <span style='color:#fb7185'>-9.2 pts · ₹-425 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('SENSEX','2026-12-30T13:50:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">W → CE 81600</b>
+<span>SENSEX 1m · PLATINUM · 30 Dec 2026, 1:50 PM IST</span></div>
+<div class="row">ENTRY <b>81647.96</b> &nbsp; STOP <b class="red">81626.31</b> &nbsp;
+0.5R <b>81669.62</b> &nbsp; 1R <b>81691.27</b> &nbsp; 1.5R <b>81712.93</b> &nbsp; lot 20</div>
+<div class="row">EXIT <b>81626.31</b> &nbsp; <span style='color:#fb7185'>+0.0 pts · ₹-6 realized</span> &nbsp; <span class='dim'>0.5R banked, STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T13:50:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">W → CE 25050</b>
+<span>NIFTY 1m · PLATINUM · 30 Dec 2026, 1:50 PM IST</span></div>
+<div class="row">ENTRY <b>25083.45</b> &nbsp; STOP <b class="red">25074.20</b> &nbsp;
+0.5R <b>25092.70</b> &nbsp; 1R <b>25101.95</b> &nbsp; 1.5R <b>25111.20</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25074.20</b> &nbsp; <span style='color:#fb7185'>-9.2 pts · ₹-428 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('SENSEX','2026-12-30T13:43:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">M → PE 81600</b>
+<span>SENSEX 1m · STANDARD · 30 Dec 2026, 1:43 PM IST</span></div>
+<div class="row">ENTRY <b>81589.56</b> &nbsp; STOP <b class="red">81612.21</b> &nbsp;
+0.5R <b>81566.90</b> &nbsp; 1R <b>81544.25</b> &nbsp; 1.5R <b>81521.59</b> &nbsp; lot 20</div>
+<div class="row">EXIT <b>81612.21</b> &nbsp; <span style='color:#fb7185'>-22.6 pts · ₹-322 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T13:06:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">M → PE 25150</b>
+<span>NIFTY 1m · APEX · 30 Dec 2026, 1:06 PM IST</span></div>
+<div class="row">ENTRY <b>25129.15</b> &nbsp; STOP <b class="red">25137.50</b> &nbsp;
+0.5R <b>25120.80</b> &nbsp; 1R <b>25112.45</b> &nbsp; 1.5R <b>25104.10</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25137.50</b> &nbsp; <span style='color:#fb7185'>-8.3 pts · ₹-386 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #fb7185" onclick="selectTrade('NIFTY','2026-12-30T12:56:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#fb7185;color:#0b0e14">CLOSED</span>
+<b style="color:#fb7185">W → CE 25150</b>
+<span>NIFTY 1m · PLATINUM · 30 Dec 2026, 12:56 PM IST</span></div>
+<div class="row">ENTRY <b>25165.75</b> &nbsp; STOP <b class="red">25158.45</b> &nbsp;
+0.5R <b>25173.05</b> &nbsp; 1R <b>25180.35</b> &nbsp; 1.5R <b>25187.65</b> &nbsp; lot 65</div>
+<div class="row">EXIT <b>25158.45</b> &nbsp; <span style='color:#fb7185'>-7.3 pts · ₹-338 realized</span> &nbsp; <span class='dim'>STOP</span></div>
+
+</div><div class="card" style="border-left:4px solid #4ade80" onclick="selectTrade('SENSEX','2026-12-30T14:39:00+05:30',this)">
+<div class="top"><span class="badge" style="background:#4ade80;color:#0b0e14">CLOSED</span>
+<b style="color:#4ade80">M → PE 81800</b>
+<span>SENSEX 1m · GOLD · 30 Dec 2026, 2:39 PM IST</span></div>
+<div class="row">ENTRY <b>81739.35</b> &nbsp; STOP <b class="red">81767.77</b> &nbsp;
+0.5R <b>81710.93</b> &nbsp; 1R <b>81682.52</b> &nbsp; 1.5R <b>81654.11</b> &nbsp; lot 20</div>
+<div class="row">EXIT <b>81654.11</b> &nbsp; <span style='color:#4ade80'>+56.8 pts · ₹+789 realized</span> &nbsp; <span class='dim'>0.5R + 1.5R</span></div>
 
 </div></body></html>
