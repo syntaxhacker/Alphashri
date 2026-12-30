@@ -361,100 +361,254 @@ def classify_signal(s: dict, d: pd.DataFrame) -> None:
              realized_pnl_rs=round(pts * 0.70 * s['option']['lot'] - costs, 1))
 
 def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> None:
-    live_cards, closed_cards = [], []
-    for s in signals[::-1]:
-        o = s['option']
-        is_live = s.get('status', 'LIVE') == 'LIVE'
-        col = '#38bdf8' if is_live else ('#4ade80' if s.get('realized_pnl_rs', 0) >= 0 else '#fb7185')
-        badge = 'LIVE' if is_live else 'CLOSED'
-        key = (s['symbol'], s.get('tf', '1m'), s['kind'], s['t_breakout'])
-        img = charts.get(key)
-        pnl = s.get('live_pnl_rs', 0.0) if is_live else s.get('realized_pnl_rs', 0.0)
-        pcol = '#4ade80' if pnl >= 0 else '#fb7185'
-        pnl_line = (f"<span style='color:{pcol}'>{s.get('live_pts', 0):+.1f} pts · ₹{pnl:+,.0f} Δ0.70 proxy · {s.get('r_mult', 0):+.1f}R</span> &nbsp; <span class='dim'>{s.get('hits','')}</span>"
-                    if is_live else
-                    f"<span style='color:{pcol}'>{s.get('realized_pts', 0):+.1f} pts · ₹{pnl:+,.0f} Δ0.70 proxy realized</span> &nbsp; <span class='dim'>{html.escape(s.get('exit_reason',''))}</span>")
+    """Render the dense broker-terminal candle pane + trade ledger table."""
+    UP, DOWN, FLAT = '#4ade80', '#fb7185', '#9ba3af'
+
+    def esc(v) -> str:
+        return html.escape(str(v), quote=True)
+
+    def signed_rs(v: float) -> str:
+        return f"₹{v:+,.0f}"
+
+    def premium_of(s: dict) -> tuple[str, str, str]:
         prem = s.get('premium') if isinstance(s.get('premium'), dict) else None
         entry_p = prem.get('entry') if prem else None
         exit_p = prem.get('exit') if prem else None
         ba = (f"real bid/ask ₹{entry_p['bid']:.2f}/{entry_p['ask']:.2f}"
               if entry_p and entry_p.get('bid') is not None and entry_p.get('ask') is not None
               else "real bid/ask unavailable")
-        if prem and prem.get('real_net_rs') is not None and exit_p:
-            rcol = '#4ade80' if prem['real_net_rs'] >= 0 else '#fb7185'
-            real_line = (f"REAL PREMIUM · {ba} · entry ask ₹{entry_p['ask']:.2f} → exit bid ₹{exit_p['fill']:.2f}"
-                         f" · real net <b style='color:{rcol}'>₹{prem['real_net_rs']:+,.0f}</b>")
+        if (prem and prem.get('real_net_rs') is not None and entry_p
+                and entry_p.get('ask') is not None and exit_p):
+            real = signed_rs(prem['real_net_rs'])
+            rcol = UP if prem['real_net_rs'] >= 0 else DOWN
+            head = (f"REAL PREMIUM · {ba} · entry ask ₹{entry_p['ask']:.2f}"
+                    f" → exit bid ₹{exit_p['fill']:.2f}")
+            return real, f"{head} · real net {real}", (
+                f"{head} · real net <b style='color:{rcol}'>{real}</b>")
+        unavailable = f"REAL PREMIUM · {ba} · real premium unavailable"
+        return 'n/a', unavailable, unavailable
+
+    live_rows, closed_rows, real_nets, first_prem_plain, first_prem_html = [], [], [], None, None
+    for s in signals[::-1]:
+        o = s['option']
+        is_live = s.get('status', 'LIVE') == 'LIVE'
+        state = 'LIVE' if is_live else 'CLOSED'
+        pnl = s.get('live_pnl_rs', 0.0) if is_live else s.get('realized_pnl_rs', 0.0)
+        pts = s.get('live_pts', 0.0) if is_live else s.get('realized_pts', 0.0)
+        pcol = UP if pnl >= 0 else DOWN
+        real_rs, prem_detail, prem_html = premium_of(s)
+        if real_rs != 'n/a':
+            real_nets.append(s['premium']['real_net_rs'])
+            rcol = UP if s['premium']['real_net_rs'] >= 0 else DOWN
+            rcol_attr = f' style="color:{rcol}"'
+            real_cell = f'<span style="color:{rcol}">{real_rs}</span>'
+            if first_prem_plain is None:
+                first_prem_plain, first_prem_html = prem_detail, prem_html
         else:
-            real_line = f"REAL PREMIUM · {ba} · <b>real premium unavailable</b>"
-        card = f'''<div class="card" style="border-left:4px solid {col}" onclick="selectTrade('{s['symbol']}','{s['t_breakout']}',this)">
-<div class="top"><span class="badge" style="background:{col};color:#0b0e14">{badge}</span>
-<b style="color:{col}">{s['kind']} → {o['type']} {o['strike']:.0f}</b>
-<span>{s['symbol']} {s.get('tf','1m')} · {html.escape(s['grade'])} · {html.escape(vg.hdt(pd.Timestamp(s['t_breakout'])))}</span></div>
-<div class="row">ENTRY <b>{s['spot']:.2f}</b> &nbsp; STOP <b class="red">{s['stop']:.2f}</b> &nbsp;
-0.5R <b>{s['partial']:.2f}</b> &nbsp; 1R <b>{s['target']:.2f}</b> &nbsp; 1.5R <b>{s['runner']:.2f}</b> &nbsp; lot {o['lot']}</div>
-<div class="row">{'MARK' if is_live else 'EXIT'} <b>{(s.get('spot_now', 0) if is_live else s.get('exit_price', s.get('spot_now', 0))):.2f}</b> &nbsp; {pnl_line}</div>
-<div class="row dim">{real_line}</div>
-{f'<img src="live_charts/{img}" alt="chart"/>' if (is_live and img) else ''}
-</div>'''
-        (live_cards if is_live else closed_cards).append(card)
-    body = (f'<h2 class="live">LIVE — active positions</h2>{"".join(live_cards) if live_cards else "<div class=card dim>None</div>"}'
-            f'<h2 class="closed">CLOSED — today</h2>{"".join(closed_cards) if closed_cards else "<div class=card dim>None</div>"}')
-    HTML_OUT.write_text(f'''<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="60"><title>NIFTY / SENSEX live W/M</title>
-<style>
-body{{background:#0b0e14;color:#e8e8e8;font:13px/1.5 system-ui;margin:16px;max-width:1200px}}
-h1{{font-size:17px;margin:0 0 4px}}
-.dim{{color:#9ba3af;font-size:12px}}
-.card{{background:#13161c;border:1px solid #2c313b;border-radius:6px;padding:10px 12px;margin:10px 0;cursor:pointer}}
-.card.active{{background:#17202b;border-color:#38bdf8}}
-.hint{{font-size:11px;color:#9ba3af;margin:2px 0 8px}}
-.top{{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px}}
-.top span{{color:#9ba3af;font-size:12px}}
-.row{{font-size:12px;color:#9ba3af;margin:3px 0}}
-.row b{{color:#e8e8e8;font-family:ui-monospace,monospace}}
-.red{{color:#fb7185!important}}
-.badge{{font-size:10px;font-weight:700;padding:2px 7px;border-radius:3px;letter-spacing:.4px}}
-h2.live{{font-size:13px;color:#38bdf8;margin:16px 0 6px}}
-h2.closed{{font-size:13px;color:#9ba3af;margin:20px 0 6px}}
-img{{width:100%;height:auto;display:block;margin-top:8px;border-radius:4px}}
-.tvbar{{margin:10px 0 4px}}
-.tvbar button{{background:#13161c;color:#e8e8e8;border:1px solid #2c313b;border-radius:4px;padding:3px 10px;font-size:12px;cursor:pointer}}
-#lc-chart{{height:420px;border:1px solid #2c313b;border-radius:6px;margin-bottom:12px}}
-</style></head><body>
-<h1>NIFTY / SENSEX — W/M → ITM CE / PE</h1>
-<div class="dim">{html.escape(vg.hdt(datetime.now(IST)))} · {html.escape(status.get('feed','standby'))} · refreshes 60s · P&amp;L is index-point proxy (Δ0.70) · advisory only</div>
-<div class="hint">Click a trade card to show only its entry / exit markers on the chart.</div>
-<div class="tvbar"><button onclick="loadSym('NIFTY')">NIFTY</button> <button onclick="loadSym('SENSEX')">SENSEX</button></div>
-<div id="lc-chart"></div>
+            rcol_attr = ''
+            real_cell = '<span class="muted">n/a</span>'
+        sym = esc(s['symbol'])
+        bo = esc(s['t_breakout'])
+        tf = esc(s.get('tf', '1m'))
+        kind = esc(s['kind'])
+        grade = esc(s['grade'])
+        t_ist = esc(vg.hdt(pd.Timestamp(s['t_breakout'])).split(', ')[-1])
+        label = f"{sym} {tf} · {kind} {grade} · {t_ist}"
+        opt = f"{esc(o['type'])} {o['strike']:.0f}"
+        exit_val = s.get('spot_now', 0.0) if is_live else s.get('exit_price', s.get('spot_now', 0.0))
+        note = (f"{s.get('hits', '')} · {s.get('exit_reason', '')}".strip(' ·')
+                if is_live else s.get('exit_reason', ''))
+        badge = ("<span class='badge live'>LIVE</span>" if is_live
+                 else "<span class='badge closed'>CLOSED</span>")
+        row = (
+            f'<tr class="card {"is-live" if is_live else "is-closed"}" data-symbol="{sym}" '
+            f'data-breakout="{bo}" data-status="{state}" data-label="{esc(label)}" '
+            f'data-premium="{esc(prem_detail)}" title="{esc(note)}" '
+            f"onclick=\"selectTrade('{sym}','{bo}',this)\">"
+            f'<td class="c">{badge}</td>'
+            f'<td class="t">{t_ist}</td>'
+            f'<td>{sym} {tf}</td>'
+            f'<td>{kind} · {grade}</td>'
+            f'<td title="lot {o["lot"]} · {esc(o.get("moneyness", ""))}">{opt}</td>'
+            f'<td class="n">{s["spot"]:.2f}</td>'
+            f'<td class="n stop">{s["stop"]:.2f}</td>'
+            f'<td class="n">{s["partial"]:.2f}</td>'
+            f'<td class="n">{s["runner"]:.2f}</td>'
+            f'<td class="n" title="{"MARK" if is_live else "EXIT"}">{exit_val:.2f}</td>'
+            f'<td class="n" style="color:{pcol}">{pts:+.1f}</td>'
+            f'<td class="n" style="color:{pcol}">{signed_rs(pnl)}</td>'
+            f'<td class="n"{rcol_attr} title="{esc(prem_detail)}">{real_cell}</td>'
+            f'</tr>'
+        )
+        (live_rows if is_live else closed_rows).append(row)
+
+    proxy_net = sum((s.get('live_pnl_rs', 0.0) if s.get('status', 'LIVE') == 'LIVE'
+                     else s.get('realized_pnl_rs', 0.0)) for s in signals)
+    proxy_col = UP if proxy_net >= 0 else DOWN
+    if real_nets:
+        real_sum = sum(real_nets)
+        real_agg = (f'REAL NET <b style="color:{UP if real_sum >= 0 else DOWN}">'
+                    f'{signed_rs(real_sum)}</b> · {len(real_nets)} LOGGED')
+    else:
+        real_agg = 'REAL PREMIUM UNAVAILABLE'
+    base_plain = first_prem_plain or 'REAL PREMIUM · real bid/ask unavailable · real premium unavailable'
+    base_prem = first_prem_html or base_plain
+    now = datetime.now(IST)
+    session_open = (now.weekday() < 5
+                    and pd.Timestamp('09:15').time() <= now.time() < pd.Timestamp('15:30').time())
+    default_sym = esc(signals[0]['symbol'] if signals else 'NIFTY')
+    table_body = (
+        f'<tbody><tr class="group"><td colspan="13">LIVE · active positions ({len(live_rows)})</td></tr>'
+        + ''.join(live_rows)
+        + '</tbody>'
+        + f'<tbody><tr class="group"><td colspan="13">CLOSED · today ({len(closed_rows)})</td></tr>'
+        + ''.join(closed_rows)
+        + '</tbody>'
+    )
+    css = '''
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:#0b0e14;color:#e8e8e8;font:12px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-variant-numeric:tabular-nums;overflow:hidden}
+.app{display:flex;flex-direction:column;height:100vh}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:44px;padding:0 16px;background:#13161c;border-bottom:1px solid #2c313b;flex:0 0 auto}
+.brand{display:flex;align-items:center;gap:12px;white-space:nowrap}
+.title{font-size:14px;font-weight:650;letter-spacing:.2px;color:#e8e8e8}
+.tag{font-size:12px;color:#9ba3af;border-left:1px solid #2c313b;padding-left:12px}
+.meta{display:flex;align-items:center;white-space:nowrap}
+.kv{display:flex;align-items:center;gap:6px;padding:0 12px;border-left:1px solid #2c313b;color:#9ba3af}
+.kv:first-child{border-left:0;padding-left:0}
+.kv b{font-weight:600;color:#e8e8e8}
+.dot{display:inline-block;width:6px;height:6px;border-radius:2px;background:#4ade80}
+.dot.closed{background:#9ba3af}
+.panes{display:flex;flex:1;min-height:0}
+.pane{display:flex;flex-direction:column;min-height:0;min-width:0}
+.pane-chart{flex:0 0 36%;background:#0b0e14}
+.pane-ledger{flex:1 1 64%;background:#0b0e14;border-left:1px solid #2c313b}
+.pane-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;padding:0 16px;border-bottom:1px solid #2c313b;background:#13161c;flex:0 0 auto}
+.pane-title{font-size:12px;font-weight:650;letter-spacing:.6px;color:#e8e8e8}
+.hd-info{font-size:12px;color:#9ba3af;display:flex;align-items:center;gap:12px;white-space:nowrap}
+.seg{display:flex;align-items:center}
+button{font-family:inherit;font-size:12px;line-height:1.4;color:#c9d0d9;background:transparent;border:1px solid #2c313b;border-radius:4px;padding:4px 10px;cursor:pointer}
+button:hover{color:#e8e8e8;background:#1f242d}
+button.sym{border-radius:0;border-right:0}
+button.sym:first-child{border-radius:4px 0 0 4px}
+button.sym:last-child{border-radius:0 4px 4px 0;border-right:1px solid #2c313b}
+button.sym.active{background:#1f242d;color:#e8e8e8;border-bottom:2px solid #38bdf8}
+button.clr{padding:4px 8px}
+.legend{display:flex;align-items:center;gap:6px;color:#9ba3af}
+.sw{display:inline-block;width:8px;height:8px;border-radius:2px}
+.chart-meta{display:flex;justify-content:space-between;gap:8px;padding:8px 16px;border-bottom:1px solid #2c313b;color:#9ba3af;font-size:12px;flex:0 0 auto}
+#lc-chart{flex:1 1 auto;min-height:0;width:100%}
+.chart-foot{padding:8px 16px;border-top:1px solid #2c313b;color:#9ba3af;font-size:12px;flex:0 0 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.table-wrap{flex:1 1 auto;min-height:0;overflow:auto}
+table.ledger{border-collapse:collapse;width:100%;min-width:996px;font-size:12px}
+table.ledger thead th{position:sticky;top:0;z-index:2;background:#13161c;color:#9ba3af;font-weight:600;font-size:12px;text-align:left;padding:8px;border-bottom:1px solid #2c313b;white-space:nowrap}
+table.ledger td{padding:8px;white-space:nowrap;border-bottom:1px solid #1e232c;color:#e8e8e8}
+table.ledger tr.card{cursor:pointer}
+table.ledger tr.card:hover td{background:#1a1f28}
+table.ledger tr.card.active td{background:#172532}
+table.ledger tr.card.active td:first-child{border-left:2px solid #38bdf8}
+table.ledger tr.group td{background:#13161c;color:#9ba3af;font-weight:600;letter-spacing:.4px;padding:8px;border-bottom:1px solid #2c313b}
+table.ledger thead th.c,table.ledger td.c{text-align:center}
+table.ledger thead th.n,table.ledger td.n{text-align:right;font-variant-numeric:tabular-nums}
+td.t{font-variant-numeric:tabular-nums;color:#c9d0d9}
+td.stop{color:#fb7185}
+.muted{color:#9ba3af}
+.badge{display:inline-block;font-size:12px;font-weight:600;line-height:16px;padding:1px 6px;border-radius:4px;letter-spacing:.3px}
+.badge.live{color:#38bdf8;background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.35)}
+.badge.closed{color:#c9d0d9;background:#1f242d;border:1px solid #2c313b}
+.ledger-foot{flex:0 0 auto;padding:8px 16px;border-top:1px solid #2c313b;background:#13161c;color:#9ba3af;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+'''
+    HTML_OUT.write_text(f'''<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="60"><title>NIFTY / SENSEX W/M — trade terminal</title>
+<style>{css}</style></head><body>
+<div class="app">
+<header class="topbar">
+  <div class="brand"><span class="title">NIFTY / SENSEX · W/M → ITM CE / PE</span><span class="tag">ADVISORY · NO ORDERS</span></div>
+  <div class="meta">
+    <span class="kv"><i class="dot {'open' if session_open else 'closed'}"></i>{'SESSION OPEN' if session_open else 'SESSION CLOSED'}</span>
+    <span class="kv">FEED <b>{html.escape(status.get('feed', 'standby'))}</b></span>
+    <span class="kv">{html.escape(vg.hdt(now))}</span>
+    <span class="kv">DAY PROXY <b style="color:{proxy_col}">{signed_rs(proxy_net)}</b> · Δ0.70 proxy</span>
+    <span class="kv">{real_agg}</span>
+  </div>
+</header>
+<main class="panes">
+  <section class="pane pane-chart">
+    <div class="pane-hd">
+      <div class="seg">
+        <button class="sym" data-sym="NIFTY" onclick="loadSym('NIFTY')">NIFTY</button>
+        <button class="sym" data-sym="SENSEX" onclick="loadSym('SENSEX')">SENSEX</button>
+      </div>
+      <div class="hd-info"><span class="legend"><i class="sw" style="background:#4ade80"></i>UP <i class="sw" style="background:#fb7185"></i>DOWN <i class="sw" style="background:#38bdf8"></i>ENTRY <i class="sw" style="background:#fb7185"></i>STOP</span><button class="clr" onclick="clearTrade()">ALL MARKERS</button></div>
+    </div>
+    <div class="chart-meta"><span id="sel-label">ALL TRADES · latest signal markers</span><span>5m CANDLES · IST · LIVE / CLOSED MARKERS</span></div>
+    <div id="lc-chart"></div>
+    <div class="chart-foot">CLICK A LEDGER ROW TO ISOLATE ITS ENTRY / EXIT MARKERS · REFRESHES 60S</div>
+  </section>
+  <section class="pane pane-ledger">
+    <div class="pane-hd"><span class="pane-title">TRADE LEDGER</span><span class="hd-info">{len(signals)} TRADES · {len(live_rows)} LIVE / {len(closed_rows)} CLOSED · CLICK ROW TO FILTER CHART</span></div>
+    <div class="table-wrap">
+      <table class="ledger">
+        <thead><tr>
+          <th class="c">Status</th><th>Time (IST)</th><th>Symbol · TF</th><th>Setup</th><th>Option</th>
+          <th class="n">Entry</th><th class="n">Stop</th><th class="n">0.5R</th><th class="n">1.5R</th>
+          <th class="n">Exit</th><th class="n">Pts</th><th class="n">Proxy ₹</th><th class="n">Real ₹</th>
+        </tr></thead>
+        {table_body}
+      </table>
+    </div>
+    <div class="ledger-foot" id="prem-line">{base_prem}</div>
+  </section>
+</main>
+</div>
 <script src="lc.js"></script>
 <script>
+var basePrem = {json.dumps(base_plain, ensure_ascii=False)};
+var defaultSym = '{default_sym}';
 var chart = LightweightCharts.createChart('lc-chart', {{
-  layout: {{ background: {{ color: '#0b0e14' }}, textColor: '#9ba3af' }},
-  grid: {{ vertLines: {{ color: '#2c313b' }}, horzLines: {{ color: '#2c313b' }} }},
+  autoSize: true,
+  layout: {{ background: {{ color: '#0b0e14' }}, textColor: '#9ba3af', fontFamily: 'system-ui, sans-serif', fontSize: 12 }},
+  grid: {{ vertLines: {{ color: '#1e232c' }}, horzLines: {{ color: '#1e232c' }} }},
+  crosshair: {{ vertLine: {{ color: '#4b5563' }}, horzLine: {{ color: '#4b5563' }} }},
   rightPriceScale: {{ borderColor: '#2c313b' }},
-  timeScale: {{ borderColor: '#2c313b', timeVisible: true, secondsVisible: false }},
-  localization: {{ timeFormatter: v => new Date(v * 1000).toLocaleString('en-IN', {{ timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }}) }}
+  timeScale: {{ borderColor: '#2c313b', timeVisible: false, secondsVisible: false, rightOffset: 16 }},
+  localization: {{ timeFormatter: v => new Date(v * 1000).toLocaleString('en-IN', {{ timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }}) + ' IST' }}
 }});
-var series = chart.addSeries(LightweightCharts.CandlestickSeries, {{ upColor: '#e8f4ff', downColor: '#5b86b0', borderColor: '#8aa6c1', wickUpColor: '#e8f4ff', wickDownColor: '#5b86b0' }});
+var series = chart.addSeries(LightweightCharts.CandlestickSeries, {{ upColor: '#4ade80', downColor: '#fb7185', borderVisible: false, wickUpColor: '#4ade80', wickDownColor: '#fb7185' }});
 var mk = null, selSym = null, selBo = null;
+function syncSymButtons(sym) {{
+  document.querySelectorAll('button.sym').forEach(b => b.classList.toggle('active', b.dataset.sym === sym));
+}}
 function selectTrade(sym, bo, el) {{
   selSym = sym; selBo = bo;
   document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
   el.classList.add('active');
+  document.getElementById('sel-label').textContent = 'SELECTED · ' + (el.dataset.label || bo);
+  document.getElementById('prem-line').textContent = el.dataset.premium || basePrem;
+  syncSymButtons(sym);
   loadSym(sym);
 }}
+function clearTrade() {{
+  selBo = null;
+  document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
+  document.getElementById('sel-label').textContent = 'ALL TRADES · latest signal markers';
+  document.getElementById('prem-line').textContent = basePrem;
+  loadSym(selSym || defaultSym);
+}}
 function loadSym(sym) {{
+  selSym = sym; syncSymButtons(sym);
   fetch('live_data/' + sym + '.json').then(r => r.json()).then(d => {{
     series.setData(d.candles);
     var sigs = d.signals || [];
     var s = sigs.find(x => x.t_breakout === selBo) || sigs[sigs.length - 1];
     var markers = s ? (s.markers || []) : [];
     if (mk) mk.setMarkers(markers); else mk = LightweightCharts.createSeriesMarkers(series, markers);
-    chart.timeScale().fitContent();
+    var n = d.candles ? d.candles.length : 1;
+    chart.timeScale().setVisibleLogicalRange({{ from: -Math.ceil(n * 0.03), to: n + Math.ceil(n * 0.40) }});
   }});
 }}
-loadSym('{html.escape(signals[0]['symbol'] if signals else 'NIFTY')}');
-</script>
-{body}</body></html>''', encoding='utf-8')
+loadSym(defaultSym);
+</script></body></html>''', encoding='utf-8')
 
 def export_live_data(signals: list[dict], frames_map: dict) -> None:
     """Export our Upstox 5m candles + per-trade markers for the Lightweight chart."""
