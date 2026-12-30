@@ -1,0 +1,1422 @@
+{
+  "status": {
+    "updated": "2026-12-30T12:15:30.269987+05:30",
+    "feed": "upstox (live)"
+  },
+  "signals": [
+    {
+      "symbol": "NIFTY",
+      "tf": "1m",
+      "kind": "M",
+      "grade": "PLATINUM",
+      "t_breakout": "2026-12-30T09:52:00+05:30",
+      "spot": 25458.35,
+      "spot_now": 25225.2,
+      "source": "upstox (live)",
+      "neckline": 25452.0,
+      "base": 25481.7,
+      "depth": 29.700000000000728,
+      "depth_atr": 1.9462396160812467,
+      "body_atr": 1.2221336309734045,
+      "margin_atr": 0.003164091197885819,
+      "impulse": 1.0016835011505165,
+      "range_atr": 1.4459896774547691,
+      "partial": 25443.5,
+      "target": 25428.649999999998,
+      "runner": 25413.799999999996,
+      "stop": 25473.199999999997,
+      "option": {
+        "type": "PE",
+        "strike": 25500.0,
+        "lot": 65,
+        "step": 50,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": 233.15,
+      "live_pnl_rs": 10593.4,
+      "r_mult": 7.85,
+      "hits": "0.5R \u2713 1R \u2713 1.5R \u2713",
+      "status": "CLOSED",
+      "exit_reason": "STOP",
+      "realized_pts": -14.85,
+      "realized_pnl_rs": -683.4,
+      "markers": [
+        {
+          "time": 1798604520,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "ENTRY 25458.35 PE 25500"
+        },
+        {
+          "time": 1798604700,
+          "position": "belowBar",
+          "color": "#fb7185",
+          "shape": "arrowUp",
+          "text": "STOP 25473.20"
+        },
+        {
+          "time": 1798605000,
+          "position": "aboveBar",
+          "color": "#22d3ee",
+          "shape": "arrowDown",
+          "text": "0.5R 25443.50"
+        },
+        {
+          "time": 1798605600,
+          "position": "belowBar",
+          "color": "#fde047",
+          "shape": "arrowUp",
+          "text": "1R 25428.65"
+        },
+        {
+          "time": 1798606500,
+          "position": "aboveBar",
+          "color": "#4ade80",
+          "shape": "arrowDown",
+          "text": "1.5R 25413.80"
+        }
+      ]
+    },
+    {
+      "symbol": "NIFTY",
+      "tf": "5m",
+      "kind": "W",
+      "grade": "STANDARD",
+      "t_breakout": "2026-12-30T11:40:00+05:30",
+      "spot": 25272.9,
+      "spot_now": 25225.2,
+      "source": "upstox (live)",
+      "neckline": 25272.25,
+      "base": 25240.8,
+      "depth": 31.450000000000728,
+      "depth_atr": 1.1360941440588048,
+      "body_atr": 0.7766621334583064,
+      "margin_atr": 0.3067221021626763,
+      "impulse": 1.2702702691509566,
+      "range_atr": 1.013987184796691,
+      "partial": 25288.625,
+      "target": 25304.350000000002,
+      "runner": 25320.075000000004,
+      "stop": 25257.175000000003,
+      "option": {
+        "type": "CE",
+        "strike": 25250.0,
+        "lot": 65,
+        "step": 50,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": -47.7,
+      "live_pnl_rs": -2175.8,
+      "r_mult": -1.52,
+      "hits": "0.5R \u2713 1R 1.5R",
+      "status": "CLOSED",
+      "exit_reason": "STOP",
+      "realized_pts": -15.72,
+      "realized_pnl_rs": -721.8,
+      "markers": [
+        {
+          "time": 1798611000,
+          "position": "belowBar",
+          "color": "#4ade80",
+          "shape": "arrowUp",
+          "text": "ENTRY 25272.90 CE 25250"
+        },
+        {
+          "time": 1798611000,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "STOP 25257.18"
+        },
+        {
+          "time": 1798611300,
+          "position": "belowBar",
+          "color": "#22d3ee",
+          "shape": "arrowUp",
+          "text": "0.5R 25288.62"
+        }
+      ]
+    },
+    {
+      "symbol": "NIFTY",
+      "tf": "5m",
+      "kind": "M",
+      "grade": "STANDARD",
+      "t_breakout": "2026-12-30T10:15:00+05:30",
+      "spot": 25423.25,
+      "spot_now": 25225.2,
+      "source": "upstox (live)",
+      "neckline": 25435.7,
+      "base": 25484.75,
+      "depth": 49.04999999999927,
+      "depth_atr": 1.6120054928908585,
+      "body_atr": 0.027934855636305173,
+      "margin_atr": 0.2432226148680892,
+      "impulse": 0.6901121300596967,
+      "range_atr": 0.7296678446042676,
+      "partial": 25398.725,
+      "target": 25374.2,
+      "runner": 25349.675000000003,
+      "stop": 25447.775,
+      "option": {
+        "type": "PE",
+        "strike": 25450.0,
+        "lot": 65,
+        "step": 50,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": 198.05,
+      "live_pnl_rs": 8998.4,
+      "r_mult": 4.04,
+      "hits": "0.5R \u2713 1R \u2713 1.5R \u2713",
+      "status": "CLOSED",
+      "exit_reason": "0.5R + 1.5R",
+      "realized_pts": 49.05,
+      "realized_pnl_rs": 2223.2,
+      "markers": [
+        {
+          "time": 1798605900,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "ENTRY 25423.25 PE 25450"
+        },
+        {
+          "time": 1798606800,
+          "position": "aboveBar",
+          "color": "#22d3ee",
+          "shape": "arrowDown",
+          "text": "0.5R 25398.72"
+        },
+        {
+          "time": 1798607400,
+          "position": "belowBar",
+          "color": "#fde047",
+          "shape": "arrowUp",
+          "text": "1R 25374.20"
+        },
+        {
+          "time": 1798608000,
+          "position": "aboveBar",
+          "color": "#4ade80",
+          "shape": "arrowDown",
+          "text": "1.5R 25349.68"
+        }
+      ]
+    },
+    {
+      "symbol": "SENSEX",
+      "tf": "1m",
+      "kind": "M",
+      "grade": "PLATINUM",
+      "t_breakout": "2026-12-30T11:27:00+05:30",
+      "spot": 82162.13,
+      "spot_now": 82117.89,
+      "source": "upstox (live)",
+      "neckline": 82186.9,
+      "base": 82228.85,
+      "depth": 41.95000000001164,
+      "depth_atr": 1.4170897872567365,
+      "body_atr": 1.139752310418032,
+      "margin_atr": 0.05662079956865644,
+      "impulse": 0.904648390282379,
+      "range_atr": 1.403737626303677,
+      "partial": 82141.155,
+      "target": 82120.18,
+      "runner": 82099.20499999999,
+      "stop": 82183.10500000001,
+      "option": {
+        "type": "PE",
+        "strike": 82200.0,
+        "lot": 20,
+        "step": 100,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": 44.24,
+      "live_pnl_rs": 612.9,
+      "r_mult": 1.05,
+      "hits": "0.5R \u2713 1R \u2713 1.5R \u2713",
+      "status": "CLOSED",
+      "exit_reason": "STOP",
+      "realized_pts": -20.98,
+      "realized_pnl_rs": -299.5,
+      "markers": [
+        {
+          "time": 1798610220,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "ENTRY 82162.13 PE 82200"
+        },
+        {
+          "time": 1798610400,
+          "position": "belowBar",
+          "color": "#fb7185",
+          "shape": "arrowUp",
+          "text": "STOP 82183.11"
+        },
+        {
+          "time": 1798612800,
+          "position": "aboveBar",
+          "color": "#22d3ee",
+          "shape": "arrowDown",
+          "text": "0.5R 82141.15"
+        },
+        {
+          "time": 1798612800,
+          "position": "belowBar",
+          "color": "#fde047",
+          "shape": "arrowUp",
+          "text": "1R 82120.18"
+        },
+        {
+          "time": 1798612800,
+          "position": "aboveBar",
+          "color": "#4ade80",
+          "shape": "arrowDown",
+          "text": "1.5R 82099.20"
+        }
+      ]
+    },
+    {
+      "symbol": "SENSEX",
+      "tf": "1m",
+      "kind": "M",
+      "grade": "PLATINUM",
+      "t_breakout": "2026-12-30T10:12:00+05:30",
+      "spot": 82785.14,
+      "spot_now": 82117.89,
+      "source": "upstox (live)",
+      "neckline": 82790.36,
+      "base": 82846.19,
+      "depth": 55.830000000001746,
+      "depth_atr": 1.637844455782952,
+      "body_atr": 1.4723878423024823,
+      "margin_atr": 0.10841733952228035,
+      "impulse": 1.0709296070372563,
+      "range_atr": 1.8200971544012885,
+      "partial": 82757.225,
+      "target": 82729.31,
+      "runner": 82701.39499999999,
+      "stop": 82813.055,
+      "option": {
+        "type": "PE",
+        "strike": 82800.0,
+        "lot": 20,
+        "step": 100,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": 667.25,
+      "live_pnl_rs": 9329.9,
+      "r_mult": 11.95,
+      "hits": "0.5R \u2713 1R \u2713 1.5R \u2713",
+      "status": "CLOSED",
+      "exit_reason": "STOP",
+      "realized_pts": -27.91,
+      "realized_pnl_rs": -396.1,
+      "markers": [
+        {
+          "time": 1798605720,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "ENTRY 82785.14 PE 82800"
+        },
+        {
+          "time": 1798605900,
+          "position": "aboveBar",
+          "color": "#22d3ee",
+          "shape": "arrowDown",
+          "text": "0.5R 82757.23"
+        },
+        {
+          "time": 1798605900,
+          "position": "belowBar",
+          "color": "#fde047",
+          "shape": "arrowUp",
+          "text": "1R 82729.31"
+        },
+        {
+          "time": 1798606200,
+          "position": "aboveBar",
+          "color": "#4ade80",
+          "shape": "arrowDown",
+          "text": "1.5R 82701.39"
+        }
+      ]
+    },
+    {
+      "symbol": "SENSEX",
+      "tf": "5m",
+      "kind": "M",
+      "grade": "STANDARD",
+      "t_breakout": "2026-12-30T10:15:00+05:30",
+      "spot": 82711.73,
+      "spot_now": 82117.89,
+      "source": "upstox (live)",
+      "neckline": 82760.39,
+      "base": 82901.21,
+      "depth": 140.82000000000698,
+      "depth_atr": 1.4959651801350986,
+      "body_atr": 0.030594941903109192,
+      "margin_atr": 0.15556135817178485,
+      "impulse": 0.711475642197012,
+      "range_atr": 0.7709962518980702,
+      "partial": 82641.31999999999,
+      "target": 82570.90999999999,
+      "runner": 82500.49999999999,
+      "stop": 82782.14,
+      "option": {
+        "type": "PE",
+        "strike": 82800.0,
+        "lot": 20,
+        "step": 100,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": 593.84,
+      "live_pnl_rs": 8301.3,
+      "r_mult": 4.22,
+      "hits": "0.5R \u2713 1R \u2713 1.5R \u2713",
+      "status": "CLOSED",
+      "exit_reason": "0.5R + 1.5R",
+      "realized_pts": 140.82,
+      "realized_pnl_rs": 1963.1,
+      "markers": [
+        {
+          "time": 1798605900,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "ENTRY 82711.73 PE 82800"
+        },
+        {
+          "time": 1798606800,
+          "position": "aboveBar",
+          "color": "#22d3ee",
+          "shape": "arrowDown",
+          "text": "0.5R 82641.32"
+        },
+        {
+          "time": 1798607400,
+          "position": "belowBar",
+          "color": "#fde047",
+          "shape": "arrowUp",
+          "text": "1R 82570.91"
+        },
+        {
+          "time": 1798608300,
+          "position": "aboveBar",
+          "color": "#4ade80",
+          "shape": "arrowDown",
+          "text": "1.5R 82500.50"
+        }
+      ]
+    },
+    {
+      "symbol": "NIFTY",
+      "tf": "1m",
+      "kind": "W",
+      "grade": "PLATINUM",
+      "t_breakout": "2026-12-30T11:48:00+05:30",
+      "spot": 25292.7,
+      "spot_now": 25225.2,
+      "source": "upstox (live)",
+      "neckline": 25284.7,
+      "base": 25267.4,
+      "depth": 17.299999999999272,
+      "depth_atr": 1.6479242951419615,
+      "body_atr": 1.3907337982125576,
+      "margin_atr": 0.7333456103805158,
+      "impulse": 1.462427744742592,
+      "range_atr": 1.4896082710854226,
+      "partial": 25301.35,
+      "target": 25310.0,
+      "runner": 25318.65,
+      "stop": 25284.050000000003,
+      "option": {
+        "type": "CE",
+        "strike": 25250.0,
+        "lot": 65,
+        "step": 50,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": -67.5,
+      "live_pnl_rs": -3077.5,
+      "r_mult": -3.9,
+      "hits": "0.5R 1R 1.5R",
+      "status": "CLOSED",
+      "exit_reason": "STOP",
+      "realized_pts": -8.65,
+      "realized_pnl_rs": -401.5,
+      "markers": [
+        {
+          "time": 1798611480,
+          "position": "belowBar",
+          "color": "#4ade80",
+          "shape": "arrowUp",
+          "text": "ENTRY 25292.70 CE 25250"
+        },
+        {
+          "time": 1798611600,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "STOP 25284.05"
+        }
+      ]
+    },
+    {
+      "symbol": "NIFTY",
+      "tf": "1m",
+      "kind": "W",
+      "grade": "GOLD",
+      "t_breakout": "2026-12-30T11:45:00+05:30",
+      "spot": 25272.9,
+      "spot_now": 25225.2,
+      "source": "upstox (live)",
+      "neckline": 25269.05,
+      "base": 25256.6,
+      "depth": 12.450000000000728,
+      "depth_atr": 1.1872576094681473,
+      "body_atr": 0.6913749131440614,
+      "margin_atr": 0.5095281673694272,
+      "impulse": 0.5622489955052895,
+      "range_atr": 1.1370026697776987,
+      "partial": 25279.125,
+      "target": 25285.350000000002,
+      "runner": 25291.575000000004,
+      "stop": 25266.675000000003,
+      "option": {
+        "type": "CE",
+        "strike": 25250.0,
+        "lot": 65,
+        "step": 50,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": -47.7,
+      "live_pnl_rs": -2175.8,
+      "r_mult": -3.83,
+      "hits": "0.5R \u2713 1R \u2713 1.5R \u2713",
+      "status": "CLOSED",
+      "exit_reason": "0.5R + 1.5R",
+      "realized_pts": 12.45,
+      "realized_pnl_rs": 559.3,
+      "markers": [
+        {
+          "time": 1798611300,
+          "position": "belowBar",
+          "color": "#4ade80",
+          "shape": "arrowUp",
+          "text": "ENTRY 25272.90 CE 25250"
+        },
+        {
+          "time": 1798611300,
+          "position": "belowBar",
+          "color": "#22d3ee",
+          "shape": "arrowUp",
+          "text": "0.5R 25279.12"
+        },
+        {
+          "time": 1798611300,
+          "position": "aboveBar",
+          "color": "#fde047",
+          "shape": "arrowDown",
+          "text": "1R 25285.35"
+        },
+        {
+          "time": 1798611300,
+          "position": "belowBar",
+          "color": "#4ade80",
+          "shape": "arrowUp",
+          "text": "1.5R 25291.58"
+        },
+        {
+          "time": 1798611600,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "STOP 25266.68"
+        }
+      ]
+    },
+    {
+      "symbol": "NIFTY",
+      "tf": "1m",
+      "kind": "M",
+      "grade": "GOLD",
+      "t_breakout": "2026-12-30T10:13:00+05:30",
+      "spot": 25427.25,
+      "spot_now": 25225.2,
+      "source": "upstox (live)",
+      "neckline": 25439.75,
+      "base": 25462.3,
+      "depth": 22.549999999999272,
+      "depth_atr": 1.9424103444154424,
+      "body_atr": 0.21103793098977386,
+      "margin_atr": 0.07623263582374526,
+      "impulse": 1.0399113076596154,
+      "range_atr": 0.5802150615466412,
+      "partial": 25415.975,
+      "target": 25404.7,
+      "runner": 25393.425000000003,
+      "stop": 25438.525,
+      "option": {
+        "type": "PE",
+        "strike": 25450.0,
+        "lot": 65,
+        "step": 50,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": 202.05,
+      "live_pnl_rs": 9180.6,
+      "r_mult": 8.96,
+      "hits": "0.5R \u2713 1R \u2713 1.5R \u2713",
+      "status": "CLOSED",
+      "exit_reason": "STOP",
+      "realized_pts": -11.28,
+      "realized_pnl_rs": -519.5,
+      "markers": [
+        {
+          "time": 1798605780,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "ENTRY 25427.25 PE 25450"
+        },
+        {
+          "time": 1798605900,
+          "position": "belowBar",
+          "color": "#fb7185",
+          "shape": "arrowUp",
+          "text": "STOP 25438.53"
+        },
+        {
+          "time": 1798606200,
+          "position": "aboveBar",
+          "color": "#22d3ee",
+          "shape": "arrowDown",
+          "text": "0.5R 25415.97"
+        },
+        {
+          "time": 1798606800,
+          "position": "belowBar",
+          "color": "#fde047",
+          "shape": "arrowUp",
+          "text": "1R 25404.70"
+        },
+        {
+          "time": 1798606800,
+          "position": "aboveBar",
+          "color": "#4ade80",
+          "shape": "arrowDown",
+          "text": "1.5R 25393.43"
+        }
+      ]
+    },
+    {
+      "symbol": "NIFTY",
+      "tf": "1m",
+      "kind": "M",
+      "grade": "GOLD",
+      "t_breakout": "2026-12-30T09:48:00+05:30",
+      "spot": 25470.4,
+      "spot_now": 25225.2,
+      "source": "upstox (live)",
+      "neckline": 25471.4,
+      "base": 25496.3,
+      "depth": 24.899999999997817,
+      "depth_atr": 1.7512609270002846,
+      "body_atr": 0.8439811696387653,
+      "margin_atr": 0.2643632647415702,
+      "impulse": 1.1526104411018248,
+      "range_atr": 1.140936195199435,
+      "partial": 25457.950000000004,
+      "target": 25445.500000000004,
+      "runner": 25433.050000000003,
+      "stop": 25482.85,
+      "option": {
+        "type": "PE",
+        "strike": 25500.0,
+        "lot": 65,
+        "step": 50,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": 245.2,
+      "live_pnl_rs": 11142.2,
+      "r_mult": 9.85,
+      "hits": "0.5R \u2713 1R \u2713 1.5R \u2713",
+      "status": "CLOSED",
+      "exit_reason": "STOP",
+      "realized_pts": -12.45,
+      "realized_pnl_rs": -573.4,
+      "markers": [
+        {
+          "time": 1798604280,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "ENTRY 25470.40 PE 25500"
+        },
+        {
+          "time": 1798604400,
+          "position": "aboveBar",
+          "color": "#22d3ee",
+          "shape": "arrowDown",
+          "text": "0.5R 25457.95"
+        },
+        {
+          "time": 1798604700,
+          "position": "belowBar",
+          "color": "#fb7185",
+          "shape": "arrowUp",
+          "text": "STOP 25482.85"
+        },
+        {
+          "time": 1798604700,
+          "position": "belowBar",
+          "color": "#fde047",
+          "shape": "arrowUp",
+          "text": "1R 25445.50"
+        },
+        {
+          "time": 1798605600,
+          "position": "aboveBar",
+          "color": "#4ade80",
+          "shape": "arrowDown",
+          "text": "1.5R 25433.05"
+        }
+      ]
+    },
+    {
+      "symbol": "NIFTY",
+      "tf": "1m",
+      "kind": "M",
+      "grade": "STANDARD",
+      "t_breakout": "2026-12-30T11:36:00+05:30",
+      "spot": 25244.75,
+      "spot_now": 25225.2,
+      "source": "upstox (live)",
+      "neckline": 25250.85,
+      "base": 25263.55,
+      "depth": 12.700000000000728,
+      "depth_atr": 1.2297055884770154,
+      "body_atr": 0.6729491212532017,
+      "margin_atr": 0.30276031198633685,
+      "impulse": 0.8425196843491584,
+      "range_atr": 1.095703986236816,
+      "partial": 25238.4,
+      "target": 25232.05,
+      "runner": 25225.699999999997,
+      "stop": 25251.1,
+      "option": {
+        "type": "PE",
+        "strike": 25250.0,
+        "lot": 65,
+        "step": 50,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": 19.55,
+      "live_pnl_rs": 883.4,
+      "r_mult": 1.54,
+      "hits": "0.5R \u2713 1R \u2713 1.5R \u2713",
+      "status": "CLOSED",
+      "exit_reason": "STOP",
+      "realized_pts": -6.35,
+      "realized_pnl_rs": -294.3,
+      "markers": [
+        {
+          "time": 1798610760,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "ENTRY 25244.75 PE 25250"
+        },
+        {
+          "time": 1798611000,
+          "position": "belowBar",
+          "color": "#fb7185",
+          "shape": "arrowUp",
+          "text": "STOP 25251.10"
+        },
+        {
+          "time": 1798612800,
+          "position": "aboveBar",
+          "color": "#22d3ee",
+          "shape": "arrowDown",
+          "text": "0.5R 25238.40"
+        },
+        {
+          "time": 1798612800,
+          "position": "belowBar",
+          "color": "#fde047",
+          "shape": "arrowUp",
+          "text": "1R 25232.05"
+        },
+        {
+          "time": 1798612800,
+          "position": "aboveBar",
+          "color": "#4ade80",
+          "shape": "arrowDown",
+          "text": "1.5R 25225.70"
+        }
+      ]
+    },
+    {
+      "symbol": "NIFTY",
+      "tf": "1m",
+      "kind": "M",
+      "grade": "STANDARD",
+      "t_breakout": "2026-12-30T11:27:00+05:30",
+      "spot": 25243.35,
+      "spot_now": 25225.2,
+      "source": "upstox (live)",
+      "neckline": 25256.6,
+      "base": 25272.25,
+      "depth": 15.650000000001455,
+      "depth_atr": 1.3813805712897813,
+      "body_atr": 0.5781496959710045,
+      "margin_atr": 0.24157099814875208,
+      "impulse": 0.9648562293554505,
+      "range_atr": 0.9617260492344369,
+      "partial": 25235.524999999998,
+      "target": 25227.699999999997,
+      "runner": 25219.874999999996,
+      "stop": 25251.175,
+      "option": {
+        "type": "PE",
+        "strike": 25250.0,
+        "lot": 65,
+        "step": 50,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": 18.15,
+      "live_pnl_rs": 819.6,
+      "r_mult": 1.16,
+      "hits": "0.5R \u2713 1R \u2713 1.5R \u2713",
+      "status": "CLOSED",
+      "exit_reason": "STOP",
+      "realized_pts": -7.83,
+      "realized_pnl_rs": -361.5,
+      "markers": [
+        {
+          "time": 1798610220,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "ENTRY 25243.35 PE 25250"
+        },
+        {
+          "time": 1798610400,
+          "position": "belowBar",
+          "color": "#fb7185",
+          "shape": "arrowUp",
+          "text": "STOP 25251.17"
+        },
+        {
+          "time": 1798612800,
+          "position": "aboveBar",
+          "color": "#22d3ee",
+          "shape": "arrowDown",
+          "text": "0.5R 25235.52"
+        },
+        {
+          "time": 1798612800,
+          "position": "belowBar",
+          "color": "#fde047",
+          "shape": "arrowUp",
+          "text": "1R 25227.70"
+        },
+        {
+          "time": 1798612800,
+          "position": "aboveBar",
+          "color": "#4ade80",
+          "shape": "arrowDown",
+          "text": "1.5R 25219.87"
+        }
+      ]
+    },
+    {
+      "symbol": "NIFTY",
+      "tf": "1m",
+      "kind": "W",
+      "grade": "STANDARD",
+      "t_breakout": "2026-12-30T10:10:00+05:30",
+      "spot": 25455.65,
+      "spot_now": 25225.2,
+      "source": "upstox (live)",
+      "neckline": 25450.85,
+      "base": 25435.7,
+      "depth": 15.149999999997817,
+      "depth_atr": 1.2653612833459122,
+      "body_atr": 0.7433475525928767,
+      "margin_atr": 0.32867081753533256,
+      "impulse": 0.9867986791051929,
+      "range_atr": 1.06711304394528,
+      "partial": 25463.225,
+      "target": 25470.8,
+      "runner": 25478.375,
+      "stop": 25448.075000000004,
+      "option": {
+        "type": "CE",
+        "strike": 25450.0,
+        "lot": 65,
+        "step": 50,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": -230.45,
+      "live_pnl_rs": -10487.7,
+      "r_mult": -15.21,
+      "hits": "0.5R 1R 1.5R",
+      "status": "CLOSED",
+      "exit_reason": "STOP",
+      "realized_pts": -7.57,
+      "realized_pnl_rs": -350.1,
+      "markers": [
+        {
+          "time": 1798605600,
+          "position": "belowBar",
+          "color": "#4ade80",
+          "shape": "arrowUp",
+          "text": "ENTRY 25455.65 CE 25450"
+        },
+        {
+          "time": 1798605600,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "STOP 25448.08"
+        }
+      ]
+    },
+    {
+      "symbol": "SENSEX",
+      "tf": "1m",
+      "kind": "M",
+      "grade": "PLATINUM",
+      "t_breakout": "2026-12-30T09:52:00+05:30",
+      "spot": 82810.22,
+      "spot_now": 82117.89,
+      "source": "upstox (live)",
+      "neckline": 82813.7,
+      "base": 82896.07,
+      "depth": 82.3700000000099,
+      "depth_atr": 1.952800376236029,
+      "body_atr": 1.2783173034676536,
+      "margin_atr": 0.07549481420314695,
+      "impulse": 0.9896807084659519,
+      "range_atr": 1.5683877617331947,
+      "partial": 82769.035,
+      "target": 82727.84999999999,
+      "runner": 82686.66499999998,
+      "stop": 82851.405,
+      "option": {
+        "type": "PE",
+        "strike": 82900.0,
+        "lot": 20,
+        "step": 100,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": 692.33,
+      "live_pnl_rs": 9679.2,
+      "r_mult": 8.41,
+      "hits": "0.5R \u2713 1R \u2713 1.5R \u2713",
+      "status": "CLOSED",
+      "exit_reason": "STOP",
+      "realized_pts": -41.18,
+      "realized_pnl_rs": -583.4,
+      "markers": [
+        {
+          "time": 1798604520,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "ENTRY 82810.22 PE 82900"
+        },
+        {
+          "time": 1798604700,
+          "position": "belowBar",
+          "color": "#fb7185",
+          "shape": "arrowUp",
+          "text": "STOP 82851.40"
+        },
+        {
+          "time": 1798605000,
+          "position": "aboveBar",
+          "color": "#22d3ee",
+          "shape": "arrowDown",
+          "text": "0.5R 82769.04"
+        },
+        {
+          "time": 1798605900,
+          "position": "belowBar",
+          "color": "#fde047",
+          "shape": "arrowUp",
+          "text": "1R 82727.85"
+        },
+        {
+          "time": 1798606500,
+          "position": "aboveBar",
+          "color": "#4ade80",
+          "shape": "arrowDown",
+          "text": "1.5R 82686.66"
+        }
+      ]
+    },
+    {
+      "symbol": "SENSEX",
+      "tf": "1m",
+      "kind": "W",
+      "grade": "GOLD",
+      "t_breakout": "2026-12-30T11:46:00+05:30",
+      "spot": 82264.3,
+      "spot_now": 82117.89,
+      "source": "upstox (live)",
+      "neckline": 82223.12,
+      "base": 82186.9,
+      "depth": 36.220000000001164,
+      "depth_atr": 1.2421065484419662,
+      "body_atr": 0.1580925231451685,
+      "margin_atr": 1.4324491595604072,
+      "impulse": 0.983986746888119,
+      "range_atr": 0.539032678287333,
+      "partial": 82282.41,
+      "target": 82300.52,
+      "runner": 82318.63,
+      "stop": 82246.19,
+      "option": {
+        "type": "CE",
+        "strike": 82200.0,
+        "lot": 20,
+        "step": 100,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": -146.41,
+      "live_pnl_rs": -2055.0,
+      "r_mult": -4.04,
+      "hits": "0.5R \u2713 1R \u2713 1.5R \u2713",
+      "status": "CLOSED",
+      "exit_reason": "0.5R + 1.5R",
+      "realized_pts": 36.22,
+      "realized_pnl_rs": 500.2,
+      "markers": [
+        {
+          "time": 1798611360,
+          "position": "belowBar",
+          "color": "#4ade80",
+          "shape": "arrowUp",
+          "text": "ENTRY 82264.30 CE 82200"
+        },
+        {
+          "time": 1798611600,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "STOP 82246.19"
+        },
+        {
+          "time": 1798611600,
+          "position": "belowBar",
+          "color": "#22d3ee",
+          "shape": "arrowUp",
+          "text": "0.5R 82282.41"
+        },
+        {
+          "time": 1798611600,
+          "position": "aboveBar",
+          "color": "#fde047",
+          "shape": "arrowDown",
+          "text": "1R 82300.52"
+        },
+        {
+          "time": 1798611600,
+          "position": "belowBar",
+          "color": "#4ade80",
+          "shape": "arrowUp",
+          "text": "1.5R 82318.63"
+        }
+      ]
+    },
+    {
+      "symbol": "SENSEX",
+      "tf": "1m",
+      "kind": "M",
+      "grade": "GOLD",
+      "t_breakout": "2026-12-30T09:50:00+05:30",
+      "spot": 82864.07,
+      "spot_now": 82117.89,
+      "source": "upstox (live)",
+      "neckline": 82828.74,
+      "base": 82896.19,
+      "depth": 67.44999999999709,
+      "depth_atr": 1.549517430381959,
+      "body_atr": 0.6448473576102556,
+      "margin_atr": 0.09010087348583849,
+      "impulse": 1.0538176420689165,
+      "range_atr": 1.0089808559767006,
+      "partial": 82830.345,
+      "target": 82796.62000000001,
+      "runner": 82762.89500000002,
+      "stop": 82897.79500000001,
+      "option": {
+        "type": "PE",
+        "strike": 82900.0,
+        "lot": 20,
+        "step": 100,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": 746.18,
+      "live_pnl_rs": 10433.8,
+      "r_mult": 11.06,
+      "hits": "0.5R \u2713 1R \u2713 1.5R \u2713",
+      "status": "CLOSED",
+      "exit_reason": "0.5R + 1.5R",
+      "realized_pts": 67.45,
+      "realized_pnl_rs": 937.7,
+      "markers": [
+        {
+          "time": 1798604400,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "ENTRY 82864.07 PE 82900"
+        },
+        {
+          "time": 1798604400,
+          "position": "aboveBar",
+          "color": "#22d3ee",
+          "shape": "arrowDown",
+          "text": "0.5R 82830.35"
+        },
+        {
+          "time": 1798604700,
+          "position": "belowBar",
+          "color": "#fde047",
+          "shape": "arrowUp",
+          "text": "1R 82796.62"
+        },
+        {
+          "time": 1798605000,
+          "position": "aboveBar",
+          "color": "#4ade80",
+          "shape": "arrowDown",
+          "text": "1.5R 82762.90"
+        }
+      ]
+    },
+    {
+      "symbol": "SENSEX",
+      "tf": "1m",
+      "kind": "M",
+      "grade": "GOLD",
+      "t_breakout": "2026-12-30T09:48:00+05:30",
+      "spot": 82854.39,
+      "spot_now": 82117.89,
+      "source": "upstox (live)",
+      "neckline": 82865.53,
+      "base": 82940.27,
+      "depth": 74.74000000000524,
+      "depth_atr": 1.8086103795142445,
+      "body_atr": 0.9701256370713762,
+      "margin_atr": 0.0181678681127299,
+      "impulse": 1.0100347867046295,
+      "range_atr": 1.2608500470235255,
+      "partial": 82817.01999999999,
+      "target": 82779.65,
+      "runner": 82742.28,
+      "stop": 82891.76000000001,
+      "option": {
+        "type": "PE",
+        "strike": 82900.0,
+        "lot": 20,
+        "step": 100,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": 736.5,
+      "live_pnl_rs": 10298.2,
+      "r_mult": 9.85,
+      "hits": "0.5R \u2713 1R \u2713 1.5R \u2713",
+      "status": "CLOSED",
+      "exit_reason": "STOP",
+      "realized_pts": -37.37,
+      "realized_pnl_rs": -529.1,
+      "markers": [
+        {
+          "time": 1798604280,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "ENTRY 82854.39 PE 82900"
+        },
+        {
+          "time": 1798604400,
+          "position": "belowBar",
+          "color": "#fb7185",
+          "shape": "arrowUp",
+          "text": "STOP 82891.76"
+        },
+        {
+          "time": 1798604400,
+          "position": "aboveBar",
+          "color": "#22d3ee",
+          "shape": "arrowDown",
+          "text": "0.5R 82817.02"
+        },
+        {
+          "time": 1798605000,
+          "position": "belowBar",
+          "color": "#fde047",
+          "shape": "arrowUp",
+          "text": "1R 82779.65"
+        },
+        {
+          "time": 1798605600,
+          "position": "aboveBar",
+          "color": "#4ade80",
+          "shape": "arrowDown",
+          "text": "1.5R 82742.28"
+        }
+      ]
+    },
+    {
+      "symbol": "SENSEX",
+      "tf": "1m",
+      "kind": "W",
+      "grade": "STANDARD",
+      "t_breakout": "2026-12-30T10:10:00+05:30",
+      "spot": 82838.33,
+      "spot_now": 82117.89,
+      "source": "upstox (live)",
+      "neckline": 82812.38,
+      "base": 82786.4,
+      "depth": 25.980000000010477,
+      "depth_atr": 0.735169199409282,
+      "body_atr": 0.735735149524004,
+      "margin_atr": 0.3228355771748189,
+      "impulse": 1.3575827541636494,
+      "range_atr": 0.7573438382787245,
+      "partial": 82851.32,
+      "target": 82864.31000000001,
+      "runner": 82877.30000000002,
+      "stop": 82825.34,
+      "option": {
+        "type": "CE",
+        "strike": 82800.0,
+        "lot": 20,
+        "step": 100,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": -720.44,
+      "live_pnl_rs": -10088.6,
+      "r_mult": -27.73,
+      "hits": "0.5R 1R 1.5R",
+      "status": "CLOSED",
+      "exit_reason": "STOP",
+      "realized_pts": -12.99,
+      "realized_pnl_rs": -187.8,
+      "markers": [
+        {
+          "time": 1798605600,
+          "position": "belowBar",
+          "color": "#4ade80",
+          "shape": "arrowUp",
+          "text": "ENTRY 82838.33 CE 82800"
+        },
+        {
+          "time": 1798605600,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "STOP 82825.34"
+        }
+      ]
+    },
+    {
+      "symbol": "NIFTY",
+      "tf": "1m",
+      "kind": "M",
+      "grade": "GOLD",
+      "t_breakout": "2026-12-30T09:50:00+05:30",
+      "spot": 25469.9,
+      "spot_now": 25225.2,
+      "source": "upstox (live)",
+      "neckline": 25462.65,
+      "base": 25484.75,
+      "depth": 22.099999999998545,
+      "depth_atr": 1.3258135401565765,
+      "body_atr": 0.7828898958843211,
+      "margin_atr": 0.3946889917307297,
+      "impulse": 1.2375565602772787,
+      "range_atr": 1.3710249186433618,
+      "partial": 25458.850000000002,
+      "target": 25447.800000000003,
+      "runner": 25436.750000000004,
+      "stop": 25480.95,
+      "option": {
+        "type": "PE",
+        "strike": 25500.0,
+        "lot": 65,
+        "step": 50,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": 244.7,
+      "live_pnl_rs": 11119.4,
+      "r_mult": 11.07,
+      "hits": "0.5R \u2713 1R \u2713 1.5R \u2713",
+      "status": "CLOSED",
+      "exit_reason": "TIME EXIT 60m",
+      "realized_pts": 244.7,
+      "realized_pnl_rs": 11119.4,
+      "markers": [
+        {
+          "time": 1798604400,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "ENTRY 25469.90 PE 25500"
+        },
+        {
+          "time": 1798604400,
+          "position": "belowBar",
+          "color": "#fb7185",
+          "shape": "arrowUp",
+          "text": "STOP 25480.95"
+        },
+        {
+          "time": 1798604400,
+          "position": "aboveBar",
+          "color": "#22d3ee",
+          "shape": "arrowDown",
+          "text": "0.5R 25458.85"
+        },
+        {
+          "time": 1798604700,
+          "position": "belowBar",
+          "color": "#fde047",
+          "shape": "arrowUp",
+          "text": "1R 25447.80"
+        },
+        {
+          "time": 1798605000,
+          "position": "aboveBar",
+          "color": "#4ade80",
+          "shape": "arrowDown",
+          "text": "1.5R 25436.75"
+        }
+      ]
+    },
+    {
+      "symbol": "SENSEX",
+      "tf": "1m",
+      "kind": "W",
+      "grade": "STANDARD",
+      "t_breakout": "2026-12-30T10:11:00+05:30",
+      "spot": 82786.4,
+      "spot_now": 82117.89,
+      "source": "upstox (live)",
+      "neckline": 82827.68,
+      "base": 82760.39,
+      "depth": 67.2899999999936,
+      "depth_atr": 1.7535866879468287,
+      "body_atr": 0.3763083931335815,
+      "margin_atr": 0.3124313712001109,
+      "impulse": 1.1582701732876686,
+      "range_atr": 0.8519255417508289,
+      "partial": 82820.04499999998,
+      "target": 82853.68999999999,
+      "runner": 82887.33499999999,
+      "stop": 82752.755,
+      "option": {
+        "type": "CE",
+        "strike": 82700.0,
+        "lot": 20,
+        "step": 100,
+        "moneyness": "ITM (1 step)",
+        "note": "Nearest exchange strike step ITM; confirm live premium/expiry >=7 DTE before any trade."
+      },
+      "edge_confluence": false,
+      "apex_confluence": false,
+      "live_pts": -668.51,
+      "live_pnl_rs": -9361.9,
+      "r_mult": -9.93,
+      "hits": "0.5R \u2713 1R 1.5R",
+      "status": "CLOSED",
+      "exit_reason": "TIME EXIT 60m",
+      "realized_pts": -668.51,
+      "realized_pnl_rs": -9361.9,
+      "markers": [
+        {
+          "time": 1798605660,
+          "position": "belowBar",
+          "color": "#4ade80",
+          "shape": "arrowUp",
+          "text": "ENTRY 82786.40 CE 82700"
+        },
+        {
+          "time": 1798605900,
+          "position": "aboveBar",
+          "color": "#fb7185",
+          "shape": "arrowDown",
+          "text": "STOP 82752.76"
+        }
+      ]
+    }
+  ]
+}

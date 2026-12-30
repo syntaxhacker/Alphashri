@@ -1,0 +1,5148 @@
+[
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "10m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T00:20:00+00:00",
+    "decision_ist": "2026-12-29 05:50 IST",
+    "decision_et": "2026-12-28 19:20 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "10m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.9,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28183.25,
+    "target": 28121.5,
+    "stop": 28232.2459,
+    "rr": 1.26,
+    "depth": 61.75,
+    "depth_pct": 0.21993691819921635,
+    "a1": {
+      "t": "2026-12-28T23:20:00+00:00",
+      "price": 28236.25,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T00:00:00+00:00",
+      "price": 28245.0,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-28T23:40:00+00:00",
+      "price": 28183.25,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-28T23:20:00+00:00",
+        "price": 28236.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-28T23:40:00+00:00",
+        "price": 28183.25,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T00:00:00+00:00",
+        "price": 28245.0,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.824e+04/2.824e+04 (0.03% apart), neckline 2.818e+04, legs 2/2 bars",
+    "bars_ago": 13
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "10m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T03:10:00+00:00",
+    "decision_ist": "2026-12-29 08:40 IST",
+    "decision_et": "2026-12-28 22:10 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "10m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.8,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28212.25,
+    "target": 28296.5,
+    "stop": 28161.1334,
+    "rr": 1.648,
+    "depth": 84.25,
+    "depth_pct": 0.300016782301226,
+    "a1": {
+      "t": "2026-12-29T01:00:00+00:00",
+      "price": 28128.0,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T02:10:00+00:00",
+      "price": 28143.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T01:50:00+00:00",
+      "price": 28212.25,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T01:00:00+00:00",
+        "price": 28128.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T01:50:00+00:00",
+        "price": 28212.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T02:10:00+00:00",
+        "price": 28143.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.813e+04/2.814e+04 (0.06% apart), neckline 2.821e+04, legs 5/2 bars",
+    "bars_ago": 2
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "10m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T09:00:00+00:00",
+    "decision_ist": "2026-12-29 14:30 IST",
+    "decision_et": "2026-12-29 04:00 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "10m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.9,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28195.75,
+    "target": 28128.25,
+    "stop": 28235.3814,
+    "rr": 1.703,
+    "depth": 67.5,
+    "depth_pct": 0.239999470450341,
+    "a1": {
+      "t": "2026-12-29T03:40:00+00:00",
+      "price": 28259.75,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T07:20:00+00:00",
+      "price": 28263.25,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T04:20:00+00:00",
+      "price": 28195.75,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T03:40:00+00:00",
+        "price": 28259.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T04:20:00+00:00",
+        "price": 28195.75,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T07:20:00+00:00",
+        "price": 28263.25,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.826e+04/2.826e+04 (0.01% apart), neckline 2.82e+04, legs 4/18 bars",
+    "bars_ago": 0
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "15m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T09:00:00+00:00",
+    "decision_ist": "2026-12-29 14:30 IST",
+    "decision_et": "2026-12-29 04:00 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "15m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.9,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28195.75,
+    "target": 28128.25,
+    "stop": 28245.3489,
+    "rr": 1.361,
+    "depth": 67.5,
+    "depth_pct": 0.24013606387222378,
+    "a1": {
+      "t": "2026-12-29T03:30:00+00:00",
+      "price": 28259.75,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T07:15:00+00:00",
+      "price": 28263.25,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T04:15:00+00:00",
+      "price": 28195.75,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T03:30:00+00:00",
+        "price": 28259.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T04:15:00+00:00",
+        "price": 28195.75,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T07:15:00+00:00",
+        "price": 28263.25,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.826e+04/2.826e+04 (0.01% apart), neckline 2.82e+04, legs 3/12 bars",
+    "bars_ago": 0
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "15m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T14:30:00+00:00",
+    "decision_ist": "2026-12-29 20:00 IST",
+    "decision_et": "2026-12-29 09:30 ET",
+    "min_depth_pct": null,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "15m",
+      "min_bars": 60
+    },
+    "confidence": 89.5,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28151.0,
+    "target": 28237.5,
+    "stop": 28092.0662,
+    "rr": 1.468,
+    "depth": 86.5,
+    "depth_pct": 0.3076345631171833,
+    "a1": {
+      "t": "2026-12-29T12:00:00+00:00",
+      "price": 28064.5,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T13:30:00+00:00",
+      "price": 28095.75,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T13:00:00+00:00",
+      "price": 28151.0,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T12:00:00+00:00",
+        "price": 28064.5,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T13:00:00+00:00",
+        "price": 28151.0,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T13:30:00+00:00",
+        "price": 28095.75,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.806e+04/2.81e+04 (0.11% apart), neckline 2.815e+04, legs 4/2 bars",
+    "bars_ago": 0
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "1h",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T18:00:00+00:00",
+    "decision_ist": "2026-12-29 23:30 IST",
+    "decision_et": "2026-12-29 13:00 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "1h",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.2,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28064.5,
+    "target": 27865.75,
+    "stop": 28179.066,
+    "rr": 1.735,
+    "depth": 198.75,
+    "depth_pct": 0.7090239329572425,
+    "a1": {
+      "t": "2026-12-29T07:00:00+00:00",
+      "price": 28263.25,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T14:00:00+00:00",
+      "price": 28212.5,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T12:00:00+00:00",
+      "price": 28064.5,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T07:00:00+00:00",
+        "price": 28263.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T12:00:00+00:00",
+        "price": 28064.5,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T14:00:00+00:00",
+        "price": 28212.5,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.826e+04/2.821e+04 (0.18% apart), neckline 2.806e+04, legs 5/2 bars",
+    "bars_ago": 0
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-28T23:22:00+00:00",
+    "decision_ist": "2026-12-29 04:52 IST",
+    "decision_et": "2026-12-28 18:22 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28213.0,
+    "target": 28268.0,
+    "stop": 28197.5141,
+    "rr": 3.552,
+    "depth": 55.0,
+    "depth_pct": 0.19524748843281045,
+    "a1": {
+      "t": "2026-12-28T21:00:00+00:00",
+      "price": 28172.0,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-28T23:03:00+00:00",
+      "price": 28158.0,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-28T23:00:00+00:00",
+      "price": 28213.0,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-28T21:00:00+00:00",
+        "price": 28172.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-28T23:00:00+00:00",
+        "price": 28213.0,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-28T23:03:00+00:00",
+        "price": 28158.0,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.817e+04/2.816e+04 (0.05% apart), neckline 2.821e+04, legs 60/3 bars",
+    "bars_ago": 18
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "1m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T00:15:00+00:00",
+    "decision_ist": "2026-12-29 05:45 IST",
+    "decision_et": "2026-12-28 19:15 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.9,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28183.25,
+    "target": 28121.5,
+    "stop": 28200.5609,
+    "rr": 3.567,
+    "depth": 61.75,
+    "depth_pct": 0.21912254924903954,
+    "a1": {
+      "t": "2026-12-28T23:23:00+00:00",
+      "price": 28236.25,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T00:06:00+00:00",
+      "price": 28245.0,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-28T23:49:00+00:00",
+      "price": 28183.25,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-28T23:23:00+00:00",
+        "price": 28236.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-28T23:49:00+00:00",
+        "price": 28183.25,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T00:06:00+00:00",
+        "price": 28245.0,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.824e+04/2.824e+04 (0.03% apart), neckline 2.818e+04, legs 26/17 bars",
+    "bars_ago": 5
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T01:49:00+00:00",
+    "decision_ist": "2026-12-29 07:19 IST",
+    "decision_et": "2026-12-28 20:49 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.6,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28183.75,
+    "target": 28239.5,
+    "stop": 28167.129,
+    "rr": 3.354,
+    "depth": 55.75,
+    "depth_pct": 0.19776312216401234,
+    "a1": {
+      "t": "2026-12-29T01:09:00+00:00",
+      "price": 28128.0,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T01:30:00+00:00",
+      "price": 28153.0,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T01:16:00+00:00",
+      "price": 28183.75,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T01:09:00+00:00",
+        "price": 28128.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T01:16:00+00:00",
+        "price": 28183.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T01:30:00+00:00",
+        "price": 28153.0,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.813e+04/2.815e+04 (0.09% apart), neckline 2.818e+04, legs 7/14 bars",
+    "bars_ago": 31
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "1m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T02:07:00+00:00",
+    "decision_ist": "2026-12-29 07:37 IST",
+    "decision_et": "2026-12-28 21:07 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.6,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28153.0,
+    "target": 28097.25,
+    "stop": 28171.2405,
+    "rr": 3.056,
+    "depth": 55.75,
+    "depth_pct": 0.1977258083901947,
+    "a1": {
+      "t": "2026-12-29T01:16:00+00:00",
+      "price": 28183.75,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T01:51:00+00:00",
+      "price": 28208.75,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T01:30:00+00:00",
+      "price": 28153.0,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T01:16:00+00:00",
+        "price": 28183.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T01:30:00+00:00",
+        "price": 28153.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T01:51:00+00:00",
+        "price": 28208.75,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.818e+04/2.821e+04 (0.09% apart), neckline 2.815e+04, legs 14/21 bars",
+    "bars_ago": 93
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T02:37:00+00:00",
+    "decision_ist": "2026-12-29 08:07 IST",
+    "decision_et": "2026-12-28 21:37 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28212.25,
+    "target": 28296.5,
+    "stop": 28192.2029,
+    "rr": 4.203,
+    "depth": 84.25,
+    "depth_pct": 0.29886673452899054,
+    "a1": {
+      "t": "2026-12-29T01:09:00+00:00",
+      "price": 28128.0,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T02:10:00+00:00",
+      "price": 28143.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T01:57:00+00:00",
+      "price": 28212.25,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T01:09:00+00:00",
+        "price": 28128.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T01:57:00+00:00",
+        "price": 28212.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T02:10:00+00:00",
+        "price": 28143.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.813e+04/2.814e+04 (0.05% apart), neckline 2.821e+04, legs 48/13 bars",
+    "bars_ago": 3
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T07:17:00+00:00",
+    "decision_ist": "2026-12-29 12:47 IST",
+    "decision_et": "2026-12-29 02:17 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.8,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28249.25,
+    "target": 28302.75,
+    "stop": 28238.3401,
+    "rr": 4.904,
+    "depth": 53.5,
+    "depth_pct": 0.18953890743005822,
+    "a1": {
+      "t": "2026-12-29T04:21:00+00:00",
+      "price": 28195.75,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T07:01:00+00:00",
+      "price": 28210.75,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T06:23:00+00:00",
+      "price": 28249.25,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T04:21:00+00:00",
+        "price": 28195.75,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T06:23:00+00:00",
+        "price": 28249.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T07:01:00+00:00",
+        "price": 28210.75,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.82e+04/2.821e+04 (0.05% apart), neckline 2.825e+04, legs 112/38 bars",
+    "bars_ago": 13
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "1m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T07:58:00+00:00",
+    "decision_ist": "2026-12-29 13:28 IST",
+    "decision_et": "2026-12-29 02:58 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28210.75,
+    "target": 28158.25,
+    "stop": 28221.7655,
+    "rr": 4.766,
+    "depth": 52.5,
+    "depth_pct": 0.18599474816799755,
+    "a1": {
+      "t": "2026-12-29T06:23:00+00:00",
+      "price": 28249.25,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T07:26:00+00:00",
+      "price": 28263.25,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T07:01:00+00:00",
+      "price": 28210.75,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T06:23:00+00:00",
+        "price": 28249.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T07:01:00+00:00",
+        "price": 28210.75,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T07:26:00+00:00",
+        "price": 28263.25,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.825e+04/2.826e+04 (0.05% apart), neckline 2.821e+04, legs 38/25 bars",
+    "bars_ago": 12
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T12:40:00+00:00",
+    "decision_ist": "2026-12-29 18:10 IST",
+    "decision_et": "2026-12-29 07:40 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28116.75,
+    "target": 28169.0,
+    "stop": 28106.4678,
+    "rr": 5.082,
+    "depth": 52.25,
+    "depth_pct": 0.18575319414516994,
+    "a1": {
+      "t": "2026-12-29T11:17:00+00:00",
+      "price": 28080.0,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T12:01:00+00:00",
+      "price": 28064.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T11:37:00+00:00",
+      "price": 28116.75,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T11:17:00+00:00",
+        "price": 28080.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T11:37:00+00:00",
+        "price": 28116.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T12:01:00+00:00",
+        "price": 28064.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.808e+04/2.806e+04 (0.06% apart), neckline 2.812e+04, legs 20/24 bars",
+    "bars_ago": 10
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T13:03:00+00:00",
+    "decision_ist": "2026-12-29 18:33 IST",
+    "decision_et": "2026-12-29 08:03 ET",
+    "min_depth_pct": null,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "1m",
+      "min_bars": 60
+    },
+    "confidence": 89.7,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28137.5,
+    "target": 28196.75,
+    "stop": 28127.3164,
+    "rr": 5.818,
+    "depth": 59.25,
+    "depth_pct": 0.21069826153922713,
+    "a1": {
+      "t": "2026-12-29T10:12:00+00:00",
+      "price": 28096.5,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T11:54:00+00:00",
+      "price": 28078.25,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T10:49:00+00:00",
+      "price": 28137.5,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T10:12:00+00:00",
+        "price": 28096.5,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T10:49:00+00:00",
+        "price": 28137.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T11:54:00+00:00",
+        "price": 28078.25,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.81e+04/2.808e+04 (0.06% apart), neckline 2.814e+04, legs 37/65 bars",
+    "bars_ago": 7
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "1m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T14:46:00+00:00",
+    "decision_ist": "2026-12-29 20:16 IST",
+    "decision_et": "2026-12-29 09:46 ET",
+    "min_depth_pct": null,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "1m",
+      "min_bars": 60
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28151.5,
+    "target": 28091.25,
+    "stop": 28184.8711,
+    "rr": 1.805,
+    "depth": 60.25,
+    "depth_pct": 0.2142751150628855,
+    "a1": {
+      "t": "2026-12-29T14:32:00+00:00",
+      "price": 28195.75,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T14:38:00+00:00",
+      "price": 28211.75,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T14:34:00+00:00",
+      "price": 28151.5,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T14:32:00+00:00",
+        "price": 28195.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T14:34:00+00:00",
+        "price": 28151.5,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T14:38:00+00:00",
+        "price": 28211.75,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.82e+04/2.821e+04 (0.06% apart), neckline 2.815e+04, legs 2/4 bars",
+    "bars_ago": 4
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T15:17:00+00:00",
+    "decision_ist": "2026-12-29 20:47 IST",
+    "decision_et": "2026-12-29 10:17 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.8,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28175.25,
+    "target": 28233.0,
+    "stop": 28147.1687,
+    "rr": 2.057,
+    "depth": 57.75,
+    "depth_pct": 0.20548088067733333,
+    "a1": {
+      "t": "2026-12-29T15:00:00+00:00",
+      "price": 28130.5,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T15:11:00+00:00",
+      "price": 28117.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T15:04:00+00:00",
+      "price": 28175.25,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T15:00:00+00:00",
+        "price": 28130.5,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T15:04:00+00:00",
+        "price": 28175.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T15:11:00+00:00",
+        "price": 28117.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.813e+04/2.812e+04 (0.05% apart), neckline 2.818e+04, legs 4/7 bars",
+    "bars_ago": 233
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T15:38:00+00:00",
+    "decision_ist": "2026-12-29 21:08 IST",
+    "decision_et": "2026-12-29 10:38 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.9,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28187.75,
+    "target": 28258.0,
+    "stop": 28164.575,
+    "rr": 3.031,
+    "depth": 70.25,
+    "depth_pct": 0.2497225815392358,
+    "a1": {
+      "t": "2026-12-29T14:54:00+00:00",
+      "price": 28126.25,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T15:11:00+00:00",
+      "price": 28117.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T14:58:00+00:00",
+      "price": 28187.75,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T14:54:00+00:00",
+        "price": 28126.25,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T14:58:00+00:00",
+        "price": 28187.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T15:11:00+00:00",
+        "price": 28117.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.813e+04/2.812e+04 (0.03% apart), neckline 2.819e+04, legs 4/13 bars",
+    "bars_ago": 12
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "1m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T16:10:00+00:00",
+    "decision_ist": "2026-12-29 21:40 IST",
+    "decision_et": "2026-12-29 11:10 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.8,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28127.5,
+    "target": 28048.0,
+    "stop": 28148.6605,
+    "rr": 3.757,
+    "depth": 79.5,
+    "depth_pct": 0.2827514463595998,
+    "a1": {
+      "t": "2026-12-29T15:18:00+00:00",
+      "price": 28191.0,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T15:39:00+00:00",
+      "price": 28207.0,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T15:22:00+00:00",
+      "price": 28127.5,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T15:18:00+00:00",
+        "price": 28191.0,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T15:22:00+00:00",
+        "price": 28127.5,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T15:39:00+00:00",
+        "price": 28207.0,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.819e+04/2.821e+04 (0.06% apart), neckline 2.813e+04, legs 4/17 bars",
+    "bars_ago": 160
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "1m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T16:32:00+00:00",
+    "decision_ist": "2026-12-29 22:02 IST",
+    "decision_et": "2026-12-29 11:32 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.9,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28117.5,
+    "target": 28023.25,
+    "stop": 28135.6909,
+    "rr": 5.181,
+    "depth": 94.25,
+    "depth_pct": 0.334906374817268,
+    "a1": {
+      "t": "2026-12-29T14:38:00+00:00",
+      "price": 28211.75,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T15:39:00+00:00",
+      "price": 28207.0,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T15:11:00+00:00",
+      "price": 28117.5,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T14:38:00+00:00",
+        "price": 28211.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T15:11:00+00:00",
+        "price": 28117.5,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T15:39:00+00:00",
+        "price": 28207.0,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.821e+04/2.821e+04 (0.02% apart), neckline 2.812e+04, legs 33/28 bars",
+    "bars_ago": 18
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "30m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T09:30:00+00:00",
+    "decision_ist": "2026-12-29 15:00 IST",
+    "decision_et": "2026-12-29 04:30 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "30m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.8,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28128.0,
+    "target": 27996.25,
+    "stop": 28206.963,
+    "rr": 1.669,
+    "depth": 131.75,
+    "depth_pct": 0.4685573930648717,
+    "a1": {
+      "t": "2026-12-29T00:00:00+00:00",
+      "price": 28245.0,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T03:30:00+00:00",
+      "price": 28259.75,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T01:00:00+00:00",
+      "price": 28128.0,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T00:00:00+00:00",
+        "price": 28245.0,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T01:00:00+00:00",
+        "price": 28128.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T03:30:00+00:00",
+        "price": 28259.75,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.824e+04/2.826e+04 (0.05% apart), neckline 2.813e+04, legs 2/5 bars",
+    "bars_ago": 0
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "3m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T00:27:00+00:00",
+    "decision_ist": "2026-12-29 05:57 IST",
+    "decision_et": "2026-12-28 19:27 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.9,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28183.25,
+    "target": 28121.5,
+    "stop": 28210.1488,
+    "rr": 2.296,
+    "depth": 61.75,
+    "depth_pct": 0.21957749982625643,
+    "a1": {
+      "t": "2026-12-28T23:21:00+00:00",
+      "price": 28236.25,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T00:06:00+00:00",
+      "price": 28245.0,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-28T23:48:00+00:00",
+      "price": 28183.25,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-28T23:21:00+00:00",
+        "price": 28236.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-28T23:48:00+00:00",
+        "price": 28183.25,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T00:06:00+00:00",
+        "price": 28245.0,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.824e+04/2.824e+04 (0.03% apart), neckline 2.818e+04, legs 9/6 bars",
+    "bars_ago": 3
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "3m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T01:48:00+00:00",
+    "decision_ist": "2026-12-29 07:18 IST",
+    "decision_et": "2026-12-28 20:48 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.6,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28183.75,
+    "target": 28239.5,
+    "stop": 28154.5276,
+    "rr": 1.908,
+    "depth": 55.75,
+    "depth_pct": 0.19811354557131827,
+    "a1": {
+      "t": "2026-12-29T01:09:00+00:00",
+      "price": 28128.0,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T01:30:00+00:00",
+      "price": 28153.0,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T01:15:00+00:00",
+      "price": 28183.75,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T01:09:00+00:00",
+        "price": 28128.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T01:15:00+00:00",
+        "price": 28183.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T01:30:00+00:00",
+        "price": 28153.0,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.813e+04/2.815e+04 (0.09% apart), neckline 2.818e+04, legs 2/5 bars",
+    "bars_ago": 0
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "3m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T02:42:00+00:00",
+    "decision_ist": "2026-12-29 08:12 IST",
+    "decision_et": "2026-12-28 21:42 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.8,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28212.25,
+    "target": 28296.5,
+    "stop": 28181.8507,
+    "rr": 2.771,
+    "depth": 84.25,
+    "depth_pct": 0.2991736857818463,
+    "a1": {
+      "t": "2026-12-29T01:09:00+00:00",
+      "price": 28128.0,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T02:09:00+00:00",
+      "price": 28143.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T01:57:00+00:00",
+      "price": 28212.25,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T01:09:00+00:00",
+        "price": 28128.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T01:57:00+00:00",
+        "price": 28212.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T02:09:00+00:00",
+        "price": 28143.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.813e+04/2.814e+04 (0.06% apart), neckline 2.821e+04, legs 16/4 bars",
+    "bars_ago": 6
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "3m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T07:15:00+00:00",
+    "decision_ist": "2026-12-29 12:45 IST",
+    "decision_et": "2026-12-29 02:15 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28249.25,
+    "target": 28302.75,
+    "stop": 28232.6689,
+    "rr": 3.227,
+    "depth": 53.5,
+    "depth_pct": 0.1896702433908852,
+    "a1": {
+      "t": "2026-12-29T04:21:00+00:00",
+      "price": 28195.75,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T07:00:00+00:00",
+      "price": 28210.75,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T06:21:00+00:00",
+      "price": 28249.25,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T04:21:00+00:00",
+        "price": 28195.75,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T06:21:00+00:00",
+        "price": 28249.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T07:00:00+00:00",
+        "price": 28210.75,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.82e+04/2.821e+04 (0.05% apart), neckline 2.825e+04, legs 37/13 bars",
+    "bars_ago": 54
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "3m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T07:57:00+00:00",
+    "decision_ist": "2026-12-29 13:27 IST",
+    "decision_et": "2026-12-29 02:57 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28210.75,
+    "target": 28158.25,
+    "stop": 28228.8437,
+    "rr": 2.902,
+    "depth": 52.5,
+    "depth_pct": 0.18609601790751895,
+    "a1": {
+      "t": "2026-12-29T06:21:00+00:00",
+      "price": 28249.25,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T07:24:00+00:00",
+      "price": 28263.25,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T07:00:00+00:00",
+      "price": 28210.75,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T06:21:00+00:00",
+        "price": 28249.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T07:00:00+00:00",
+        "price": 28210.75,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T07:24:00+00:00",
+        "price": 28263.25,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.825e+04/2.826e+04 (0.05% apart), neckline 2.821e+04, legs 13/8 bars",
+    "bars_ago": 8
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "3m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T09:03:00+00:00",
+    "decision_ist": "2026-12-29 14:33 IST",
+    "decision_et": "2026-12-29 04:03 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.9,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28195.75,
+    "target": 28128.25,
+    "stop": 28217.3653,
+    "rr": 3.123,
+    "depth": 67.5,
+    "depth_pct": 0.2392577106635502,
+    "a1": {
+      "t": "2026-12-29T03:39:00+00:00",
+      "price": 28259.75,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T07:24:00+00:00",
+      "price": 28263.25,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T04:21:00+00:00",
+      "price": 28195.75,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T03:39:00+00:00",
+        "price": 28259.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T04:21:00+00:00",
+        "price": 28195.75,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T07:24:00+00:00",
+        "price": 28263.25,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.826e+04/2.826e+04 (0.01% apart), neckline 2.82e+04, legs 14/58 bars",
+    "bars_ago": 2
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "3m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T12:39:00+00:00",
+    "decision_ist": "2026-12-29 18:09 IST",
+    "decision_et": "2026-12-29 07:39 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28116.75,
+    "target": 28169.0,
+    "stop": 28098.7916,
+    "rr": 2.909,
+    "depth": 52.25,
+    "depth_pct": 0.18541316148678133,
+    "a1": {
+      "t": "2026-12-29T11:15:00+00:00",
+      "price": 28080.0,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T12:00:00+00:00",
+      "price": 28064.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T11:36:00+00:00",
+      "price": 28116.75,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T11:15:00+00:00",
+        "price": 28080.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T11:36:00+00:00",
+        "price": 28116.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T12:00:00+00:00",
+        "price": 28064.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.808e+04/2.806e+04 (0.06% apart), neckline 2.812e+04, legs 7/8 bars",
+    "bars_ago": 2
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "3m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T13:03:00+00:00",
+    "decision_ist": "2026-12-29 18:33 IST",
+    "decision_et": "2026-12-29 08:03 ET",
+    "min_depth_pct": null,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "3m",
+      "min_bars": 60
+    },
+    "confidence": 89.7,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28137.5,
+    "target": 28198.0,
+    "stop": 28120.2187,
+    "rr": 3.501,
+    "depth": 60.5,
+    "depth_pct": 0.2147244331374479,
+    "a1": {
+      "t": "2026-12-29T10:12:00+00:00",
+      "price": 28096.5,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T11:48:00+00:00",
+      "price": 28077.0,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T10:48:00+00:00",
+      "price": 28137.5,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T10:12:00+00:00",
+        "price": 28096.5,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T10:48:00+00:00",
+        "price": 28137.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T11:48:00+00:00",
+        "price": 28077.0,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.81e+04/2.808e+04 (0.07% apart), neckline 2.814e+04, legs 12/20 bars",
+    "bars_ago": 2
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "3m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T14:33:00+00:00",
+    "decision_ist": "2026-12-29 20:03 IST",
+    "decision_et": "2026-12-29 09:33 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28151.75,
+    "target": 28228.75,
+    "stop": 28116.5882,
+    "rr": 2.19,
+    "depth": 77.0,
+    "depth_pct": 0.2734224259751501,
+    "a1": {
+      "t": "2026-12-29T12:21:00+00:00",
+      "price": 28074.75,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T14:27:00+00:00",
+      "price": 28085.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T14:12:00+00:00",
+      "price": 28151.75,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T12:21:00+00:00",
+        "price": 28074.75,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T14:12:00+00:00",
+        "price": 28151.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T14:27:00+00:00",
+        "price": 28085.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.807e+04/2.809e+04 (0.04% apart), neckline 2.815e+04, legs 37/5 bars",
+    "bars_ago": 4
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "3m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T16:30:00+00:00",
+    "decision_ist": "2026-12-29 22:00 IST",
+    "decision_et": "2026-12-29 11:30 ET",
+    "min_depth_pct": null,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "3m",
+      "min_bars": 60
+    },
+    "confidence": 74.9,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28117.5,
+    "target": 28022.5,
+    "stop": 28150.7834,
+    "rr": 2.854,
+    "depth": 95.0,
+    "depth_pct": 0.3375556085811563,
+    "a1": {
+      "t": "2026-12-29T14:42:00+00:00",
+      "price": 28212.5,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T15:39:00+00:00",
+      "price": 28207.0,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T15:09:00+00:00",
+      "price": 28117.5,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T14:42:00+00:00",
+        "price": 28212.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T15:09:00+00:00",
+        "price": 28117.5,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T15:39:00+00:00",
+        "price": 28207.0,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.821e+04/2.821e+04 (0.02% apart), neckline 2.812e+04, legs 9/10 bars",
+    "bars_ago": 5
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "5m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T00:25:00+00:00",
+    "decision_ist": "2026-12-29 05:55 IST",
+    "decision_et": "2026-12-28 19:25 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "5m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.9,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28183.25,
+    "target": 28121.5,
+    "stop": 28217.697,
+    "rr": 1.793,
+    "depth": 61.75,
+    "depth_pct": 0.21984709495507113,
+    "a1": {
+      "t": "2026-12-28T23:20:00+00:00",
+      "price": 28236.25,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T00:05:00+00:00",
+      "price": 28245.0,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-28T23:45:00+00:00",
+      "price": 28183.25,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-28T23:20:00+00:00",
+        "price": 28236.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-28T23:45:00+00:00",
+        "price": 28183.25,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T00:05:00+00:00",
+        "price": 28245.0,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.824e+04/2.824e+04 (0.03% apart), neckline 2.818e+04, legs 5/4 bars",
+    "bars_ago": 3
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "5m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T01:45:00+00:00",
+    "decision_ist": "2026-12-29 07:15 IST",
+    "decision_et": "2026-12-28 20:45 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "5m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.6,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28183.75,
+    "target": 28239.5,
+    "stop": 28145.8266,
+    "rr": 1.47,
+    "depth": 55.75,
+    "depth_pct": 0.19836872758972907,
+    "a1": {
+      "t": "2026-12-29T01:05:00+00:00",
+      "price": 28128.0,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T01:30:00+00:00",
+      "price": 28153.0,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T01:15:00+00:00",
+      "price": 28183.75,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T01:05:00+00:00",
+        "price": 28128.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T01:15:00+00:00",
+        "price": 28183.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T01:30:00+00:00",
+        "price": 28153.0,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.813e+04/2.815e+04 (0.09% apart), neckline 2.818e+04, legs 2/3 bars",
+    "bars_ago": 2
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "5m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T02:40:00+00:00",
+    "decision_ist": "2026-12-29 08:10 IST",
+    "decision_et": "2026-12-28 21:40 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "5m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.8,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28212.25,
+    "target": 28296.5,
+    "stop": 28173.5719,
+    "rr": 2.178,
+    "depth": 84.25,
+    "depth_pct": 0.29963469716445745,
+    "a1": {
+      "t": "2026-12-29T01:05:00+00:00",
+      "price": 28128.0,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T02:10:00+00:00",
+      "price": 28143.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T01:55:00+00:00",
+      "price": 28212.25,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T01:05:00+00:00",
+        "price": 28128.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T01:55:00+00:00",
+        "price": 28212.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T02:10:00+00:00",
+        "price": 28143.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.813e+04/2.814e+04 (0.06% apart), neckline 2.821e+04, legs 10/3 bars",
+    "bars_ago": 1
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "5m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T07:15:00+00:00",
+    "decision_ist": "2026-12-29 12:45 IST",
+    "decision_et": "2026-12-29 02:15 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "5m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28249.25,
+    "target": 28302.75,
+    "stop": 28227.1955,
+    "rr": 2.426,
+    "depth": 53.5,
+    "depth_pct": 0.189869685712601,
+    "a1": {
+      "t": "2026-12-29T04:20:00+00:00",
+      "price": 28195.75,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T07:00:00+00:00",
+      "price": 28210.75,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T06:20:00+00:00",
+      "price": 28249.25,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T04:20:00+00:00",
+        "price": 28195.75,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T06:20:00+00:00",
+        "price": 28249.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T07:00:00+00:00",
+        "price": 28210.75,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.82e+04/2.821e+04 (0.05% apart), neckline 2.825e+04, legs 23/8 bars",
+    "bars_ago": 82
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "5m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T09:05:00+00:00",
+    "decision_ist": "2026-12-29 14:35 IST",
+    "decision_et": "2026-12-29 04:05 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "5m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.9,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28195.75,
+    "target": 28128.25,
+    "stop": 28223.5478,
+    "rr": 2.428,
+    "depth": 67.5,
+    "depth_pct": 0.23935648291004621,
+    "a1": {
+      "t": "2026-12-29T03:40:00+00:00",
+      "price": 28259.75,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T07:25:00+00:00",
+      "price": 28263.25,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T04:20:00+00:00",
+      "price": 28195.75,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T03:40:00+00:00",
+        "price": 28259.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T04:20:00+00:00",
+        "price": 28195.75,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T07:25:00+00:00",
+        "price": 28263.25,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.826e+04/2.826e+04 (0.01% apart), neckline 2.82e+04, legs 8/36 bars",
+    "bars_ago": 0
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "5m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T13:05:00+00:00",
+    "decision_ist": "2026-12-29 18:35 IST",
+    "decision_et": "2026-12-29 08:05 ET",
+    "min_depth_pct": null,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "5m",
+      "min_bars": 60
+    },
+    "confidence": 89.5,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28137.5,
+    "target": 28210.5,
+    "stop": 28115.2087,
+    "rr": 3.275,
+    "depth": 73.0,
+    "depth_pct": 0.25907452443027795,
+    "a1": {
+      "t": "2026-12-29T10:10:00+00:00",
+      "price": 28096.5,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T12:00:00+00:00",
+      "price": 28064.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T10:45:00+00:00",
+      "price": 28137.5,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T10:10:00+00:00",
+        "price": 28096.5,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T10:45:00+00:00",
+        "price": 28137.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T12:00:00+00:00",
+        "price": 28064.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.81e+04/2.806e+04 (0.11% apart), neckline 2.814e+04, legs 7/15 bars",
+    "bars_ago": 12
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "5m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T14:30:00+00:00",
+    "decision_ist": "2026-12-29 20:00 IST",
+    "decision_et": "2026-12-29 09:30 ET",
+    "min_depth_pct": null,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "5m",
+      "min_bars": 60
+    },
+    "confidence": 89.5,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28151.0,
+    "target": 28237.5,
+    "stop": 28113.8212,
+    "rr": 2.327,
+    "depth": 86.5,
+    "depth_pct": 0.3070058688570306,
+    "a1": {
+      "t": "2026-12-29T12:00:00+00:00",
+      "price": 28064.5,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T13:40:00+00:00",
+      "price": 28095.75,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T13:05:00+00:00",
+      "price": 28151.0,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T12:00:00+00:00",
+        "price": 28064.5,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T13:05:00+00:00",
+        "price": 28151.0,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T13:40:00+00:00",
+        "price": 28095.75,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.806e+04/2.81e+04 (0.11% apart), neckline 2.815e+04, legs 13/7 bars",
+    "bars_ago": 0
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "5m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T14:35:00+00:00",
+    "decision_ist": "2026-12-29 20:05 IST",
+    "decision_et": "2026-12-29 09:35 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "5m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28151.75,
+    "target": 28228.75,
+    "stop": 28110.852,
+    "rr": 1.883,
+    "depth": 77.0,
+    "depth_pct": 0.2732860665494669,
+    "a1": {
+      "t": "2026-12-29T12:20:00+00:00",
+      "price": 28074.75,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T14:25:00+00:00",
+      "price": 28085.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T14:10:00+00:00",
+      "price": 28151.75,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T12:20:00+00:00",
+        "price": 28074.75,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T14:10:00+00:00",
+        "price": 28151.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T14:25:00+00:00",
+        "price": 28085.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.807e+04/2.809e+04 (0.04% apart), neckline 2.815e+04, legs 22/3 bars",
+    "bars_ago": 4
+  },
+  {
+    "symbol": "MNQ",
+    "yf": "MNQ=F",
+    "tf": "5m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T16:30:00+00:00",
+    "decision_ist": "2026-12-29 22:00 IST",
+    "decision_et": "2026-12-29 11:30 ET",
+    "min_depth_pct": null,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "MNQ",
+      "timeframe": "5m",
+      "min_bars": 60
+    },
+    "confidence": 74.9,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28117.5,
+    "target": 28022.5,
+    "stop": 28161.3905,
+    "rr": 2.164,
+    "depth": 95.0,
+    "depth_pct": 0.3372225823378708,
+    "a1": {
+      "t": "2026-12-29T14:40:00+00:00",
+      "price": 28212.5,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T15:35:00+00:00",
+      "price": 28207.0,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T15:10:00+00:00",
+      "price": 28117.5,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T14:40:00+00:00",
+        "price": 28212.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T15:10:00+00:00",
+        "price": 28117.5,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T15:35:00+00:00",
+        "price": 28207.0,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.821e+04/2.821e+04 (0.02% apart), neckline 2.812e+04, legs 6/5 bars",
+    "bars_ago": 1
+  },
+  {
+    "symbol": "NIFTY",
+    "yf": "^NSEI",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T08:27:00+00:00",
+    "decision_ist": "2026-12-29 13:57 IST",
+    "decision_et": "2026-12-29 03:27 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NIFTY",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.6,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 25227.5996,
+    "target": 25282.5488,
+    "stop": 25212.0734,
+    "rr": 3.539,
+    "depth": 54.94920000000275,
+    "depth_pct": 0.21749670373921703,
+    "a1": {
+      "t": "2026-12-29T07:01:00+00:00",
+      "price": 25192.9004,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T07:34:00+00:00",
+      "price": 25172.6504,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T07:06:00+00:00",
+      "price": 25227.5996,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T07:01:00+00:00",
+        "price": 25192.9004,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T07:06:00+00:00",
+        "price": 25227.5996,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T07:34:00+00:00",
+        "price": 25172.6504,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.519e+04/2.517e+04 (0.08% apart), neckline 2.523e+04, legs 5/28 bars",
+    "bars_ago": 18
+  },
+  {
+    "symbol": "NIFTY",
+    "yf": "^NSEI",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T09:50:00+00:00",
+    "decision_ist": "2026-12-29 15:20 IST",
+    "decision_et": "2026-12-29 04:50 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NIFTY",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.7,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 25189.6992,
+    "target": 25237.498,
+    "stop": 25174.2928,
+    "rr": 3.103,
+    "depth": 47.79880000000048,
+    "depth_pct": 0.18955499618728544,
+    "a1": {
+      "t": "2026-12-29T09:04:00+00:00",
+      "price": 25157.6992,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T09:31:00+00:00",
+      "price": 25141.9004,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T09:25:00+00:00",
+      "price": 25189.6992,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T09:04:00+00:00",
+        "price": 25157.6992,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T09:25:00+00:00",
+        "price": 25189.6992,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T09:31:00+00:00",
+        "price": 25141.9004,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.516e+04/2.514e+04 (0.06% apart), neckline 2.519e+04, legs 21/6 bars",
+    "bars_ago": 9
+  },
+  {
+    "symbol": "NIFTY",
+    "yf": "^NSEI",
+    "tf": "3m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T06:45:00+00:00",
+    "decision_ist": "2026-12-29 12:15 IST",
+    "decision_et": "2026-12-29 01:45 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NIFTY",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.0,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 25233.4492,
+    "target": 25038.0488,
+    "stop": 25254.3051,
+    "rr": 9.369,
+    "depth": 195.40040000000226,
+    "depth_pct": 0.77198653864988,
+    "a1": {
+      "t": "2026-12-28T05:51:00+00:00",
+      "price": 25373.5508,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T04:18:00+00:00",
+      "price": 25428.8496,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-28T06:42:00+00:00",
+      "price": 25233.4492,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-28T05:51:00+00:00",
+        "price": 25373.5508,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-28T06:42:00+00:00",
+        "price": 25233.4492,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T04:18:00+00:00",
+        "price": 25428.8496,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.537e+04/2.543e+04 (0.22% apart), neckline 2.523e+04, legs 17/77 bars",
+    "bars_ago": 4
+  },
+  {
+    "symbol": "NIFTY",
+    "yf": "^NSEI",
+    "tf": "3m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T08:30:00+00:00",
+    "decision_ist": "2026-12-29 14:00 IST",
+    "decision_et": "2026-12-29 03:30 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NIFTY",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.6,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 25227.5996,
+    "target": 25282.5488,
+    "stop": 25204.5121,
+    "rr": 2.38,
+    "depth": 54.94920000000275,
+    "depth_pct": 0.21721227451279426,
+    "a1": {
+      "t": "2026-12-29T07:00:00+00:00",
+      "price": 25192.9004,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T07:33:00+00:00",
+      "price": 25172.6504,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T07:06:00+00:00",
+      "price": 25227.5996,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T07:00:00+00:00",
+        "price": 25192.9004,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T07:06:00+00:00",
+        "price": 25227.5996,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T07:33:00+00:00",
+        "price": 25172.6504,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.519e+04/2.517e+04 (0.08% apart), neckline 2.523e+04, legs 2/9 bars",
+    "bars_ago": 1
+  },
+  {
+    "symbol": "NIFTY",
+    "yf": "^NSEI",
+    "tf": "3m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T09:48:00+00:00",
+    "decision_ist": "2026-12-29 15:18 IST",
+    "decision_et": "2026-12-29 04:48 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NIFTY",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.7,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 25189.6992,
+    "target": 25237.498,
+    "stop": 25163.525,
+    "rr": 1.826,
+    "depth": 47.79880000000048,
+    "depth_pct": 0.1891013345803504,
+    "a1": {
+      "t": "2026-12-29T09:03:00+00:00",
+      "price": 25157.6992,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T09:30:00+00:00",
+      "price": 25141.9004,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T09:24:00+00:00",
+      "price": 25189.6992,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T09:03:00+00:00",
+        "price": 25157.6992,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T09:24:00+00:00",
+        "price": 25189.6992,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T09:30:00+00:00",
+        "price": 25141.9004,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.516e+04/2.514e+04 (0.06% apart), neckline 2.519e+04, legs 7/2 bars",
+    "bars_ago": 3
+  },
+  {
+    "symbol": "NIFTY",
+    "yf": "^NSEI",
+    "tf": "5m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T06:45:00+00:00",
+    "decision_ist": "2026-12-29 12:15 IST",
+    "decision_et": "2026-12-29 01:45 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NIFTY",
+      "timeframe": "5m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.0,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 25233.4492,
+    "target": 25038.0488,
+    "stop": 25262.6144,
+    "rr": 6.7,
+    "depth": 195.40040000000226,
+    "depth_pct": 0.7722709206565709,
+    "a1": {
+      "t": "2026-12-28T05:50:00+00:00",
+      "price": 25373.5508,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T04:20:00+00:00",
+      "price": 25428.8496,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-28T06:40:00+00:00",
+      "price": 25233.4492,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-28T05:50:00+00:00",
+        "price": 25373.5508,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-28T06:40:00+00:00",
+        "price": 25233.4492,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T04:20:00+00:00",
+        "price": 25428.8496,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.537e+04/2.543e+04 (0.22% apart), neckline 2.523e+04, legs 10/47 bars",
+    "bars_ago": 4
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "10m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T00:20:00+00:00",
+    "decision_ist": "2026-12-29 05:50 IST",
+    "decision_et": "2026-12-28 19:20 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "10m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 75.0,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28182.0,
+    "target": 28125.5,
+    "stop": 28229.5321,
+    "rr": 1.189,
+    "depth": 56.5,
+    "depth_pct": 0.2012390480040321,
+    "a1": {
+      "t": "2026-12-28T23:20:00+00:00",
+      "price": 28235.5,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T00:00:00+00:00",
+      "price": 28238.5,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-28T23:40:00+00:00",
+      "price": 28182.0,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-28T23:20:00+00:00",
+        "price": 28235.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-28T23:40:00+00:00",
+        "price": 28182.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T00:00:00+00:00",
+        "price": 28238.5,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.824e+04/2.824e+04 (0.01% apart), neckline 2.818e+04, legs 2/2 bars",
+    "bars_ago": 13
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "10m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T03:10:00+00:00",
+    "decision_ist": "2026-12-29 08:40 IST",
+    "decision_et": "2026-12-28 22:10 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "10m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.8,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28212.0,
+    "target": 28293.75,
+    "stop": 28161.8957,
+    "rr": 1.632,
+    "depth": 81.75,
+    "depth_pct": 0.29111608199311884,
+    "a1": {
+      "t": "2026-12-29T01:00:00+00:00",
+      "price": 28130.25,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T02:10:00+00:00",
+      "price": 28143.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T01:50:00+00:00",
+      "price": 28212.0,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T01:00:00+00:00",
+        "price": 28130.25,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T01:50:00+00:00",
+        "price": 28212.0,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T02:10:00+00:00",
+        "price": 28143.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.813e+04/2.814e+04 (0.05% apart), neckline 2.821e+04, legs 5/2 bars",
+    "bars_ago": 2
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "10m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T17:00:00+00:00",
+    "decision_ist": "2026-12-29 22:30 IST",
+    "decision_et": "2026-12-29 12:00 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "10m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.9,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28121.75,
+    "target": 28031.5,
+    "stop": 28180.3656,
+    "rr": 1.54,
+    "depth": 90.25,
+    "depth_pct": 0.32043410981155634,
+    "a1": {
+      "t": "2026-12-29T14:40:00+00:00",
+      "price": 28212.0,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T15:30:00+00:00",
+      "price": 28207.25,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T15:10:00+00:00",
+      "price": 28121.75,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T14:40:00+00:00",
+        "price": 28212.0,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T15:10:00+00:00",
+        "price": 28121.75,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T15:30:00+00:00",
+        "price": 28207.25,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.821e+04/2.821e+04 (0.02% apart), neckline 2.812e+04, legs 3/2 bars",
+    "bars_ago": 0
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "15m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T09:00:00+00:00",
+    "decision_ist": "2026-12-29 14:30 IST",
+    "decision_et": "2026-12-29 04:00 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "15m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.9,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28196.0,
+    "target": 28129.75,
+    "stop": 28244.6147,
+    "rr": 1.363,
+    "depth": 66.25,
+    "depth_pct": 0.23568915169840257,
+    "a1": {
+      "t": "2026-12-29T03:30:00+00:00",
+      "price": 28258.5,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T07:15:00+00:00",
+      "price": 28262.25,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T04:15:00+00:00",
+      "price": 28196.0,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T03:30:00+00:00",
+        "price": 28258.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T04:15:00+00:00",
+        "price": 28196.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T07:15:00+00:00",
+        "price": 28262.25,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.826e+04/2.826e+04 (0.01% apart), neckline 2.82e+04, legs 3/12 bars",
+    "bars_ago": 0
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "15m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T14:30:00+00:00",
+    "decision_ist": "2026-12-29 20:00 IST",
+    "decision_et": "2026-12-29 09:30 ET",
+    "min_depth_pct": null,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "15m",
+      "min_bars": 60
+    },
+    "confidence": 89.5,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28151.75,
+    "target": 28239.0,
+    "stop": 28093.6406,
+    "rr": 1.501,
+    "depth": 87.25,
+    "depth_pct": 0.31030182361565223,
+    "a1": {
+      "t": "2026-12-29T12:00:00+00:00",
+      "price": 28064.5,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T13:30:00+00:00",
+      "price": 28095.75,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T13:00:00+00:00",
+      "price": 28151.75,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T12:00:00+00:00",
+        "price": 28064.5,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T13:00:00+00:00",
+        "price": 28151.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T13:30:00+00:00",
+        "price": 28095.75,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.806e+04/2.81e+04 (0.11% apart), neckline 2.815e+04, legs 4/2 bars",
+    "bars_ago": 0
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "15m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T14:45:00+00:00",
+    "decision_ist": "2026-12-29 20:15 IST",
+    "decision_et": "2026-12-29 09:45 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "15m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.7,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28151.75,
+    "target": 28239.0,
+    "stop": 28091.3623,
+    "rr": 1.445,
+    "depth": 87.25,
+    "depth_pct": 0.310257390424494,
+    "a1": {
+      "t": "2026-12-29T12:00:00+00:00",
+      "price": 28064.5,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T14:15:00+00:00",
+      "price": 28085.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T13:00:00+00:00",
+      "price": 28151.75,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T12:00:00+00:00",
+        "price": 28064.5,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T13:00:00+00:00",
+        "price": 28151.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T14:15:00+00:00",
+        "price": 28085.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.806e+04/2.809e+04 (0.07% apart), neckline 2.815e+04, legs 4/5 bars",
+    "bars_ago": 1
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "1h",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T18:00:00+00:00",
+    "decision_ist": "2026-12-29 23:30 IST",
+    "decision_et": "2026-12-29 13:00 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "1h",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.2,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28064.5,
+    "target": 27866.75,
+    "stop": 28177.839,
+    "rr": 1.745,
+    "depth": 197.75,
+    "depth_pct": 0.7054593909140846,
+    "a1": {
+      "t": "2026-12-29T07:00:00+00:00",
+      "price": 28262.25,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T14:00:00+00:00",
+      "price": 28212.0,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T12:00:00+00:00",
+      "price": 28064.5,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T07:00:00+00:00",
+        "price": 28262.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T12:00:00+00:00",
+        "price": 28064.5,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T14:00:00+00:00",
+        "price": 28212.0,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.826e+04/2.821e+04 (0.18% apart), neckline 2.806e+04, legs 5/2 bars",
+    "bars_ago": 0
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-28T23:22:00+00:00",
+    "decision_ist": "2026-12-29 04:52 IST",
+    "decision_et": "2026-12-28 18:22 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28213.5,
+    "target": 28268.5,
+    "stop": 28199.454,
+    "rr": 3.916,
+    "depth": 55.0,
+    "depth_pct": 0.19524718303573324,
+    "a1": {
+      "t": "2026-12-28T21:00:00+00:00",
+      "price": 28172.0,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-28T23:03:00+00:00",
+      "price": 28158.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-28T23:00:00+00:00",
+      "price": 28213.5,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-28T21:00:00+00:00",
+        "price": 28172.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-28T23:00:00+00:00",
+        "price": 28213.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-28T23:03:00+00:00",
+        "price": 28158.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.817e+04/2.816e+04 (0.05% apart), neckline 2.821e+04, legs 60/3 bars",
+    "bars_ago": 18
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "1m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T00:15:00+00:00",
+    "decision_ist": "2026-12-29 05:45 IST",
+    "decision_et": "2026-12-28 19:15 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 90.0,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28182.0,
+    "target": 28125.5,
+    "stop": 28198.4309,
+    "rr": 3.439,
+    "depth": 56.5,
+    "depth_pct": 0.20049256740409474,
+    "a1": {
+      "t": "2026-12-28T23:27:00+00:00",
+      "price": 28235.5,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T00:06:00+00:00",
+      "price": 28238.5,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-28T23:49:00+00:00",
+      "price": 28182.0,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-28T23:27:00+00:00",
+        "price": 28235.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-28T23:49:00+00:00",
+        "price": 28182.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T00:06:00+00:00",
+        "price": 28238.5,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.824e+04/2.824e+04 (0.01% apart), neckline 2.818e+04, legs 22/17 bars",
+    "bars_ago": 5
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T01:49:00+00:00",
+    "decision_ist": "2026-12-29 07:19 IST",
+    "decision_et": "2026-12-28 20:49 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.6,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28183.25,
+    "target": 28236.25,
+    "stop": 28167.6957,
+    "rr": 3.407,
+    "depth": 53.0,
+    "depth_pct": 0.188007977801114,
+    "a1": {
+      "t": "2026-12-29T01:09:00+00:00",
+      "price": 28130.25,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T01:30:00+00:00",
+      "price": 28153.0,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T01:16:00+00:00",
+      "price": 28183.25,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T01:09:00+00:00",
+        "price": 28130.25,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T01:16:00+00:00",
+        "price": 28183.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T01:30:00+00:00",
+        "price": 28153.0,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.813e+04/2.815e+04 (0.08% apart), neckline 2.818e+04, legs 7/14 bars",
+    "bars_ago": 31
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T02:31:00+00:00",
+    "decision_ist": "2026-12-29 08:01 IST",
+    "decision_et": "2026-12-28 21:31 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.8,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28212.0,
+    "target": 28293.75,
+    "stop": 28194.2054,
+    "rr": 4.594,
+    "depth": 81.75,
+    "depth_pct": 0.2899984036785118,
+    "a1": {
+      "t": "2026-12-29T01:09:00+00:00",
+      "price": 28130.25,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T02:13:00+00:00",
+      "price": 28143.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T01:57:00+00:00",
+      "price": 28212.0,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T01:09:00+00:00",
+        "price": 28130.25,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T01:57:00+00:00",
+        "price": 28212.0,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T02:13:00+00:00",
+        "price": 28143.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.813e+04/2.814e+04 (0.05% apart), neckline 2.821e+04, legs 48/16 bars",
+    "bars_ago": 9
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T07:16:00+00:00",
+    "decision_ist": "2026-12-29 12:46 IST",
+    "decision_et": "2026-12-29 02:16 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28249.0,
+    "target": 28302.0,
+    "stop": 28238.4575,
+    "rr": 5.027,
+    "depth": 53.0,
+    "depth_pct": 0.18776744568166942,
+    "a1": {
+      "t": "2026-12-29T04:21:00+00:00",
+      "price": 28196.0,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T07:01:00+00:00",
+      "price": 28211.0,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T06:23:00+00:00",
+      "price": 28249.0,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T04:21:00+00:00",
+        "price": 28196.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T06:23:00+00:00",
+        "price": 28249.0,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T07:01:00+00:00",
+        "price": 28211.0,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.82e+04/2.821e+04 (0.05% apart), neckline 2.825e+04, legs 112/38 bars",
+    "bars_ago": 14
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "1m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T07:58:00+00:00",
+    "decision_ist": "2026-12-29 13:28 IST",
+    "decision_et": "2026-12-29 02:58 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28211.0,
+    "target": 28159.75,
+    "stop": 28221.6395,
+    "rr": 4.817,
+    "depth": 51.25,
+    "depth_pct": 0.18156623400818195,
+    "a1": {
+      "t": "2026-12-29T06:23:00+00:00",
+      "price": 28249.0,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T07:26:00+00:00",
+      "price": 28262.25,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T07:01:00+00:00",
+      "price": 28211.0,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T06:23:00+00:00",
+        "price": 28249.0,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T07:01:00+00:00",
+        "price": 28211.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T07:26:00+00:00",
+        "price": 28262.25,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.825e+04/2.826e+04 (0.05% apart), neckline 2.821e+04, legs 38/25 bars",
+    "bars_ago": 12
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T12:40:00+00:00",
+    "decision_ist": "2026-12-29 18:10 IST",
+    "decision_et": "2026-12-29 07:40 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28116.5,
+    "target": 28168.5,
+    "stop": 28106.7732,
+    "rr": 5.346,
+    "depth": 52.0,
+    "depth_pct": 0.18486430327443892,
+    "a1": {
+      "t": "2026-12-29T11:17:00+00:00",
+      "price": 28080.0,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T12:01:00+00:00",
+      "price": 28064.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T11:37:00+00:00",
+      "price": 28116.5,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T11:17:00+00:00",
+        "price": 28080.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T11:37:00+00:00",
+        "price": 28116.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T12:01:00+00:00",
+        "price": 28064.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.808e+04/2.806e+04 (0.06% apart), neckline 2.812e+04, legs 20/24 bars",
+    "bars_ago": 10
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T13:03:00+00:00",
+    "decision_ist": "2026-12-29 18:33 IST",
+    "decision_et": "2026-12-29 08:03 ET",
+    "min_depth_pct": null,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "1m",
+      "min_bars": 60
+    },
+    "confidence": 89.7,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28136.75,
+    "target": 28196.0,
+    "stop": 28127.4099,
+    "rr": 6.344,
+    "depth": 59.25,
+    "depth_pct": 0.2106983620149858,
+    "a1": {
+      "t": "2026-12-29T10:17:00+00:00",
+      "price": 28097.25,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T11:51:00+00:00",
+      "price": 28077.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T10:49:00+00:00",
+      "price": 28136.75,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T10:17:00+00:00",
+        "price": 28097.25,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T10:49:00+00:00",
+        "price": 28136.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T11:51:00+00:00",
+        "price": 28077.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.81e+04/2.808e+04 (0.07% apart), neckline 2.814e+04, legs 32/62 bars",
+    "bars_ago": 7
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T14:31:00+00:00",
+    "decision_ist": "2026-12-29 20:01 IST",
+    "decision_et": "2026-12-29 09:31 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28151.25,
+    "target": 28217.0,
+    "stop": 28126.4218,
+    "rr": 2.648,
+    "depth": 65.75,
+    "depth_pct": 0.23383553883910432,
+    "a1": {
+      "t": "2026-12-29T13:40:00+00:00",
+      "price": 28095.75,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T14:29:00+00:00",
+      "price": 28085.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T14:13:00+00:00",
+      "price": 28151.25,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T13:40:00+00:00",
+        "price": 28095.75,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T14:13:00+00:00",
+        "price": 28151.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T14:29:00+00:00",
+        "price": 28085.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.81e+04/2.809e+04 (0.04% apart), neckline 2.815e+04, legs 33/16 bars",
+    "bars_ago": 19
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "1m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T14:46:00+00:00",
+    "decision_ist": "2026-12-29 20:16 IST",
+    "decision_et": "2026-12-29 09:46 ET",
+    "min_depth_pct": null,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "1m",
+      "min_bars": 60
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28151.0,
+    "target": 28090.5,
+    "stop": 28183.7488,
+    "rr": 1.847,
+    "depth": 60.5,
+    "depth_pct": 0.2151642600724838,
+    "a1": {
+      "t": "2026-12-29T14:32:00+00:00",
+      "price": 28195.5,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T14:38:00+00:00",
+      "price": 28211.5,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T14:34:00+00:00",
+      "price": 28151.0,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T14:32:00+00:00",
+        "price": 28195.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T14:34:00+00:00",
+        "price": 28151.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T14:38:00+00:00",
+        "price": 28211.5,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.82e+04/2.821e+04 (0.06% apart), neckline 2.815e+04, legs 2/4 bars",
+    "bars_ago": 4
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T15:16:00+00:00",
+    "decision_ist": "2026-12-29 20:46 IST",
+    "decision_et": "2026-12-29 10:16 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.7,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28174.75,
+    "target": 28227.75,
+    "stop": 28146.7428,
+    "rr": 1.892,
+    "depth": 53.0,
+    "depth_pct": 0.18858001653704828,
+    "a1": {
+      "t": "2026-12-29T15:00:00+00:00",
+      "price": 28143.25,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T15:12:00+00:00",
+      "price": 28121.75,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T15:04:00+00:00",
+      "price": 28174.75,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T15:00:00+00:00",
+        "price": 28143.25,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T15:04:00+00:00",
+        "price": 28174.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T15:12:00+00:00",
+        "price": 28121.75,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.814e+04/2.812e+04 (0.08% apart), neckline 2.817e+04, legs 4/8 bars",
+    "bars_ago": 234
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "1m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T15:38:00+00:00",
+    "decision_ist": "2026-12-29 21:08 IST",
+    "decision_et": "2026-12-29 10:38 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 75.0,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28188.5,
+    "target": 28247.75,
+    "stop": 28165.9663,
+    "rr": 2.629,
+    "depth": 59.25,
+    "depth_pct": 0.2106203714303206,
+    "a1": {
+      "t": "2026-12-29T14:51:00+00:00",
+      "price": 28129.25,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T15:08:00+00:00",
+      "price": 28131.75,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T14:58:00+00:00",
+      "price": 28188.5,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T14:51:00+00:00",
+        "price": 28129.25,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T14:58:00+00:00",
+        "price": 28188.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T15:08:00+00:00",
+        "price": 28131.75,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.813e+04/2.813e+04 (0.01% apart), neckline 2.819e+04, legs 7/10 bars",
+    "bars_ago": 12
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "1m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T16:10:00+00:00",
+    "decision_ist": "2026-12-29 21:40 IST",
+    "decision_et": "2026-12-29 11:10 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.7,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28127.75,
+    "target": 28048.25,
+    "stop": 28148.7967,
+    "rr": 3.777,
+    "depth": 79.5,
+    "depth_pct": 0.2827516004807574,
+    "a1": {
+      "t": "2026-12-29T15:18:00+00:00",
+      "price": 28190.25,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T15:39:00+00:00",
+      "price": 28207.25,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T15:22:00+00:00",
+      "price": 28127.75,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T15:18:00+00:00",
+        "price": 28190.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T15:22:00+00:00",
+        "price": 28127.75,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T15:39:00+00:00",
+        "price": 28207.25,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.819e+04/2.821e+04 (0.06% apart), neckline 2.813e+04, legs 4/17 bars",
+    "bars_ago": 160
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "1m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T16:12:00+00:00",
+    "decision_ist": "2026-12-29 21:42 IST",
+    "decision_et": "2026-12-29 11:12 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "1m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.9,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28121.75,
+    "target": 28032.0,
+    "stop": 28142.2289,
+    "rr": 4.383,
+    "depth": 89.75,
+    "depth_pct": 0.31891629113617337,
+    "a1": {
+      "t": "2026-12-29T14:38:00+00:00",
+      "price": 28211.5,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T15:39:00+00:00",
+      "price": 28207.25,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T15:12:00+00:00",
+      "price": 28121.75,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T14:38:00+00:00",
+        "price": 28211.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T15:12:00+00:00",
+        "price": 28121.75,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T15:39:00+00:00",
+        "price": 28207.25,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.821e+04/2.821e+04 (0.02% apart), neckline 2.812e+04, legs 34/27 bars",
+    "bars_ago": 38
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "30m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T09:30:00+00:00",
+    "decision_ist": "2026-12-29 15:00 IST",
+    "decision_et": "2026-12-29 04:30 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "30m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.7,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28130.25,
+    "target": 28002.0,
+    "stop": 28208.1285,
+    "rr": 1.647,
+    "depth": 128.25,
+    "depth_pct": 0.45611119278363127,
+    "a1": {
+      "t": "2026-12-29T00:00:00+00:00",
+      "price": 28238.5,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T03:30:00+00:00",
+      "price": 28258.5,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T01:00:00+00:00",
+      "price": 28130.25,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T00:00:00+00:00",
+        "price": 28238.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T01:00:00+00:00",
+        "price": 28130.25,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T03:30:00+00:00",
+        "price": 28258.5,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.824e+04/2.826e+04 (0.07% apart), neckline 2.813e+04, legs 2/5 bars",
+    "bars_ago": 0
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "30m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T15:00:00+00:00",
+    "decision_ist": "2026-12-29 20:30 IST",
+    "decision_et": "2026-12-29 10:00 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "30m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.7,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28151.75,
+    "target": 28239.0,
+    "stop": 28072.0728,
+    "rr": 1.095,
+    "depth": 87.25,
+    "depth_pct": 0.3101335424528555,
+    "a1": {
+      "t": "2026-12-29T12:00:00+00:00",
+      "price": 28064.5,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T14:00:00+00:00",
+      "price": 28085.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T13:00:00+00:00",
+      "price": 28151.75,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T12:00:00+00:00",
+        "price": 28064.5,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T13:00:00+00:00",
+        "price": 28151.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T14:00:00+00:00",
+        "price": 28085.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.806e+04/2.809e+04 (0.07% apart), neckline 2.815e+04, legs 2/2 bars",
+    "bars_ago": 0
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "3m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T00:27:00+00:00",
+    "decision_ist": "2026-12-29 05:57 IST",
+    "decision_et": "2026-12-28 19:27 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 75.0,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28182.0,
+    "target": 28125.5,
+    "stop": 28207.4712,
+    "rr": 2.218,
+    "depth": 56.5,
+    "depth_pct": 0.20090859248418372,
+    "a1": {
+      "t": "2026-12-28T23:27:00+00:00",
+      "price": 28235.5,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T00:06:00+00:00",
+      "price": 28238.5,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-28T23:48:00+00:00",
+      "price": 28182.0,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-28T23:27:00+00:00",
+        "price": 28235.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-28T23:48:00+00:00",
+        "price": 28182.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T00:06:00+00:00",
+        "price": 28238.5,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.824e+04/2.824e+04 (0.01% apart), neckline 2.818e+04, legs 7/6 bars",
+    "bars_ago": 3
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "3m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T01:48:00+00:00",
+    "decision_ist": "2026-12-29 07:18 IST",
+    "decision_et": "2026-12-28 20:48 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.6,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28183.25,
+    "target": 28236.25,
+    "stop": 28155.166,
+    "rr": 1.887,
+    "depth": 53.0,
+    "depth_pct": 0.1883409713715539,
+    "a1": {
+      "t": "2026-12-29T01:09:00+00:00",
+      "price": 28130.25,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T01:30:00+00:00",
+      "price": 28153.0,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T01:15:00+00:00",
+      "price": 28183.25,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T01:09:00+00:00",
+        "price": 28130.25,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T01:15:00+00:00",
+        "price": 28183.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T01:30:00+00:00",
+        "price": 28153.0,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.813e+04/2.815e+04 (0.08% apart), neckline 2.818e+04, legs 2/5 bars",
+    "bars_ago": 0
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "3m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T02:42:00+00:00",
+    "decision_ist": "2026-12-29 08:12 IST",
+    "decision_et": "2026-12-28 21:42 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.8,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28212.0,
+    "target": 28293.75,
+    "stop": 28182.6465,
+    "rr": 2.785,
+    "depth": 81.75,
+    "depth_pct": 0.2902961995314414,
+    "a1": {
+      "t": "2026-12-29T01:09:00+00:00",
+      "price": 28130.25,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T02:12:00+00:00",
+      "price": 28143.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T01:57:00+00:00",
+      "price": 28212.0,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T01:09:00+00:00",
+        "price": 28130.25,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T01:57:00+00:00",
+        "price": 28212.0,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T02:12:00+00:00",
+        "price": 28143.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.813e+04/2.814e+04 (0.05% apart), neckline 2.821e+04, legs 16/5 bars",
+    "bars_ago": 6
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "3m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T07:15:00+00:00",
+    "decision_ist": "2026-12-29 12:45 IST",
+    "decision_et": "2026-12-29 02:15 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28249.0,
+    "target": 28302.0,
+    "stop": 28233.1996,
+    "rr": 3.354,
+    "depth": 53.0,
+    "depth_pct": 0.18789762429377413,
+    "a1": {
+      "t": "2026-12-29T04:21:00+00:00",
+      "price": 28196.0,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T07:00:00+00:00",
+      "price": 28211.0,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T06:21:00+00:00",
+      "price": 28249.0,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T04:21:00+00:00",
+        "price": 28196.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T06:21:00+00:00",
+        "price": 28249.0,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T07:00:00+00:00",
+        "price": 28211.0,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.82e+04/2.821e+04 (0.05% apart), neckline 2.825e+04, legs 37/13 bars",
+    "bars_ago": 54
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "3m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T07:57:00+00:00",
+    "decision_ist": "2026-12-29 13:27 IST",
+    "decision_et": "2026-12-29 02:57 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.8,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28211.0,
+    "target": 28159.75,
+    "stop": 28228.6021,
+    "rr": 2.912,
+    "depth": 51.25,
+    "depth_pct": 0.1816653649069908,
+    "a1": {
+      "t": "2026-12-29T06:21:00+00:00",
+      "price": 28249.0,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T07:24:00+00:00",
+      "price": 28262.25,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T07:00:00+00:00",
+      "price": 28211.0,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T06:21:00+00:00",
+        "price": 28249.0,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T07:00:00+00:00",
+        "price": 28211.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T07:24:00+00:00",
+        "price": 28262.25,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.825e+04/2.826e+04 (0.05% apart), neckline 2.821e+04, legs 13/8 bars",
+    "bars_ago": 8
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "3m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T09:03:00+00:00",
+    "decision_ist": "2026-12-29 14:33 IST",
+    "decision_et": "2026-12-29 04:03 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.9,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28196.0,
+    "target": 28129.75,
+    "stop": 28216.6588,
+    "rr": 3.207,
+    "depth": 66.25,
+    "depth_pct": 0.23482706980123882,
+    "a1": {
+      "t": "2026-12-29T03:39:00+00:00",
+      "price": 28258.5,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T07:24:00+00:00",
+      "price": 28262.25,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T04:21:00+00:00",
+      "price": 28196.0,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T03:39:00+00:00",
+        "price": 28258.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T04:21:00+00:00",
+        "price": 28196.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T07:24:00+00:00",
+        "price": 28262.25,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.826e+04/2.826e+04 (0.01% apart), neckline 2.82e+04, legs 14/58 bars",
+    "bars_ago": 2
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "3m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T12:39:00+00:00",
+    "decision_ist": "2026-12-29 18:09 IST",
+    "decision_et": "2026-12-29 07:39 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28116.5,
+    "target": 28168.5,
+    "stop": 28098.9909,
+    "rr": 2.97,
+    "depth": 52.0,
+    "depth_pct": 0.18452585437681082,
+    "a1": {
+      "t": "2026-12-29T11:15:00+00:00",
+      "price": 28080.0,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T12:00:00+00:00",
+      "price": 28064.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T11:36:00+00:00",
+      "price": 28116.5,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T11:15:00+00:00",
+        "price": 28080.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T11:36:00+00:00",
+        "price": 28116.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T12:00:00+00:00",
+        "price": 28064.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.808e+04/2.806e+04 (0.06% apart), neckline 2.812e+04, legs 7/8 bars",
+    "bars_ago": 2
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "3m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T14:33:00+00:00",
+    "decision_ist": "2026-12-29 20:03 IST",
+    "decision_et": "2026-12-29 09:33 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "3m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.9,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28151.75,
+    "target": 28227.5,
+    "stop": 28117.0501,
+    "rr": 2.183,
+    "depth": 75.75,
+    "depth_pct": 0.26898368426574193,
+    "a1": {
+      "t": "2026-12-29T12:21:00+00:00",
+      "price": 28076.0,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T14:27:00+00:00",
+      "price": 28085.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T13:06:00+00:00",
+      "price": 28151.75,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T12:21:00+00:00",
+        "price": 28076.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T13:06:00+00:00",
+        "price": 28151.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T14:27:00+00:00",
+        "price": 28085.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.808e+04/2.809e+04 (0.03% apart), neckline 2.815e+04, legs 15/27 bars",
+    "bars_ago": 4
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "3m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T16:30:00+00:00",
+    "decision_ist": "2026-12-29 22:00 IST",
+    "decision_et": "2026-12-29 11:30 ET",
+    "min_depth_pct": null,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "3m",
+      "min_bars": 60
+    },
+    "confidence": 74.9,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28121.75,
+    "target": 28031.5,
+    "stop": 28154.4932,
+    "rr": 2.756,
+    "depth": 90.25,
+    "depth_pct": 0.3206777966759168,
+    "a1": {
+      "t": "2026-12-29T14:42:00+00:00",
+      "price": 28212.0,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T15:39:00+00:00",
+      "price": 28207.25,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T15:12:00+00:00",
+      "price": 28121.75,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T14:42:00+00:00",
+        "price": 28212.0,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T15:12:00+00:00",
+        "price": 28121.75,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T15:39:00+00:00",
+        "price": 28207.25,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.821e+04/2.821e+04 (0.02% apart), neckline 2.812e+04, legs 10/9 bars",
+    "bars_ago": 5
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "5m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T00:25:00+00:00",
+    "decision_ist": "2026-12-29 05:55 IST",
+    "decision_et": "2026-12-28 19:25 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "5m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 75.0,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28182.0,
+    "target": 28125.5,
+    "stop": 28214.7048,
+    "rr": 1.728,
+    "depth": 56.5,
+    "depth_pct": 0.20115598627853687,
+    "a1": {
+      "t": "2026-12-28T23:25:00+00:00",
+      "price": 28235.5,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T00:05:00+00:00",
+      "price": 28238.5,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-28T23:45:00+00:00",
+      "price": 28182.0,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-28T23:25:00+00:00",
+        "price": 28235.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-28T23:45:00+00:00",
+        "price": 28182.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T00:05:00+00:00",
+        "price": 28238.5,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.824e+04/2.824e+04 (0.01% apart), neckline 2.818e+04, legs 4/4 bars",
+    "bars_ago": 3
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "5m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T01:45:00+00:00",
+    "decision_ist": "2026-12-29 07:15 IST",
+    "decision_et": "2026-12-28 20:45 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "5m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.6,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28183.25,
+    "target": 28236.25,
+    "stop": 28146.6958,
+    "rr": 1.45,
+    "depth": 53.0,
+    "depth_pct": 0.18858397315800085,
+    "a1": {
+      "t": "2026-12-29T01:05:00+00:00",
+      "price": 28130.25,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T01:30:00+00:00",
+      "price": 28153.0,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T01:15:00+00:00",
+      "price": 28183.25,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T01:05:00+00:00",
+        "price": 28130.25,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T01:15:00+00:00",
+        "price": 28183.25,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T01:30:00+00:00",
+        "price": 28153.0,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.813e+04/2.815e+04 (0.08% apart), neckline 2.818e+04, legs 2/3 bars",
+    "bars_ago": 2
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "5m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T02:40:00+00:00",
+    "decision_ist": "2026-12-29 08:10 IST",
+    "decision_et": "2026-12-28 21:40 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "5m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 74.8,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28212.0,
+    "target": 28293.75,
+    "stop": 28174.5824,
+    "rr": 2.185,
+    "depth": 81.75,
+    "depth_pct": 0.29074405394529035,
+    "a1": {
+      "t": "2026-12-29T01:05:00+00:00",
+      "price": 28130.25,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T02:10:00+00:00",
+      "price": 28143.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T01:55:00+00:00",
+      "price": 28212.0,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T01:05:00+00:00",
+        "price": 28130.25,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T01:55:00+00:00",
+        "price": 28212.0,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T02:10:00+00:00",
+        "price": 28143.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.813e+04/2.814e+04 (0.05% apart), neckline 2.821e+04, legs 10/3 bars",
+    "bars_ago": 1
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "5m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T07:15:00+00:00",
+    "decision_ist": "2026-12-29 12:45 IST",
+    "decision_et": "2026-12-29 02:15 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "5m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.8,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28249.0,
+    "target": 28302.0,
+    "stop": 28227.7229,
+    "rr": 2.491,
+    "depth": 53.0,
+    "depth_pct": 0.1880954825396946,
+    "a1": {
+      "t": "2026-12-29T04:20:00+00:00",
+      "price": 28196.0,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T07:00:00+00:00",
+      "price": 28211.0,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T06:20:00+00:00",
+      "price": 28249.0,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T04:20:00+00:00",
+        "price": 28196.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T06:20:00+00:00",
+        "price": 28249.0,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T07:00:00+00:00",
+        "price": 28211.0,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.82e+04/2.821e+04 (0.05% apart), neckline 2.825e+04, legs 23/8 bars",
+    "bars_ago": 82
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "5m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T09:05:00+00:00",
+    "decision_ist": "2026-12-29 14:35 IST",
+    "decision_et": "2026-12-29 04:05 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "5m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.9,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28196.0,
+    "target": 28129.75,
+    "stop": 28222.9433,
+    "rr": 2.459,
+    "depth": 66.25,
+    "depth_pct": 0.23504316470072004,
+    "a1": {
+      "t": "2026-12-29T03:40:00+00:00",
+      "price": 28258.5,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T07:20:00+00:00",
+      "price": 28262.25,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T04:20:00+00:00",
+      "price": 28196.0,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T03:40:00+00:00",
+        "price": 28258.5,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T04:20:00+00:00",
+        "price": 28196.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T07:20:00+00:00",
+        "price": 28262.25,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.826e+04/2.826e+04 (0.01% apart), neckline 2.82e+04, legs 8/35 bars",
+    "bars_ago": 40
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "5m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T14:30:00+00:00",
+    "decision_ist": "2026-12-29 20:00 IST",
+    "decision_et": "2026-12-29 09:30 ET",
+    "min_depth_pct": null,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "5m",
+      "min_bars": 60
+    },
+    "confidence": 89.5,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28151.75,
+    "target": 28239.0,
+    "stop": 28115.419,
+    "rr": 2.402,
+    "depth": 87.25,
+    "depth_pct": 0.3096682131798548,
+    "a1": {
+      "t": "2026-12-29T12:00:00+00:00",
+      "price": 28064.5,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T13:40:00+00:00",
+      "price": 28095.75,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T13:05:00+00:00",
+      "price": 28151.75,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T12:00:00+00:00",
+        "price": 28064.5,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T13:05:00+00:00",
+        "price": 28151.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T13:40:00+00:00",
+        "price": 28095.75,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.806e+04/2.81e+04 (0.11% apart), neckline 2.815e+04, legs 13/7 bars",
+    "bars_ago": 0
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "5m",
+    "pattern_id": "w_pattern",
+    "decision_ts": "2026-12-29T14:35:00+00:00",
+    "decision_ist": "2026-12-29 20:05 IST",
+    "decision_et": "2026-12-29 09:35 ET",
+    "min_depth_pct": 0.0018,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "5m",
+      "min_bars": 60,
+      "min_depth_pct": 0.0018
+    },
+    "confidence": 89.9,
+    "status": "confirmed",
+    "quality": "textbook",
+    "neckline": 28151.75,
+    "target": 28227.5,
+    "stop": 28111.6928,
+    "rr": 1.891,
+    "depth": 75.75,
+    "depth_pct": 0.26885016746439566,
+    "a1": {
+      "t": "2026-12-29T12:20:00+00:00",
+      "price": 28076.0,
+      "kind": "low"
+    },
+    "a2": {
+      "t": "2026-12-29T14:25:00+00:00",
+      "price": 28085.5,
+      "kind": "low"
+    },
+    "mid": {
+      "t": "2026-12-29T13:05:00+00:00",
+      "price": 28151.75,
+      "kind": "high"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T12:20:00+00:00",
+        "price": 28076.0,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T13:05:00+00:00",
+        "price": 28151.75,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T14:25:00+00:00",
+        "price": 28085.5,
+        "kind": "low"
+      }
+    ],
+    "notes": "W pattern; lows 2.808e+04/2.809e+04 (0.03% apart), neckline 2.815e+04, legs 9/16 bars",
+    "bars_ago": 4
+  },
+  {
+    "symbol": "NQ",
+    "yf": "NQ=F",
+    "tf": "5m",
+    "pattern_id": "inverse_w",
+    "decision_ts": "2026-12-29T16:30:00+00:00",
+    "decision_ist": "2026-12-29 22:00 IST",
+    "decision_et": "2026-12-29 11:30 ET",
+    "min_depth_pct": null,
+    "mode": "slice",
+    "ctx": {
+      "symbol": "NQ",
+      "timeframe": "5m",
+      "min_bars": 60
+    },
+    "confidence": 74.9,
+    "status": "confirmed",
+    "quality": "strong",
+    "neckline": 28121.75,
+    "target": 28031.5,
+    "stop": 28164.9314,
+    "rr": 2.09,
+    "depth": 90.25,
+    "depth_pct": 0.32036152385395555,
+    "a1": {
+      "t": "2026-12-29T14:40:00+00:00",
+      "price": 28212.0,
+      "kind": "high"
+    },
+    "a2": {
+      "t": "2026-12-29T15:35:00+00:00",
+      "price": 28207.25,
+      "kind": "high"
+    },
+    "mid": {
+      "t": "2026-12-29T15:10:00+00:00",
+      "price": 28121.75,
+      "kind": "low"
+    },
+    "pivots": [
+      {
+        "t": "2026-12-29T14:40:00+00:00",
+        "price": 28212.0,
+        "kind": "high"
+      },
+      {
+        "t": "2026-12-29T15:10:00+00:00",
+        "price": 28121.75,
+        "kind": "low"
+      },
+      {
+        "t": "2026-12-29T15:35:00+00:00",
+        "price": 28207.25,
+        "kind": "high"
+      }
+    ],
+    "notes": "inverse W; tops 2.821e+04/2.821e+04 (0.02% apart), neckline 2.812e+04, legs 6/5 bars",
+    "bars_ago": 1
+  }
+]

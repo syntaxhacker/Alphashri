@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W / Inverse-W (M) patterns — latest completed session 29 Dec 2026 (NIFTY, NQ, MNQ)</title>
+<style>
+:root{--bg:#0b0e14;--surface:#13161c;--raised:#1f242d;--border:#2c313b;--text:#e8e8e8;
+--muted:#9ba3af;--green:#3fb950;--red:#f85149;--amber:#d9902a;--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html{background:var(--bg);color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1700px;margin:0 auto;padding:24px}
+header{border-top:2px solid var(--amber);padding-top:16px}
+.eyebrow{color:var(--amber);font:600 10px var(--mono);letter-spacing:.16em;text-transform:uppercase;margin:0 0 6px}
+h1{margin:0;font-size:26px;line-height:1.15}
+h2{font-size:17px;margin:28px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.lede{color:var(--muted);margin:8px 0 0;max-width:120ch}
+.stamp{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;color:var(--muted);font:11px var(--mono)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:1px;background:var(--border);border:1px solid var(--border);margin-top:20px}
+.stat{background:var(--surface);padding:12px 14px}
+.stat span{display:block;color:var(--muted);font:600 9px var(--mono);letter-spacing:.12em;text-transform:uppercase}
+.stat strong{display:block;margin-top:4px;font:600 20px var(--mono)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:14px 16px;margin-top:14px}
+.panel ul{margin:6px 0 0;padding-left:18px}
+.panel li{margin:5px 0;color:var(--muted)}
+.panel b{color:var(--text)}
+.tablewrap{overflow-x:auto;border:1px solid var(--border);border-radius:6px;background:var(--surface)}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top;white-space:nowrap}
+th{background:var(--raised);color:var(--muted);font:600 10px var(--mono);letter-spacing:.08em;text-transform:uppercase;position:sticky;top:0}
+tr:last-child td{border-bottom:0}
+.num{text-align:right;font:12px var(--mono)}
+.mono{font:11px var(--mono)}
+.sym{font-weight:600}
+.dim{color:var(--muted)}
+.err{color:var(--red)}
+.empty{color:var(--muted);text-align:center;padding:18px}
+.note{white-space:normal;min-width:280px;max-width:520px;font-size:11px;color:var(--muted)}
+.tag{display:inline-block;border-radius:3px;padding:1px 6px;font:600 10px var(--mono)}
+.tag.bull{color:var(--green);background:rgba(63,185,80,.12);border:1px solid rgba(63,185,80,.4)}
+.tag.bear{color:var(--red);background:rgba(248,81,73,.12);border:1px solid rgba(248,81,73,.4)}
+footer{margin-top:28px;padding-top:12px;border-top:1px solid var(--border);color:var(--muted);font:11px var(--mono)}
+img{max-width:100%;background:#13161c;border:1px solid #2c313b;border-radius:6px;margin:8px 0}
+h3{font-size:14px;margin:22px 0 4px;color:#e8e8e8}
+.sw{display:inline-block;width:14px;height:10px;border-radius:2px;vertical-align:middle;margin-right:6px;border:1px solid #2c313b}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <p class="eyebrow">Chart patterns · strict registered detectors · latest completed session</p>
+  <h1>W / Inverse-W (M) patterns — 29 Dec 2026 completed session (intraday)</h1>
+  <p class="lede">NIFTY (^NSEI), NQ (NQ=F) and MNQ (MNQ=F) across the 10 intraday timeframes
+  (1m, 3m, 5m, 10m, 15m, 30m, 1h, 2h, 3h, 4h from <code>chart_patterns.timeframes.TIMEFRAMES</code>);
+  1D / 1W / 1M are excluded. Registered detectors
+  <code>detect_w_pattern</code> / <code>detect_inverse_w</code> via
+  <code>chart_patterns.detectors.common.DETECTORS</code>, gated by <code>PATTERN_MIN_BARS</code>
+  and <code>features.normalize_ohlcv</code>. No threshold was relaxed and no hit was invented.</p>
+  <div class="stamp">
+    <span>Generated IST: <b>30 Dec 2026, 2:24 AM IST</b></span>
+    <span>Generated ET: <b>29 Dec 2026, 3:54 PM ET</b></span>
+    <span>Generated UTC: <b>29 Dec 2026, 8:54 PM UTC</b></span>
+    <span>Scope: <b>latest completed session, not "today only"</b></span>
+  </div>
+  <div class="stats">
+    <div class="stat"><span>W detections in session</span><strong>0</strong></div>
+    <div class="stat"><span>Inverse-W / M in session</span><strong>0</strong></div>
+    <div class="stat"><span>Symbol × TF cells</span><strong>30</strong></div>
+    <div class="stat"><span>Historical best hits (sanity)</span><strong>60</strong></div>
+  </div>
+</header>
+
+<h2>Session definition per symbol</h2>
+<div class="panel">
+  <ul>
+    <li><b>NIFTY (<code>^NSEI</code>, NSE):</b> 29 Dec 2026 regular session <b>9:15 AM–3:30 PM IST</b>.
+      This session is complete; yfinance 1m bars cover 29 Dec 2026, 9:15 AM IST through 29 Dec 2026, 3:29 PM IST (375 bars).</li>
+    <li><b>NQ (<code>NQ=F</code>) and MNQ (<code>MNQ=F</code>), CME:</b>
+      29 Dec 2026 regular session <b>9:30 AM–4:00 PM ET</b>, displayed in IST as
+      <b>29 Dec 2026, 8:00 PM IST → 30 Dec 2026, 2:30 AM IST</b> (crosses IST midnight).
+      Session bounds in UTC: 29 Dec 2026, 2:30 PM UTC → 29 Dec 2026, 9:00 PM UTC.</li>
+    <li><b>Session membership rule:</b> a detection is counted when its decision/breakout bar
+      timestamp (converted from the UTC index to the symbol's session timezone) falls within
+      the inclusive regular-session window above. Bar coverage is the count of that timeframe's
+      bars in the same window; detector minimum bars is <code>max(TFSpec.min_bars, PATTERN_MIN_BARS)</code>
+      (= <code>max(spec.min_bars, 40)</code> for W and inverse-W).</li>
+  </ul>
+</div>
+
+<h2>Data source, intervals &amp; retention</h2>
+<div class="panel">
+  <ul>
+    <li><b>yfinance (delayed, fallback provider)</b> — <code>^NSEI</code>, <code>NQ=F</code>, <code>MNQ=F</code>.
+      Candles are adapted exactly as in <code>reports/today-w-patterns/generate.py</code>:
+      lowercase <code>open/high/low/close/volume</code>, numeric coercion, NaN-row drop,
+      sorted unique UTC DatetimeIndex, then <code>features.normalize_ohlcv</code>.
+      Upstox preferred feed is not used for this fallback report.</li>
+    <li><b>Intervals / periods per intraday TF:</b> 1m→1m/7d, 3m←1m/7d, 5m→5m/1mo, 10m←5m/1mo,
+      15m→15m/59d, 30m→30m/59d, 1h→60m/3mo, 2h/3h/4h←60m/3mo.
+      Resampled TFs use left-labelled OHLCV buckets (open=first, high=max, low=min, close=last, volume=sum).</li>
+    <li><b>yfinance retention limits:</b> 1m ≈ 7 days, 5m ≈ 1 month, 15m/30m ≈ 60 days,
+      60m ≈ 3 months; resampled TFs inherit their source's retention.
+      No bars are fabricated to extend history. Latest bar seen on this run:
+      <span class='mono'>29 Dec 2026, 3:44 PM ET</span> (per-symbol local clock).</li>
+  </ul>
+</div>
+
+<h2>Summary — W / M counts by symbol &amp; timeframe</h2>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Symbol (yf)</th><th>TF</th><th class="num">W hits</th><th class="num">M hits</th>
+<th class="num">Bars in session</th><th class="num">TFSpec min_bars</th><th class="num">Detector min bars</th>
+<th class="num">History bars</th><th>Detector ran</th><th>Last bar (IST)</th></tr></thead>
+<tbody>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>1m</td><td class='num'>0</td><td class='num'>0</td><td class='num'>375</td><td class='num'>60</td><td class='num'>60</td><td class='num'>2625</td><td>yes</td><td class='mono dim'>29 Dec 2026, 3:29 PM IST</td></tr>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>3m</td><td class='num'>0</td><td class='num'>0</td><td class='num'>125</td><td class='num'>60</td><td class='num'>60</td><td class='num'>875</td><td>yes</td><td class='mono dim'>29 Dec 2026, 3:27 PM IST</td></tr>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>5m</td><td class='num'>0</td><td class='num'>0</td><td class='num'>75</td><td class='num'>60</td><td class='num'>60</td><td class='num'>1575</td><td>yes</td><td class='mono dim'>29 Dec 2026, 3:25 PM IST</td></tr>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>10m</td><td class='num'>0</td><td class='num'>0</td><td class='num'>37</td><td class='num'>60</td><td class='num'>60</td><td class='num'>798</td><td>yes</td><td class='mono dim'>29 Dec 2026, 3:20 PM IST</td></tr>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>15m</td><td class='num'>0</td><td class='num'>0</td><td class='num'>25</td><td class='num'>60</td><td class='num'>60</td><td class='num'>1474</td><td>yes</td><td class='mono dim'>29 Dec 2026, 3:15 PM IST</td></tr>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>30m</td><td class='num'>0</td><td class='num'>0</td><td class='num'>13</td><td class='num'>60</td><td class='num'>60</td><td class='num'>767</td><td>yes</td><td class='mono dim'>29 Dec 2026, 3:15 PM IST</td></tr>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>1h</td><td class='num'>0</td><td class='num'>0</td><td class='num'>7</td><td class='num'>60</td><td class='num'>60</td><td class='num'>420</td><td>yes</td><td class='mono dim'>29 Dec 2026, 3:15 PM IST</td></tr>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>2h</td><td class='num'>0</td><td class='num'>0</td><td class='num'>3</td><td class='num'>60</td><td class='num'>60</td><td class='num'>240</td><td>yes</td><td class='mono dim'>29 Dec 2026, 1:30 PM IST</td></tr>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>3h</td><td class='num'>0</td><td class='num'>0</td><td class='num'>2</td><td class='num'>60</td><td class='num'>60</td><td class='num'>180</td><td>yes</td><td class='mono dim'>29 Dec 2026, 2:30 PM IST</td></tr>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>4h</td><td class='num'>0</td><td class='num'>0</td><td class='num'>2</td><td class='num'>60</td><td class='num'>60</td><td class='num'>180</td><td>yes</td><td class='mono dim'>29 Dec 2026, 1:30 PM IST</td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>1m</td><td class='num'>0</td><td class='num'>0</td><td class='num'>375</td><td class='num'>60</td><td class='num'>60</td><td class='num'>7003</td><td>yes</td><td class='mono dim'>30 Dec 2026, 2:14 AM IST</td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>3m</td><td class='num'>0</td><td class='num'>0</td><td class='num'>125</td><td class='num'>60</td><td class='num'>60</td><td class='num'>2336</td><td>yes</td><td class='mono dim'>30 Dec 2026, 2:12 AM IST</td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>5m</td><td class='num'>0</td><td class='num'>0</td><td class='num'>75</td><td class='num'>60</td><td class='num'>60</td><td class='num'>5597</td><td>yes</td><td class='mono dim'>30 Dec 2026, 2:10 AM IST</td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>10m</td><td class='num'>0</td><td class='num'>0</td><td class='num'>38</td><td class='num'>60</td><td class='num'>60</td><td class='num'>2807</td><td>yes</td><td class='mono dim'>30 Dec 2026, 2:10 AM IST</td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>15m</td><td class='num'>0</td><td class='num'>0</td><td class='num'>25</td><td class='num'>60</td><td class='num'>60</td><td class='num'>4369</td><td>yes</td><td class='mono dim'>30 Dec 2026, 2:00 AM IST</td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>30m</td><td class='num'>0</td><td class='num'>0</td><td class='num'>13</td><td class='num'>60</td><td class='num'>60</td><td class='num'>2187</td><td>yes</td><td class='mono dim'>30 Dec 2026, 2:00 AM IST</td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>1h</td><td class='num'>0</td><td class='num'>0</td><td class='num'>6</td><td class='num'>60</td><td class='num'>60</td><td class='num'>1428</td><td>yes</td><td class='mono dim'>30 Dec 2026, 1:30 AM IST</td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>2h</td><td class='num'>0</td><td class='num'>0</td><td class='num'>3</td><td class='num'>60</td><td class='num'>60</td><td class='num'>746</td><td>yes</td><td class='mono dim'>30 Dec 2026, 1:30 AM IST</td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>3h</td><td class='num'>0</td><td class='num'>0</td><td class='num'>2</td><td class='num'>60</td><td class='num'>60</td><td class='num'>506</td><td>yes</td><td class='mono dim'>29 Dec 2026, 11:30 PM IST</td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>4h</td><td class='num'>0</td><td class='num'>0</td><td class='num'>2</td><td class='num'>60</td><td class='num'>60</td><td class='num'>389</td><td>yes</td><td class='mono dim'>30 Dec 2026, 1:30 AM IST</td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>1m</td><td class='num'>0</td><td class='num'>0</td><td class='num'>375</td><td class='num'>60</td><td class='num'>60</td><td class='num'>7003</td><td>yes</td><td class='mono dim'>30 Dec 2026, 2:14 AM IST</td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>3m</td><td class='num'>0</td><td class='num'>0</td><td class='num'>125</td><td class='num'>60</td><td class='num'>60</td><td class='num'>2336</td><td>yes</td><td class='mono dim'>30 Dec 2026, 2:12 AM IST</td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>5m</td><td class='num'>0</td><td class='num'>0</td><td class='num'>75</td><td class='num'>60</td><td class='num'>60</td><td class='num'>5596</td><td>yes</td><td class='mono dim'>30 Dec 2026, 2:10 AM IST</td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>10m</td><td class='num'>0</td><td class='num'>0</td><td class='num'>38</td><td class='num'>60</td><td class='num'>60</td><td class='num'>2806</td><td>yes</td><td class='mono dim'>30 Dec 2026, 2:10 AM IST</td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>15m</td><td class='num'>0</td><td class='num'>0</td><td class='num'>25</td><td class='num'>60</td><td class='num'>60</td><td class='num'>4367</td><td>yes</td><td class='mono dim'>30 Dec 2026, 2:00 AM IST</td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>30m</td><td class='num'>0</td><td class='num'>0</td><td class='num'>13</td><td class='num'>60</td><td class='num'>60</td><td class='num'>2185</td><td>yes</td><td class='mono dim'>30 Dec 2026, 2:00 AM IST</td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>1h</td><td class='num'>0</td><td class='num'>0</td><td class='num'>6</td><td class='num'>60</td><td class='num'>60</td><td class='num'>1426</td><td>yes</td><td class='mono dim'>30 Dec 2026, 1:30 AM IST</td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>2h</td><td class='num'>0</td><td class='num'>0</td><td class='num'>3</td><td class='num'>60</td><td class='num'>60</td><td class='num'>746</td><td>yes</td><td class='mono dim'>30 Dec 2026, 1:30 AM IST</td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>3h</td><td class='num'>0</td><td class='num'>0</td><td class='num'>2</td><td class='num'>60</td><td class='num'>60</td><td class='num'>506</td><td>yes</td><td class='mono dim'>29 Dec 2026, 11:30 PM IST</td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>4h</td><td class='num'>0</td><td class='num'>0</td><td class='num'>2</td><td class='num'>60</td><td class='num'>60</td><td class='num'>389</td><td>yes</td><td class='mono dim'>30 Dec 2026, 1:30 AM IST</td></tr>
+</tbody></table>
+</div>
+
+<h2>Exact hit details — decision/breakout bar inside the target session</h2>
+<p class="lede">Base, neckline (breakout level), target and stop are detector outputs on unmodified strict 5-point
+W / M logic. Decision timestamps are shown in both IST and ET; <code>Detector start</code> is the detector's
+own start-date label (IST for NIFTY, ET for NQ/MNQ via <code>set_market</code>).</p>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Symbol (yf)</th><th>TF</th><th>Pattern</th><th>Status</th><th>Quality</th><th class="num">Conf.</th>
+<th>Decision (IST)</th><th>Decision (ET)</th><th class="num">Base start / end</th>
+<th class="num">Neckline</th><th class="num">Target / Stop</th><th class="num">R:R</th>
+<th>Detector start / notes / pivots</th><th>Direction</th></tr></thead>
+<tbody>
+<tr><td colspan="14" class="empty">No strict W / inverse-W detections with a decision bar in the target session.</td></tr>
+</tbody></table>
+</div>
+
+<h2>Bar coverage in target session — all 30 intraday symbol / TF pairs</h2>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Symbol (yf)</th><th>TF</th><th>yfinance interval / period</th><th>Resampled from</th>
+<th class="num">Bars in session</th><th>First in session (IST)</th><th>Last in session (IST)</th>
+<th class="num">History bars</th><th>Fetch</th><th>Error</th></tr></thead>
+<tbody>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>1m</td><td class='mono'>1m / 7d</td><td class='mono'>—</td><td class='num'>375</td><td class='mono'>29 Dec 2026, 9:15 AM IST</td><td class='mono'>29 Dec 2026, 3:29 PM IST</td><td class='num'>2625</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>3m</td><td class='mono'>1m / 7d</td><td class='mono'>1m</td><td class='num'>125</td><td class='mono'>29 Dec 2026, 9:15 AM IST</td><td class='mono'>29 Dec 2026, 3:27 PM IST</td><td class='num'>875</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>5m</td><td class='mono'>5m / 1mo</td><td class='mono'>—</td><td class='num'>75</td><td class='mono'>29 Dec 2026, 9:15 AM IST</td><td class='mono'>29 Dec 2026, 3:25 PM IST</td><td class='num'>1575</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>10m</td><td class='mono'>5m / 1mo</td><td class='mono'>5m</td><td class='num'>37</td><td class='mono'>29 Dec 2026, 9:20 AM IST</td><td class='mono'>29 Dec 2026, 3:20 PM IST</td><td class='num'>798</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>15m</td><td class='mono'>15m / 59d</td><td class='mono'>—</td><td class='num'>25</td><td class='mono'>29 Dec 2026, 9:15 AM IST</td><td class='mono'>29 Dec 2026, 3:15 PM IST</td><td class='num'>1474</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>30m</td><td class='mono'>30m / 59d</td><td class='mono'>—</td><td class='num'>13</td><td class='mono'>29 Dec 2026, 9:15 AM IST</td><td class='mono'>29 Dec 2026, 3:15 PM IST</td><td class='num'>767</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>1h</td><td class='mono'>60m / 3mo</td><td class='mono'>—</td><td class='num'>7</td><td class='mono'>29 Dec 2026, 9:15 AM IST</td><td class='mono'>29 Dec 2026, 3:15 PM IST</td><td class='num'>420</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>2h</td><td class='mono'>60m / 3mo</td><td class='mono'>1h</td><td class='num'>3</td><td class='mono'>29 Dec 2026, 9:30 AM IST</td><td class='mono'>29 Dec 2026, 1:30 PM IST</td><td class='num'>240</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>3h</td><td class='mono'>60m / 3mo</td><td class='mono'>1h</td><td class='num'>2</td><td class='mono'>29 Dec 2026, 11:30 AM IST</td><td class='mono'>29 Dec 2026, 2:30 PM IST</td><td class='num'>180</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>4h</td><td class='mono'>60m / 3mo</td><td class='mono'>1h</td><td class='num'>2</td><td class='mono'>29 Dec 2026, 9:30 AM IST</td><td class='mono'>29 Dec 2026, 1:30 PM IST</td><td class='num'>180</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>1m</td><td class='mono'>1m / 7d</td><td class='mono'>—</td><td class='num'>375</td><td class='mono'>29 Dec 2026, 8:00 PM IST</td><td class='mono'>30 Dec 2026, 2:14 AM IST</td><td class='num'>7003</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>3m</td><td class='mono'>1m / 7d</td><td class='mono'>1m</td><td class='num'>125</td><td class='mono'>29 Dec 2026, 8:00 PM IST</td><td class='mono'>30 Dec 2026, 2:12 AM IST</td><td class='num'>2336</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>5m</td><td class='mono'>5m / 1mo</td><td class='mono'>—</td><td class='num'>75</td><td class='mono'>29 Dec 2026, 8:00 PM IST</td><td class='mono'>30 Dec 2026, 2:10 AM IST</td><td class='num'>5597</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>10m</td><td class='mono'>5m / 1mo</td><td class='mono'>5m</td><td class='num'>38</td><td class='mono'>29 Dec 2026, 8:00 PM IST</td><td class='mono'>30 Dec 2026, 2:10 AM IST</td><td class='num'>2807</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>15m</td><td class='mono'>15m / 59d</td><td class='mono'>—</td><td class='num'>25</td><td class='mono'>29 Dec 2026, 8:00 PM IST</td><td class='mono'>30 Dec 2026, 2:00 AM IST</td><td class='num'>4369</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>30m</td><td class='mono'>30m / 59d</td><td class='mono'>—</td><td class='num'>13</td><td class='mono'>29 Dec 2026, 8:00 PM IST</td><td class='mono'>30 Dec 2026, 2:00 AM IST</td><td class='num'>2187</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>1h</td><td class='mono'>60m / 3mo</td><td class='mono'>—</td><td class='num'>6</td><td class='mono'>29 Dec 2026, 8:30 PM IST</td><td class='mono'>30 Dec 2026, 1:30 AM IST</td><td class='num'>1428</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>2h</td><td class='mono'>60m / 3mo</td><td class='mono'>1h</td><td class='num'>3</td><td class='mono'>29 Dec 2026, 9:30 PM IST</td><td class='mono'>30 Dec 2026, 1:30 AM IST</td><td class='num'>746</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>3h</td><td class='mono'>60m / 3mo</td><td class='mono'>1h</td><td class='num'>2</td><td class='mono'>29 Dec 2026, 8:30 PM IST</td><td class='mono'>29 Dec 2026, 11:30 PM IST</td><td class='num'>506</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>4h</td><td class='mono'>60m / 3mo</td><td class='mono'>1h</td><td class='num'>2</td><td class='mono'>29 Dec 2026, 9:30 PM IST</td><td class='mono'>30 Dec 2026, 1:30 AM IST</td><td class='num'>389</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>1m</td><td class='mono'>1m / 7d</td><td class='mono'>—</td><td class='num'>375</td><td class='mono'>29 Dec 2026, 8:00 PM IST</td><td class='mono'>30 Dec 2026, 2:14 AM IST</td><td class='num'>7003</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>3m</td><td class='mono'>1m / 7d</td><td class='mono'>1m</td><td class='num'>125</td><td class='mono'>29 Dec 2026, 8:00 PM IST</td><td class='mono'>30 Dec 2026, 2:12 AM IST</td><td class='num'>2336</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>5m</td><td class='mono'>5m / 1mo</td><td class='mono'>—</td><td class='num'>75</td><td class='mono'>29 Dec 2026, 8:00 PM IST</td><td class='mono'>30 Dec 2026, 2:10 AM IST</td><td class='num'>5596</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>10m</td><td class='mono'>5m / 1mo</td><td class='mono'>5m</td><td class='num'>38</td><td class='mono'>29 Dec 2026, 8:00 PM IST</td><td class='mono'>30 Dec 2026, 2:10 AM IST</td><td class='num'>2806</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>15m</td><td class='mono'>15m / 59d</td><td class='mono'>—</td><td class='num'>25</td><td class='mono'>29 Dec 2026, 8:00 PM IST</td><td class='mono'>30 Dec 2026, 2:00 AM IST</td><td class='num'>4367</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>30m</td><td class='mono'>30m / 59d</td><td class='mono'>—</td><td class='num'>13</td><td class='mono'>29 Dec 2026, 8:00 PM IST</td><td class='mono'>30 Dec 2026, 2:00 AM IST</td><td class='num'>2185</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>1h</td><td class='mono'>60m / 3mo</td><td class='mono'>—</td><td class='num'>6</td><td class='mono'>29 Dec 2026, 8:30 PM IST</td><td class='mono'>30 Dec 2026, 1:30 AM IST</td><td class='num'>1426</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>2h</td><td class='mono'>60m / 3mo</td><td class='mono'>1h</td><td class='num'>3</td><td class='mono'>29 Dec 2026, 9:30 PM IST</td><td class='mono'>30 Dec 2026, 1:30 AM IST</td><td class='num'>746</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>3h</td><td class='mono'>60m / 3mo</td><td class='mono'>1h</td><td class='num'>2</td><td class='mono'>29 Dec 2026, 8:30 PM IST</td><td class='mono'>29 Dec 2026, 11:30 PM IST</td><td class='num'>506</td><td>ok</td><td class='note'></td></tr>
+<tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>4h</td><td class='mono'>60m / 3mo</td><td class='mono'>1h</td><td class='num'>2</td><td class='mono'>29 Dec 2026, 9:30 PM IST</td><td class='mono'>30 Dec 2026, 1:30 AM IST</td><td class='num'>389</td><td>ok</td><td class='note'></td></tr>
+</tbody></table>
+</div>
+
+
+
+
+<h2>W / inverse-W pattern gallery (exploratory, full day, relaxed intraday depth)</h2>
+<p class="lede"><b>Not part of the strict RTH count above.</b> The strict full-frame RTH summary remains
+<b>0 W / 0 M</b> across all 30 intraday symbol/TF pairs. This exploratory scan covers the
+<b>entire day</b>: NIFTY <code>^NSEI</code> full NSE session on 29 Dec 2026, 9:15 AM–3:30 PM IST;
+NQ <code>NQ=F</code> and MNQ <code>MNQ=F</code> full CME Globex 24h trading day
+28 Dec 2026, 6:00 PM ET → 29 Dec 2026, 5:00 PM ET
+(29 Dec 2026, 5:30 AM IST → 30 Dec 2026, 3:30 AM IST),
+using yfinance intraday bars (available through ~2:5x PM ET on this delayed feed; later after-hours
+bars are absent, not zero-filled). It found <b>86</b> unique full-day hits
+(<b>49</b> W / <b>37</b> M), of which <b>14</b> pass the
+strict default depth floor; <b>10</b> representative charts are drawn below
+(<b>6</b> W / <b>4</b> M; 3 strict / 7 relaxed).</p>
+<div class="panel">
+  <ul>
+    <li><b>Exact method (no production threshold changes):</b> the same registered
+      <code>DETECTORS['w_pattern']</code> and <code>DETECTORS['inverse_w']</code> were run on
+      expanding full-history prefixes and sliced rolling windows (240/180/160/140/120/100/80/60/50/40
+      bars for 1m→4h) with <code>ctx.timeframe</code> set to the TF and, for relaxed candidates only,
+      explicit <code>ctx['min_depth_pct'] = 0.0018</code> (0.18%) only
+      (default <code>INTRADAY_MIN_DEPTH_PCT = 0.002</code> = 0.20%, plus <code>max(0.5*ATR, ...)</code>).
+      Noise tiers 0.0008/0.0005 were removed after visual review showed failed-breakout false positives.
+      Strict default (<code>min_depth_pct</code> unset) was run on every window for comparison.
+      A post-breakout sanity guard requires the decision bar to close through the neckline and forbids
+      collapsing back through the base within 5 bars. Deduped by (symbol, TF, pattern, decision timestamp);
+      the loosest successful override is recorded per hit,
+      and every chart/table row states strict vs relaxed with the exact ctx.</li>
+    <li><b>User's visible W (NQ=F 1m, 29 Dec 2026, 4:47 PM IST → 29 Dec 2026, 6:10 PM IST / 29 Dec 2026, 7:40 AM ET):</b> B1 28080.00 at 29 Dec 2026, 4:47 PM IST, middle high P 28116.50 at 29 Dec 2026, 5:07 PM IST, B2 28064.50 at 29 Dec 2026, 5:31 PM IST, neckline 28116.50, breakout close 28118.00 at 29 Dec 2026, 6:10 PM IST / 29 Dec 2026, 7:40 AM ET. Under the <b>strict default</b> intraday depth floor <code>max(0.5*ATR, 0.002*mean) ≈ 56.2 pts</code>, depth 52.00 pts (0.185%) <b>FAILS</b>, so the strict report above shows 0 W / 0 M. The charted hit uses explicit <code>ctx={'min_depth_pct': 0.0018}</code> on a sliced frame (<code>mode=slice</code>) and is labelled RELAXED.</li>
+    <li><b>Honesty:</b> relaxed hits are exploratory visual candidates, not confirmed strict detections.
+      Sliced frames change which competing candidate ranks first inside a single detector call (the detector
+      returns at most one best hit per frame), so a strict hit shown here may not appear in the strict
+      full-frame RTH report even though the decision bar and thresholds are identical. Delayed yfinance
+      bars are not a live tradeable quote.</li>
+  </ul>
+</div>
+<h3>Chart colour key (colour-blind-friendly marker palette)</h3>
+<p class="lede">Each marker has a distinct colour <em>and</em> shape/line style, independent of candle direction.</p>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Colour / shape</th><th>Element</th><th>Colour / shape</th><th>Element</th></tr></thead>
+<tbody>
+<tr><td><span class="sw" style="background:#d7e8f2"></span> steel-white</td><td>Up candle (W charts; M charts slightly warm #e3e4ef)</td>
+    <td><span class="sw" style="background:#4b6b8a"></span> slate-blue</td><td>Down candle (M charts slightly warm #516785)</td></tr>
+<tr><td><span class="sw" style="background:#22d3ee"></span> cyan ○ / dash-dot</td><td>B1 low (W) or H1 high (M) + base / ceiling line</td>
+    <td><span class="sw" style="background:#f5b041"></span> amber ◇</td><td>B2 low (W) or H2 high (M)</td></tr>
+<tr><td><span class="sw" style="background:#c084fc"></span> violet □ / dashed</td><td>Middle pivot P / T + neckline (and faint pattern band)</td>
+    <td><span class="sw" style="background:#fde047"></span> yellow ★ / vertical guide</td><td>Breakout close (decision bar, IST time)</td></tr>
+<tr><td><span class="sw" style="background:#fb923c"></span> orange dashed</td><td>Measured-move target</td>
+    <td><span class="sw" style="background:#7c8798"></span> grey dotted</td><td>Detector stop</td></tr>
+</tbody></table>
+</div>
+<h3>Gallery summary — selected representative hits</h3>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Symbol (yf)</th><th>TF</th><th>Type</th><th class="num">B1/B2 or H1/H2</th>
+<th class="num">Middle pivot</th><th class="num">Neckline</th><th class="num">Target</th>
+<th>Breakout (IST)</th><th>Breakout (ET)</th><th class="num">Depth pts / %</th>
+<th class="num">Conf.</th><th>Status / ctx</th><th>Chart</th></tr></thead>
+<tbody>
+<tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>1m</td><td><span class='tag bull'>W</span></td><td class='num'>28172.00 / 28158.50 (B1/B2)</td><td class='num'>28213.50 (P)</td><td class='num'>28213.50</td><td class='num'>28268.50</td><td class='mono'>29 Dec 2026, 4:52 AM IST</td><td class='mono'>28 Dec 2026, 6:22 PM ET</td><td class='num'>55.00 / 0.195%</td><td class='num'>89.8</td><td><span class='tag bear'>RELAXED 0.0018</span></td><td class='mono'><a href='figures/NQ_1m_W_2026-12-29_0452_IST.png'>PNG</a></td></tr><tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>10m</td><td><span class='tag bear'>M</span></td><td class='num'>28235.50 / 28238.50 (H1/H2)</td><td class='num'>28182.00 (T)</td><td class='num'>28182.00</td><td class='num'>28125.50</td><td class='mono'>29 Dec 2026, 5:50 AM IST</td><td class='mono'>28 Dec 2026, 7:20 PM ET</td><td class='num'>56.50 / 0.201%</td><td class='num'>75.0</td><td><span class='tag bear'>RELAXED 0.0018</span></td><td class='mono'><a href='figures/NQ_10m_M_2026-12-29_0550_IST.png'>PNG</a></td></tr><tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>10m</td><td><span class='tag bull'>W</span></td><td class='num'>28130.25 / 28143.50 (B1/B2)</td><td class='num'>28212.00 (P)</td><td class='num'>28212.00</td><td class='num'>28293.75</td><td class='mono'>29 Dec 2026, 8:40 AM IST</td><td class='mono'>28 Dec 2026, 10:10 PM ET</td><td class='num'>81.75 / 0.291%</td><td class='num'>74.8</td><td><span class='tag bear'>RELAXED 0.0018</span></td><td class='mono'><a href='figures/NQ_10m_W_2026-12-29_0840_IST.png'>PNG</a></td></tr><tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>1m</td><td><span class='tag bear'>M</span></td><td class='num'>28249.00 / 28262.25 (H1/H2)</td><td class='num'>28211.00 (T)</td><td class='num'>28211.00</td><td class='num'>28159.75</td><td class='mono'>29 Dec 2026, 1:28 PM IST</td><td class='mono'>29 Dec 2026, 2:58 AM ET</td><td class='num'>51.25 / 0.182%</td><td class='num'>89.8</td><td><span class='tag bear'>RELAXED 0.0018</span></td><td class='mono'><a href='figures/NQ_1m_M_2026-12-29_1328_IST.png'>PNG</a></td></tr><tr><td class='sym'>NIFTY <span class='dim'>^NSEI</span></td><td class='mono'>1m</td><td><span class='tag bull'>W</span></td><td class='num'>25192.90 / 25172.65 (B1/B2)</td><td class='num'>25227.60 (P)</td><td class='num'>25227.60</td><td class='num'>25282.55</td><td class='mono'>29 Dec 2026, 1:57 PM IST</td><td class='mono'>29 Dec 2026, 3:27 AM ET</td><td class='num'>54.95 / 0.217%</td><td class='num'>74.6</td><td><span class='tag bear'>RELAXED 0.0018</span></td><td class='mono'><a href='figures/NIFTY_1m_W_2026-12-29_1357_IST.png'>PNG</a></td></tr><tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>1m</td><td><span class='tag bull'>W</span></td><td class='num'>28080.00 / 28064.50 (B1/B2)</td><td class='num'>28116.50 (P)</td><td class='num'>28116.50</td><td class='num'>28168.50</td><td class='mono'>29 Dec 2026, 6:10 PM IST</td><td class='mono'>29 Dec 2026, 7:40 AM ET</td><td class='num'>52.00 / 0.185%</td><td class='num'>89.8</td><td><span class='tag bear'>RELAXED 0.0018</span></td><td class='mono'><a href='figures/NQ_1m_W_2026-12-29_1810_IST.png'>PNG</a></td></tr><tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>1m</td><td><span class='tag bull'>W</span></td><td class='num'>28097.25 / 28077.50 (B1/B2)</td><td class='num'>28136.75 (P)</td><td class='num'>28136.75</td><td class='num'>28196.00</td><td class='mono'>29 Dec 2026, 6:33 PM IST</td><td class='mono'>29 Dec 2026, 8:03 AM ET</td><td class='num'>59.25 / 0.211%</td><td class='num'>89.7</td><td><span class='tag bull'>STRICT</span></td><td class='mono'><a href='figures/NQ_1m_W_2026-12-29_1833_IST.png'>PNG</a></td></tr><tr><td class='sym'>MNQ <span class='dim'>MNQ=F</span></td><td class='mono'>15m</td><td><span class='tag bull'>W</span></td><td class='num'>28064.50 / 28095.75 (B1/B2)</td><td class='num'>28151.00 (P)</td><td class='num'>28151.00</td><td class='num'>28237.50</td><td class='mono'>29 Dec 2026, 8:00 PM IST</td><td class='mono'>29 Dec 2026, 9:30 AM ET</td><td class='num'>86.50 / 0.308%</td><td class='num'>89.5</td><td><span class='tag bull'>STRICT</span></td><td class='mono'><a href='figures/MNQ_15m_W_2026-12-29_2000_IST.png'>PNG</a></td></tr><tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>5m</td><td><span class='tag bear'>M</span></td><td class='num'>28212.00 / 28207.25 (H1/H2)</td><td class='num'>28121.75 (T)</td><td class='num'>28121.75</td><td class='num'>28031.50</td><td class='mono'>29 Dec 2026, 10:00 PM IST</td><td class='mono'>29 Dec 2026, 11:30 AM ET</td><td class='num'>90.25 / 0.320%</td><td class='num'>74.9</td><td><span class='tag bull'>STRICT</span></td><td class='mono'><a href='figures/NQ_5m_M_2026-12-29_2200_IST.png'>PNG</a></td></tr><tr><td class='sym'>NQ <span class='dim'>NQ=F</span></td><td class='mono'>1h</td><td><span class='tag bear'>M</span></td><td class='num'>28262.25 / 28212.00 (H1/H2)</td><td class='num'>28064.50 (T)</td><td class='num'>28064.50</td><td class='num'>27866.75</td><td class='mono'>29 Dec 2026, 11:30 PM IST</td><td class='mono'>29 Dec 2026, 1:00 PM ET</td><td class='num'>197.75 / 0.705%</td><td class='num'>89.2</td><td><span class='tag bear'>RELAXED 0.0018</span></td><td class='mono'><a href='figures/NQ_1h_M_2026-12-29_2330_IST.png'>PNG</a></td></tr>
+</tbody></table>
+</div>
+<h3>Candlestick charts (dark theme, OHLC + pivots + neckline + breakout + target)</h3>
+<h3>NQ (NQ=F) 1m — W · 29 Dec 2026, 4:52 AM IST / 28 Dec 2026, 6:22 PM ET · RELAXED min_depth_pct=0.0018</h3><p class='dim'>B1/B2 or H1/H2, middle pivot, neckline, breakout and measured-move target from registered detector (<code>mode=slice</code>). Depth 55.00 pts (0.195%), confidence 89.8.</p><img src="figures/NQ_1m_W_2026-12-29_0452_IST.png" alt="NQ 1m w_pattern candlestick chart"/><h3>NQ (NQ=F) 10m — Inverse W / M · 29 Dec 2026, 5:50 AM IST / 28 Dec 2026, 7:20 PM ET · RELAXED min_depth_pct=0.0018</h3><p class='dim'>B1/B2 or H1/H2, middle pivot, neckline, breakout and measured-move target from registered detector (<code>mode=slice</code>). Depth 56.50 pts (0.201%), confidence 75.0.</p><img src="figures/NQ_10m_M_2026-12-29_0550_IST.png" alt="NQ 10m inverse_w candlestick chart"/><h3>NQ (NQ=F) 10m — W · 29 Dec 2026, 8:40 AM IST / 28 Dec 2026, 10:10 PM ET · RELAXED min_depth_pct=0.0018</h3><p class='dim'>B1/B2 or H1/H2, middle pivot, neckline, breakout and measured-move target from registered detector (<code>mode=slice</code>). Depth 81.75 pts (0.291%), confidence 74.8.</p><img src="figures/NQ_10m_W_2026-12-29_0840_IST.png" alt="NQ 10m w_pattern candlestick chart"/><h3>NQ (NQ=F) 1m — Inverse W / M · 29 Dec 2026, 1:28 PM IST / 29 Dec 2026, 2:58 AM ET · RELAXED min_depth_pct=0.0018</h3><p class='dim'>B1/B2 or H1/H2, middle pivot, neckline, breakout and measured-move target from registered detector (<code>mode=slice</code>). Depth 51.25 pts (0.182%), confidence 89.8.</p><img src="figures/NQ_1m_M_2026-12-29_1328_IST.png" alt="NQ 1m inverse_w candlestick chart"/><h3>NIFTY (^NSEI) 1m — W · 29 Dec 2026, 1:57 PM IST / 29 Dec 2026, 3:27 AM ET · RELAXED min_depth_pct=0.0018</h3><p class='dim'>B1/B2 or H1/H2, middle pivot, neckline, breakout and measured-move target from registered detector (<code>mode=slice</code>). Depth 54.95 pts (0.217%), confidence 74.6.</p><img src="figures/NIFTY_1m_W_2026-12-29_1357_IST.png" alt="NIFTY 1m w_pattern candlestick chart"/><h3>NQ (NQ=F) 1m — W · 29 Dec 2026, 6:10 PM IST / 29 Dec 2026, 7:40 AM ET · RELAXED min_depth_pct=0.0018</h3><p class='dim'>B1/B2 or H1/H2, middle pivot, neckline, breakout and measured-move target from registered detector (<code>mode=slice</code>). Depth 52.00 pts (0.185%), confidence 89.8.</p><img src="figures/NQ_1m_W_2026-12-29_1810_IST.png" alt="NQ 1m w_pattern candlestick chart"/><h3>NQ (NQ=F) 1m — W · 29 Dec 2026, 6:33 PM IST / 29 Dec 2026, 8:03 AM ET · STRICT default ctx</h3><p class='dim'>B1/B2 or H1/H2, middle pivot, neckline, breakout and measured-move target from registered detector (<code>mode=slice</code>). Depth 59.25 pts (0.211%), confidence 89.7.</p><img src="figures/NQ_1m_W_2026-12-29_1833_IST.png" alt="NQ 1m w_pattern candlestick chart"/><h3>MNQ (MNQ=F) 15m — W · 29 Dec 2026, 8:00 PM IST / 29 Dec 2026, 9:30 AM ET · STRICT default ctx</h3><p class='dim'>B1/B2 or H1/H2, middle pivot, neckline, breakout and measured-move target from registered detector (<code>mode=slice</code>). Depth 86.50 pts (0.308%), confidence 89.5.</p><img src="figures/MNQ_15m_W_2026-12-29_2000_IST.png" alt="MNQ 15m w_pattern candlestick chart"/><h3>NQ (NQ=F) 5m — Inverse W / M · 29 Dec 2026, 10:00 PM IST / 29 Dec 2026, 11:30 AM ET · STRICT default ctx</h3><p class='dim'>B1/B2 or H1/H2, middle pivot, neckline, breakout and measured-move target from registered detector (<code>mode=slice</code>). Depth 90.25 pts (0.320%), confidence 74.9.</p><img src="figures/NQ_5m_M_2026-12-29_2200_IST.png" alt="NQ 5m inverse_w candlestick chart"/><h3>NQ (NQ=F) 1h — Inverse W / M · 29 Dec 2026, 11:30 PM IST / 29 Dec 2026, 1:00 PM ET · RELAXED min_depth_pct=0.0018</h3><p class='dim'>B1/B2 or H1/H2, middle pivot, neckline, breakout and measured-move target from registered detector (<code>mode=slice</code>). Depth 197.75 pts (0.705%), confidence 89.2.</p><img src="figures/NQ_1h_M_2026-12-29_2330_IST.png" alt="NQ 1h inverse_w candlestick chart"/>
+
+<h2>Honest limitations</h2>
+<div class="panel">
+  <ul>
+    <li><b>Delayed / non-live data:</b> yfinance provides delayed, non-real-time candles; there is no
+      live tradeable quote, no tick-level feed, and no claim of execution feasibility here.
+      This is a descriptive pattern report, not a trading signal or backtest verdict.</li>
+    <li><b>ET regular session completeness:</b> at generation time
+      (<span class='mono'>29 Dec 2026, 3:54 PM ET</span> / <span class='mono'>30 Dec 2026, 2:24 AM IST</span>),
+      the 29 Dec 2026 ET regular session ends at 4:00 PM ET. On this run the 1m regular-session coverage ends at <b>29 Dec 2026, 3:44 PM ET</b> (375 bars between 9:30 AM and 4:00 PM ET), so the remaining tail up to 4:00 PM ET is absent in yfinance's delayed feed — not zero-filled.
+      NIFTY's 29 Dec 2026 IST regular session is complete.</li>
+    <li><b>Strict 5-point detector:</b> <code>w_pattern</code> / <code>inverse_w</code> are the strict
+      registered 5-point W / M detectors (not the looser <code>double_bottom</code> / <code>double_top</code>).
+      Each detector returns at most one best hit per (symbol, timeframe, full-history frame), so a
+      zero count means no qualifying hit on that frame, not a broken detector. On this run the
+      detectors produced <b>60</b> historical best-hit detections across the
+      30 intraday symbol/TF pairs; detector errors: <li>None.</li></li>
+    <li><b>Intraday bar stamping:</b> resampled TFs (3m, 10m, 2h, 3h, 4h) carry the left edge of
+      their bucket; strict timestamp-in-session membership is used for both coverage and decision
+      bars, and no bar is re-labelled into the session. 1D / 1W / 1M are excluded from this report.</li>
+    <li><b>NaN / partial bars:</b> yfinance rows with NaN OHLC are dropped by the detector contract;
+      missing or partial bars are never forward-filled or fabricated.</li>
+    <li><b>Context only:</b> <code>set_market('india'/'usa')</code> changes only detector display-date
+      formatting, never the detection maths.</li>
+  </ul>
+</div>
+
+<footer>Self-contained HTML · no external assets or secrets · generated by
+<code>reports/today-w-patterns/generate_completed_session.py</code> via
+<code>/workspaces/codespaces-react/Alphashri/stock-screener-ui/.venv/bin/python</code>.
+Candles: yfinance (^NSEI, NQ=F, MNQ=F); detectors: chart_patterns.detectors.common.DETECTORS.</footer>
+</div>
+<!-- STRUCTURE-SECTION-START -->
+<style>
+.vgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0}
+.vgrid.egrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:1250px){.vgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.vgrid,.vgrid.egrid{grid-template-columns:1fr}}
+.vcard{background:#13161c;border:1px solid #2c313b;border-radius:6px;padding:6px;min-width:0}
+.vcard img{width:100%;height:auto;display:block;border-radius:4px}
+.vcap{font-size:12px;color:#9ba3af;padding:5px 2px 1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vsub{margin:18px 0 2px;font-size:13px;font-weight:600;color:#e8e8e8}
+.vkey{font-size:11px;color:#9ba3af;margin:6px 0 10px}
+</style>
+<h2>Visual confluence — side by side</h2>
+<p class="dim">1m, 29 Dec 2026 · all times IST · causal (bars &le; breakout).</p>
+<div class="vkey"><span class="sw" style="background:#22d3ee"></span>B1/H1 ·
+<span class="sw" style="background:#c084fc"></span>P/T ·
+<span class="sw" style="background:#f5b041"></span>B2/H2 ·
+<span class="sw" style="background:#c084fc"></span>neckline ·
+<span class="sw" style="background:#fde047"></span>breakout &#9733; ·
+<span class="sw" style="background:#14b8a6"></span>bull FVG ·
+<span class="sw" style="background:#fb7185"></span>bear FVG</div>
+<div class="vsub">Grades + user calibration</div>
+<div class="vgrid">
+<div class="vcard"><img src="figures/grid/PLATINUM_W_0204.png" alt="PLATINUM W 29 Dec 2026, 12:34 PM IST"/><div class="vcap"><b style="color:#fde047">PLATINUM</b> · body 3.12 ATR</div></div><div class="vcard"><img src="figures/grid/GOLD_W_1150.png" alt="GOLD W 29 Dec 2026, 11:50 AM IST"/><div class="vcap"><b style="color:#c084fc">GOLD</b> · FVG 0.53 ATR</div></div><div class="vcard"><img src="figures/grid/STANDARD_M_1116.png" alt="STANDARD M 29 Dec 2026, 11:16 AM IST"/><div class="vcap"><b style="color:#38bdf8">STANDARD</b> · tight, no FVG</div></div><div class="vcard"><img src="figures/grid/WEAK_M_0919.png" alt="WEAK M 29 Dec 2026, 9:19 AM IST"/><div class="vcap"><b style="color:#fb923c">WEAK</b> · depth 3.08 ATR</div></div><div class="vcard"><img src="figures/calibration/NIFTY_1m_GOOD_W_1137_1141_IST.png" alt="User-labelled GOOD W"/><div class="vcap"><b style="color:#22c55e">GOOD W</b> · tight, clean breakout</div></div><div class="vcard"><img src="figures/calibration/NIFTY_1m_FAILED_W_1220_1247_IST.png" alt="User-labelled FAILED W"/><div class="vcap"><b style="color:#fb7185">FAILED W</b> · deep, broke down</div></div>
+</div>
+<div class="vsub">EDGE vs PLATINUM</div>
+<div class="vgrid egrid">
+<div class="vcard"><img src="figures/grid/EDGE_NQ_W_0829.png" alt="EDGE · NQ NQ W 29 Dec 2026, 8:29 AM IST"/><div class="vcap"><b style="color:#4ade80">EDGE · NQ</b> · margin 0.93 · impulse 1.52 · range 2.47</div></div><div class="vcard"><img src="figures/grid/EDGE_NO_NQ_W_0851.png" alt="PLATINUM · NO EDGE NQ W 29 Dec 2026, 8:51 AM IST"/><div class="vcap"><b style="color:#fde047">PLATINUM · NO EDGE</b> · margin 0.21 · impulse 1.15 · range 1.42</div></div><div class="vcard"><img src="figures/grid/EDGE_MES_W_0756.png" alt="EDGE · MES MES W 29 Dec 2026, 7:56 AM IST"/><div class="vcap"><b style="color:#4ade80">EDGE · MES</b> · margin 1.29 · impulse 1.78 · range 1.84</div></div><div class="vcard"><img src="figures/grid/EDGE_OIL_W_1431.png" alt="EDGE · OIL (CL=F) OIL W 29 Dec 2026, 2:31 PM IST"/><div class="vcap"><b style="color:#4ade80">EDGE · OIL (CL=F)</b> · margin 1.42 · impulse 2.20 · range 2.24</div></div>
+</div>
+<div class="vsub">Confluence pairs — left vs right</div>
+<div class="vgrid">
+<div class="vcard"><img src="figures/grid/PAIR_BODY_STRONG_NIFTY_W_0949.png" alt="BODY ≥1 ATR NIFTY W 29 Dec 2026, 9:49 AM IST"/><div class="vcap"><b style="color:#fde047">BODY ≥1 ATR</b> · 1.32 · PLATINUM</div></div><div class="vcard"><img src="figures/grid/PAIR_BODY_WEAK_NIFTY_W_0940.png" alt="BODY &lt;0.5 ATR NIFTY W 29 Dec 2026, 9:40 AM IST"/><div class="vcap"><b style="color:#fb923c">BODY &lt;0.5 ATR</b> · 0.13 · STANDARD</div></div><div class="vcard"><img src="figures/grid/PAIR_NEAR_NQ_M_1210.png" alt="NEAR S/R NQ M 29 Dec 2026, 12:10 PM IST"/><div class="vcap"><b style="color:#22d3ee">NEAR S/R</b> · PLATINUM</div></div><div class="vcard"><img src="figures/grid/PAIR_FAR_NQ_M_0629.png" alt="FAR FROM S/R NQ M 29 Dec 2026, 6:29 AM IST"/><div class="vcap"><b style="color:#9ba3af">FAR FROM S/R</b> · PLATINUM</div></div><div class="vcard"><img src="figures/grid/PAIR_FVG_YES_NQ_W_0842.png" alt="CONFIRMED FVG NQ W 29 Dec 2026, 8:42 AM IST"/><div class="vcap"><b style="color:#c084fc">FVG 0.29 ATR</b> · GOLD</div></div><div class="vcard"><img src="figures/grid/PAIR_FVG_NO_NQ_W_0601.png" alt="NO FVG NQ W 29 Dec 2026, 6:01 AM IST"/><div class="vcap"><b style="color:#9ba3af">FVG 0.05 ATR</b> · STANDARD</div></div>
+</div>
+<div class="vsub">Cross-instrument — cached 1m</div>
+<div class="vgrid">
+<div class="vcard"><img src="figures/grid/V2_NQ_GOLD_W_1535.png" alt="NQ · GOLD W 29 Dec 2026, 3:35 PM IST"/><div class="vcap"><b style="color:#c084fc">NQ</b> · GOLD · FVG 0.55 ATR</div></div><div class="vcard"><img src="figures/grid/V2_MES_PLATINUM_M_0903.png" alt="MES · PLATINUM M 29 Dec 2026, 9:03 AM IST"/><div class="vcap"><b style="color:#fde047">MES</b> · PLATINUM · FVG 1.25 ATR</div></div><div class="vcard"><img src="figures/grid/V2_MGC_PLATINUM_W_0616.png" alt="MGC · PLATINUM W 29 Dec 2026, 6:16 AM IST"/><div class="vcap"><b style="color:#fde047">MGC</b> · PLATINUM · FVG 0.35 ATR</div></div><div class="vcard"><img src="figures/grid/V2_OIL_PLATINUM_W_0820.png" alt="OIL (CL=F) · PLATINUM W 29 Dec 2026, 8:20 AM IST"/><div class="vcap"><b style="color:#fde047">OIL (CL=F)</b> · PLATINUM · FVG 0.52 ATR</div></div>
+</div>
+<div class="vsub">User-labelled calibration</div>
+<div class="vgrid">
+<div class="vcard"><img src="figures/calibration/NIFTY_1m_GOOD_W_1335_1347_IST.png" alt="GOOD W 13:35-13:47"/><div class="vcap"><b style="color:#22c55e">GOOD W</b> · 1:35–1:47 PM IST</div></div>
+<div class="vcard"><img src="figures/calibration/NIFTY_1m_GOOD_M_1401_1409_IST.png" alt="GOOD M 14:01-14:09"/><div class="vcap"><b style="color:#38bdf8">GOOD M</b> · 2:01–2:09 PM IST</div></div>
+<div class="vcard"><img src="figures/calibration/NIFTY_1m_GOOD_M_1457_1506_IST.png" alt="GOOD M 14:57-15:06"/><div class="vcap"><b style="color:#38bdf8">GOOD M</b> · 2:57–3:06 PM IST</div></div>
+</div>
+<details><summary>Out-of-sample numbers (expand)</summary>
+<p class="dim">1R-before-stop, 35 datasets: TIGHT 71.4% (n=7,251) &rarr; PLATINUM 78.9% (n=2,216)
+&rarr; EDGE 91.8% (n=663/722) &rarr; APEX <b>96.9%</b> (n=438/452; EDGE + impulse &ge;1.75;
+non-tautology subset 90.5%, close-entry ATR 63.3%). EDGE gates: margin &ge;0.30 ATR, impulse &ge;1.5,
+range &ge;1.5 ATR. Honest caveats: enter near neckline (chasing extended close hurts); NIFTY 5m EDGE
+50% (n=12); 69.7% of APEX hits 1R by breakout close. Rejected negatives: near S/R, HTF S/R, HTF EMA,
+ATR squeeze, clear room.</p>
+</details>
+<!-- STRUCTURE-SECTION-END -->
+</body>
+</html>
