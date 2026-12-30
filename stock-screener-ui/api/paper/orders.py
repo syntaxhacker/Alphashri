@@ -77,6 +77,138 @@ def _close_failed_detail(symbol: str) -> dict:
     }
 
 
+def _ist_db_timestamp(dt, tz):
+    """ISO timestamp with a space separator and explicit IST offset."""
+    if dt is None:
+        return None
+    aware = dt if dt.tzinfo is not None else dt.replace(tzinfo=tz)
+    return aware.astimezone(tz).isoformat(sep=" ")
+
+
+def _resolve_trade_bot_id(db, strategy_id, *candidates):
+    """Resolve an integer bot_id from explicit sources, else a single linked bot."""
+    for candidate in candidates:
+        if isinstance(candidate, int) and candidate > 0:
+            return candidate
+    if not isinstance(strategy_id, int) or strategy_id <= 0:
+        return None
+    from db.models.bot import bot_strategies
+    rows = db.execute(
+        bot_strategies.select().where(bot_strategies.c.strategy_id == strategy_id)
+    ).all()
+    bot_ids = {int(row.bot_id) for row in rows}
+    return next(iter(bot_ids)) if len(bot_ids) == 1 else None
+
+
+def _persist_in_memory_trade(user_id: int, trade, position=None) -> None:
+    """Book an in-memory PaperTrader close into the shared trades table.
+
+    The in-memory engine is the source of truth for API-opened positions, but
+    Trade History reads the DB ``Trade`` table. Without this write a manual
+    close leaves no history row; a failed DB write is logged and does not undo
+    the already-settled in-memory close.
+    """
+    from db.database import SessionLocal, retry_on_sqlite_lock
+    from db.models import Trade as _Trade
+
+    def _write(db):
+        trade_id = str(getattr(trade, "trade_id", "") or "")
+        suffix = trade_id.rsplit("-", 1)[-1]
+        if suffix.isdigit():
+            existing = db.query(_Trade.id).filter(_Trade.id == int(suffix)).first()
+            if existing is not None:
+                return
+
+        entry_time = getattr(trade, "entry_time", None)
+        if entry_time is not None and getattr(trade, "symbol", None):
+            dup = db.query(_Trade.id).filter(
+                _Trade.user_id == user_id,
+                _Trade.symbol == trade.symbol,
+                _Trade.entry_time == entry_time,
+            ).first()
+            if dup is not None:
+                return
+
+        side = getattr(getattr(trade, "side", ""), "value", getattr(trade, "side", ""))
+        side = str(side or "").upper()
+        exit_reason = getattr(getattr(trade, "exit_reason", ""), "value", getattr(trade, "exit_reason", ""))
+        exit_reason = str(exit_reason or "MANUAL").upper()
+        if exit_reason == "MANUAL":
+            exit_reason = "MANUAL_CLOSE"
+
+        strategy_id = getattr(trade, "strategy_id", None) or getattr(position, "strategy_id", None)
+        if strategy_id == 0:
+            strategy_id = None
+        bot_id = _resolve_trade_bot_id(
+            db, strategy_id,
+            getattr(trade, "bot_id", None),
+            getattr(position, "bot_id", None),
+        )
+        entry_price = float(getattr(trade, "entry_price", 0.0) or 0.0)
+        exit_price = float(getattr(trade, "exit_price", 0.0) or 0.0)
+        quantity = int(getattr(trade, "quantity", 0) or 0)
+        pnl = float(getattr(trade, "pnl", 0.0) or 0.0)
+        pnl_pct = float(getattr(trade, "pnl_pct", 0.0) or 0.0)
+        costs = float(getattr(trade, "costs", 0.0) or 0.0)
+        net_pnl = float(getattr(trade, "net_pnl", pnl - costs) or 0.0)
+        peak_price = float(getattr(trade, "peak_price", 0.0) or 0.0) or entry_price
+        low_price = float(getattr(trade, "low_price", 0.0) or 0.0) or entry_price
+        reason = str(getattr(trade, "reason", "") or "") or f"Closed manually at ₹{exit_price:.2f}"
+
+        exit_time = getattr(trade, "exit_time", None)
+        db_trade = _Trade(
+            user_id=user_id,
+            bot_id=bot_id,
+            strategy_id=strategy_id,
+            strategy_name=str(getattr(trade, "strategy_name", "") or getattr(position, "strategy_name", "") or ""),
+            symbol=trade.symbol,
+            side=side,
+            quantity=quantity,
+            entry_price=entry_price,
+            exit_price=exit_price,
+            entry_time=entry_time,
+            exit_time=exit_time,
+            stop_loss=float(getattr(position, "stop_loss", 0.0) or 0.0),
+            take_profit=float(getattr(position, "take_profit", 0.0) or 0.0),
+            pnl=round(pnl, 2),
+            pnl_pct=round(pnl_pct, 2),
+            costs=round(costs, 2),
+            net_pnl=round(net_pnl, 2),
+            exit_reason=exit_reason,
+            reason=reason[:500],
+            peak_price=round(peak_price, 2),
+            low_price=round(low_price, 2),
+            source="live",
+            is_test=False,
+        )
+        db.add(db_trade)
+        db.flush()
+        # SQLite's DateTime bind drops tzinfo, so a naive IST wall time reads
+        # back as UTC and the UI's "Today" filter hides evening IST exits.
+        # Store the space-separated ISO string with the IST offset: SQLAlchemy
+        # parses it back as tz-aware AND SQLite range comparisons stay valid.
+        from sqlalchemy import text as sql_text
+        from config import IST
+        db.execute(
+            sql_text("UPDATE trades SET entry_time = :entry_time, exit_time = :exit_time WHERE id = :id"),
+            {
+                "id": db_trade.id,
+                "entry_time": _ist_db_timestamp(entry_time, IST),
+                "exit_time": _ist_db_timestamp(exit_time, IST),
+            },
+        )
+        db.commit()
+
+    db = SessionLocal()
+    try:
+        retry_on_sqlite_lock(lambda: _write(db), session=db)
+    except Exception:
+        db.rollback()
+        logger.exception("Failed to persist in-memory close for user %s (%s)", user_id, getattr(trade, "symbol", "?"))
+    finally:
+        db.close()
+
+
 def _cancelled_order_reason(trader, order, request, cash_before: float, duplicate: bool) -> tuple[str, str]:
     """Return the reason a paper order was CANCELLED.
 
@@ -348,6 +480,7 @@ def close_position(request: ClosePositionRequest, user: "User" = Depends(get_cur
     # per-user lock instead of swapping the trader out mid-close.
     with paper_trader_lock(user_id):
         trader = get_paper_trader(user_id)
+        position = getattr(getattr(trader, "positions", {}), "get", lambda _: None)(symbol)
         trade = trader.close_position(
             symbol=symbol,
             exit_price=exit_price,
@@ -355,6 +488,7 @@ def close_position(request: ClosePositionRequest, user: "User" = Depends(get_cur
         )
 
     if trade is not None:
+        _persist_in_memory_trade(user_id, trade, position=position)
         return {
             "trade_id": trade.trade_id,
             "symbol": trade.symbol,
