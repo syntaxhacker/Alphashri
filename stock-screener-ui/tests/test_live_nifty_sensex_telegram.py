@@ -149,7 +149,7 @@ def test_message_fields_and_markdown_safety(workdir, frame, monkeypatch):
     spot = float(frame['open'].iloc[i + 1])
     strike = float(math.floor(spot / 50) * 50)
     expected = (
-        f"W/M SIGNAL · {mod.vg.hdt(frame.index[i])} · NIFTY 1m W GOLD · "
+        f"W/M SIGNAL · {mod.hdt(frame.index[i])} · NIFTY 1m W GOLD · "
         f"ENTRY {spot:.2f} → CE {strike:.0f} (lot 65) · "
         f"STOP {spot - 10.0:.2f} · 0.5R {spot + 10.0:.2f} · 1.5R {spot + 30.0:.2f} · "
         "advisory only, no orders"

@@ -36,11 +36,14 @@ load_dotenv(ROOT / '.env')
 import config
 from chart_patterns.detectors.structure import enumerate_structural_patterns
 from trading.telegram_notifier import send_alert
-import generate_visual_grid as vg
 import generate as gen
+import generate_completed_session as strict
 
 logger = logging.getLogger(__name__)
-IST = vg.IST
+IST = strict.IST
+
+def hdt(ts, short: bool = False) -> str:
+    return strict.human_dt(ts, IST, short=short)
 TF_RULES = {'1m': None, '5m': '5min', '15m': '15min', '30m': '30min'}
 LOT = {'NIFTY': 65, 'SENSEX': 20}
 STEP = {'NIFTY': 50, 'SENSEX': 100}
@@ -177,7 +180,7 @@ def fetch_chain_quotes(sym: str) -> dict[tuple[str, float], dict]:
     if not key or not expiry:
         return {}
     payload = _upstox_get('/option/chain', {'instrument_key': key, 'expiry_date': expiry})
-    ts_ist = vg.hdt(datetime.now(IST))
+    ts_ist = hdt(datetime.now(IST))
     out = {}
     for row in (payload.get('data') or []):
         strike = _num(row.get('strike_price'))
@@ -241,10 +244,15 @@ DATA_DIR.mkdir(exist_ok=True)
 
 def draw_signal_chart(rec, frame, s: dict) -> str:
     """Simple updating chart: candles, W/M line, entry + exit levels."""
-    import matplotlib
-    matplotlib.use('Agg')
-    import matplotlib.pyplot as plt
-    from matplotlib.patches import Rectangle
+    try:
+        import matplotlib
+        matplotlib.use('Agg')
+        import matplotlib.pyplot as plt
+        from matplotlib.patches import Rectangle
+    except ImportError:
+        logger.warning("matplotlib unavailable; skipping PNG chart for %s %s",
+                       s['symbol'], s['tf'])
+        return ''
 
     i0 = max(0, min(rec.i1, rec.ip, rec.i2) - 3)
     i1 = len(frame) - 1
@@ -283,11 +291,11 @@ def draw_signal_chart(rec, frame, s: dict) -> str:
     ax.set_xlim(-0.8, len(w) + 0.8)
     ticks = np.linspace(0, len(w) - 1, 4).round().astype(int)
     ax.set_xticks(ticks)
-    ax.set_xticklabels([vg.strict.human_dt(frame.index[i0 + int(t)], vg.IST, short=True) for t in ticks],
+    ax.set_xticklabels([hdt(frame.index[i0 + int(t)], short=True) for t in ticks],
                        rotation=12, ha='right')
     ax.tick_params(colors='#9ba3af', labelsize=8)
     ax.grid(color='#2c313b', lw=0.5, alpha=0.6)
-    ax.set_title(f"{s['symbol']} {s['tf']} {s['kind']} {s['grade']} · {vg.hdt(pd.Timestamp(s['t_breakout']))} · {s['option']['type']} {s['option']['strike']:.0f}",
+    ax.set_title(f"{s['symbol']} {s['tf']} {s['kind']} {s['grade']} · {hdt(pd.Timestamp(s['t_breakout']))} · {s['option']['type']} {s['option']['strike']:.0f}",
                  color='#e8e8e8', fontsize=10.5, pad=8)
     fig.subplots_adjust(left=0.08, right=0.98, top=0.88, bottom=0.18)
     fname = f"{s['symbol']}_{s['tf']}_{s['kind']}_{s['t_breakout'][11:16].replace(':', '')}.png"
@@ -412,7 +420,7 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
         tf = esc(s.get('tf', '1m'))
         kind = esc(s['kind'])
         grade = esc(s['grade'])
-        t_ist = esc(vg.hdt(pd.Timestamp(s['t_breakout'])).split(', ')[-1])
+        t_ist = esc(hdt(pd.Timestamp(s['t_breakout'])).split(', ')[-1])
         label = f"{sym} {tf} · {kind} {grade} · {t_ist}"
         opt = f"{esc(o['type'])} {o['strike']:.0f}"
         exit_val = s.get('spot_now', 0.0) if is_live else s.get('exit_price', s.get('spot_now', 0.0))
@@ -527,7 +535,7 @@ td.stop{color:#fb7185}
   <div class="meta">
     <span class="kv"><i class="dot {'open' if session_open else 'closed'}"></i>{'SESSION OPEN' if session_open else 'SESSION CLOSED'}</span>
     <span class="kv">FEED <b>{html.escape(status.get('feed', 'standby'))}</b></span>
-    <span class="kv">{html.escape(vg.hdt(now))}</span>
+    <span class="kv">{html.escape(hdt(now))}</span>
     <span class="kv">DAY PROXY <b style="color:{proxy_col}">{signed_rs(proxy_net)}</b> · Δ0.70 proxy</span>
     <span class="kv">{real_agg}</span>
   </div>
@@ -659,7 +667,7 @@ def _sig_key(sym: str, tf: str, kind: str, t_breakout) -> tuple[str, str, str, s
 def format_signal_alert(s: dict) -> str:
     """Plain-text, Markdown-safe IST alert for a newly discovered W/M signal."""
     o = s['option']
-    return (f"W/M SIGNAL · {vg.hdt(pd.Timestamp(s['t_breakout']))} · "
+    return (f"W/M SIGNAL · {hdt(pd.Timestamp(s['t_breakout']))} · "
             f"{s['symbol']} {s['tf']} {s['kind']} {s['grade']} · "
             f"ENTRY {s['spot']:.2f} → {o['type']} {o['strike']:.0f} (lot {o['lot']}) · "
             f"STOP {s['stop']:.2f} · 0.5R {s['partial']:.2f} · 1.5R {s['runner']:.2f} · "
