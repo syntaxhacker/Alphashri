@@ -665,15 +665,15 @@ def _sig_key(sym: str, tf: str, kind: str, t_breakout) -> tuple[str, str, str, s
     return (sym, tf, kind, ts.tz_convert(IST).isoformat())
 
 def format_signal_alert(s: dict) -> str:
-    """Compact, monospace-aligned, Markdown-safe IST alert for a new W/M signal."""
+    """Five-line, Markdown-safe IST alert for a newly discovered W/M signal."""
     import re
 
     def md(value) -> str:
         return re.sub(r'([_*\[\]`])', r'\\\1', str(value))
 
-    def num(value, digits: int = 2) -> str:
+    def num(value) -> str:
         f = _num(value)
-        return f"{f:.{digits}f}" if f is not None else 'n/a'
+        return f"{f:.2f}" if f is not None else 'n/a'
 
     o = s['option']
     prem = s.get('premium') if isinstance(s.get('premium'), dict) else {}
@@ -683,104 +683,31 @@ def format_signal_alert(s: dict) -> str:
     q_score = _num(s.get('quality_score'))
     if q_score is None:
         q_score = _num(s.get('score'))
-    q_bits = []
+    quality = ''
     if q_tier:
-        q_bits.append(md(q_tier).strip())
-    if q_score is not None:
-        q_bits.append(f"{q_score:.0f}/100")
-    quality = f" ({' '.join(q_bits)})" if q_bits else ''
-    header = (f"{md(s['kind'])} SIGNAL · {md(s['symbol'])} {md(s.get('tf', '1m'))} · "
-              f"{md(s['grade'])}{quality}")
-    second = (f"{md(hdt(pd.Timestamp(s['t_breakout'])))} · "
-              f"{md(s.get('source') or 'n/a')} · ADVISORY, NO ORDERS")
+        quality = f" · {md(q_tier).strip()}"
+        if q_score is not None:
+            quality += f" {q_score:.0f}"
+    elif q_score is not None:
+        quality = f" · {q_score:.0f}"
 
-    moneyness = str(o.get('moneyness') or 'n/a')
-    mm = re.search(r'(\d+)\s*step', moneyness, re.I)
-    mside = 'ITM' if 'ITM' in moneyness.upper() else ('OTM' if 'OTM' in moneyness.upper() else '')
-    if mm and mside:
-        moneyness = f"{mm.group(1)}-step {mside}"
-    expiry = str(entry.get('expiry') or 'n/a') if entry else 'n/a'
-    if re.fullmatch(r'\d{4}-\d{2}-\d{2}', expiry):
-        expiry = pd.Timestamp(expiry).strftime('%d %b %Y')
     strike = _num(o.get('strike'))
-    contract = (f"{md(o['type'])} {'n/a' if strike is None else f'{strike:.0f}'} "
-                f"× {md(o.get('lot', 'n/a'))} · {md(moneyness)} · exp {md(expiry)}")
-    levels = (f"ENTRY {num(s.get('spot'))}   STOP {num(s.get('stop'))}   "
-              f"0.5R {num(s.get('partial'))}   1.5R {num(s.get('runner'))}")
-
     ask, bid = (_num(entry.get('ask')), _num(entry.get('bid'))) if entry else (None, None)
-    if ask is not None and bid is not None:
-        oi = _num(entry.get('oi'))
-        oi_str = f"{oi / 1e5:.1f}L" if oi is not None else 'n/a'
-        book = [f"REAL ASK/BID ₹{ask:.2f}/{bid:.2f}",
-                f"Δ {num(entry.get('delta'))}",
-                f"IV {num(entry.get('iv'), 1)}",
-                f"OI {oi_str}"]
-        if entry.get('ts_ist'):
-            book.append(md(entry['ts_ist']))
-        real_line = ' · '.join(book)
-    else:
-        real_line = 'REAL PREMIUM UNAVAILABLE'
-
-    sr = s.get('sr') if isinstance(s.get('sr'), dict) else {}
-    sr_parts = []
-    fvg = s.get('fvg')
-    if isinstance(fvg, dict):
-        lo, hi = _num(fvg.get('edge_lo')), _num(fvg.get('edge_hi'))
-        if lo is not None and hi is not None:
-            direction = str(fvg.get('dir') or fvg.get('direction') or '').upper()
-            tag = f"{direction} " if direction in ('BULL', 'BEAR') else ''
-            sr_parts.append(f"{tag}FVG {lo:.2f}-{hi:.2f}")
-    elif isinstance(fvg, (list, tuple)) and len(fvg) == 2:
-        lo, hi = _num(fvg[0]), _num(fvg[1])
-        if lo is not None and hi is not None:
-            sr_parts.append(f"FVG {lo:.2f}-{hi:.2f}")
-    elif isinstance(fvg, str) and fvg.strip():
-        sr_parts.append(md(fvg.strip()))
-
-    pivot = _num(s.get('pivot'))
-    if pivot is None:
-        pivot = _num(sr.get('P') or sr.get('pivot'))
-    pdh, pdl = _num(s.get('pdh')), _num(s.get('pdl'))
-    if pdh is None:
-        pdh = _num(sr.get('PDH'))
-    if pdl is None:
-        pdl = _num(sr.get('PDL'))
-    for lvl in (s.get('sr_levels') or s.get('levels') or []):
-        if not isinstance(lvl, dict):
-            continue
-        name = str(lvl.get('name') or '').upper()
-        price = _num(lvl.get('price'))
-        if name == 'P' and pivot is None:
-            pivot = price
-        elif name == 'PDH' and pdh is None:
-            pdh = price
-        elif name == 'PDL' and pdl is None:
-            pdl = price
-    if pivot is not None:
-        sr_parts.append(f"P {pivot:.2f}")
-    if pdh is not None and pdl is not None:
-        sr_parts.append(f"PDH/PDL {pdh:.2f}/{pdl:.2f}")
-    elif pdh is not None:
-        sr_parts.append(f"PDH {pdh:.2f}")
-    elif pdl is not None:
-        sr_parts.append(f"PDL {pdl:.2f}")
-
-    proxy = _num(s.get('live_pnl_rs'))
-    if proxy is None:
-        proxy = _num(s.get('realized_pnl_rs'))
-    proxy_str = f"₹{proxy:+,.0f}" if proxy is not None else 'n/a'
-    footer = f"PROXY {proxy_str} (Δ0.70 index-pt, costs deducted) | REAL PREMIUM P&L at exit"
-
-    lines = [header, second, '', contract, levels, real_line]
-    if sr_parts:
-        lines.append('S/R ' + ' · '.join(sr_parts))
-    lines.append(footer)
+    real = (f"REAL ₹{ask:.2f}/{bid:.2f}" if ask is not None and bid is not None
+            else 'REAL PREMIUM UNAVAILABLE')
+    lines = [
+        f"{md(s['symbol'])} {md(s.get('tf', '1m'))} {md(s['kind'])} · {md(s['grade'])}{quality}",
+        md(hdt(pd.Timestamp(s['t_breakout']))),
+        (f"{md(o['type'])} {'n/a' if strike is None else f'{strike:.0f}'} "
+         f"× {md(o.get('lot', 'n/a'))} · ENTRY {num(s.get('spot'))}"),
+        f"STOP {num(s.get('stop'))} · TARGET {num(s.get('runner'))}",
+        f"{real} · ADVISORY, NO ORDERS",
+    ]
     text = '\n'.join(lines)
-    if len(text) <= 900:
+    if len(text) <= 300:
         return text
-    fallback = ' · '.join([header, second, contract, levels, real_line, footer])
-    return fallback[:900].rstrip('\\')
+    fallback = ' · '.join(lines)
+    return fallback[:300].rstrip('\\')
 
 def main():
     ap = argparse.ArgumentParser()
