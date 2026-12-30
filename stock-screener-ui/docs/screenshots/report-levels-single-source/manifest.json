@@ -1,7 +1,7 @@
 {
   "feature": "report-levels-single-source",
   "route": "/report/index",
-  "head": "8155263f183443066e2c6de13c21644b3034a62a",
+  "head": "ecf72b806c38cd30510b7b721560bd07a0fab99a",
   "viewports": [
     1600,
     390

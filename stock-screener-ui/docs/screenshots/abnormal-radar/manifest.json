@@ -1,7 +1,7 @@
 {
   "feature": "abnormal-radar",
   "route": "/screener/abnormal",
-  "head": "fcb7e9572b41e8191a5b575c6ca5c608f7650cf9",
+  "head": "ecf72b806c38cd30510b7b721560bd07a0fab99a",
   "viewports": [1600],
   "sha256": {
     "abnormal-radar-before-1600.png": "d0c378dc35578c70ae904e3b6ec9429031a664a01256672c5f9bb6f914913d27",
