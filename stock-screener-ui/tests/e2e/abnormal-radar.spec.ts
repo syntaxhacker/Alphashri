@@ -131,6 +131,21 @@ async function installMocks(page: Page, options: MockOptions = {}): Promise<() =
     body: JSON.stringify(body),
   });
 
+  // The preview server serves DEV_CSP on the document while the built bundle
+  // points at the Railway API origin. Strip CSP from document responses first
+  // so the /api/ routes below can answer the app's cross-origin requests.
+  await page.route("**/*", async (route) => {
+    if (route.request().resourceType() !== "document") {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    const headers = { ...response.headers() };
+    delete headers["content-security-policy"];
+    delete headers["content-security-policy-report-only"];
+    await route.fulfill({ response, headers });
+  });
+
   await page.route(API, (route) => route.fulfill(json({})));
   await page.route(/^https?:\/\/[^/]+\/api\/auth\/me$/, (route) => route.fulfill(json(USER)));
   await page.route(/^https?:\/\/[^/]+\/api\/holidays/, (route) => route.fulfill(json({ holidays: [] })));
@@ -224,7 +239,7 @@ test("abnormal radar surfaces upstream errors instead of an empty scan", async (
 
   await expect(page.getByTestId("abnormal-radar-panel")).toBeVisible();
   await expect(errorMarker(page)).toBeVisible();
-  await expect(page.getByTestId("abnormal-radar-table")).not.toContainText("RELIANCE");
+  await expect(page.getByTestId("abnormal-radar-table")).toHaveCount(0);
 });
 
 test("abnormal radar renders the empty state without inventing rows", async ({ page }) => {
@@ -233,5 +248,5 @@ test("abnormal radar renders the empty state without inventing rows", async ({ p
 
   await expect(page.getByTestId("abnormal-radar-panel")).toBeVisible();
   await expect(emptyMarker(page)).toBeVisible();
-  await expect(page.getByTestId("abnormal-radar-table")).not.toContainText("RELIANCE");
+  await expect(page.getByTestId("abnormal-radar-table")).toHaveCount(0);
 });
