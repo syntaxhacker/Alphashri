@@ -129,6 +129,7 @@ const TAB_PANEL_TESTIDS = [
   "market-tab-panel",
   "correlation-tab-panel",
   "config-tab-panel",
+  "abnormal-tab-panel",
 ] as const;
 const mountedTabPanels = () =>
   TAB_PANEL_TESTIDS.filter((id) => screen.queryByTestId(id) !== null);
@@ -746,11 +747,13 @@ describe("ScreenerPage", () => {
 
     // End jumps within the header home (wrap/Home/End are the Tabs sibling's).
     fireEvent.keyDown(screen.getByTestId("tab-correlation"), { key: "End" });
-    await waitFor(() => expect(screen.getByTestId("tab-config")).toHaveAttribute("aria-selected", "true"));
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("tab-config")));
+    await waitFor(() => expect(screen.getByTestId("tab-abnormal")).toHaveAttribute("aria-selected", "true"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("tab-abnormal")));
 
-    // ArrowLeft back across the boundary (Config wraps? no — End landed on
-    // Config; walk left twice to Market through Correlation).
+    // ArrowLeft back across the boundary: walk left through Config, Correlation
+    // and into Market.
+    fireEvent.keyDown(screen.getByTestId("tab-abnormal"), { key: "ArrowLeft" });
+    await waitFor(() => expect(screen.getByTestId("tab-config")).toHaveAttribute("aria-selected", "true"));
     fireEvent.keyDown(screen.getByTestId("tab-config"), { key: "ArrowLeft" });
     await waitFor(() => expect(screen.getByTestId("tab-correlation")).toHaveAttribute("aria-selected", "true"));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("tab-correlation")));
