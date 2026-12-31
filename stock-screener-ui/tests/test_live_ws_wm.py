@@ -1,0 +1,579 @@
+"""Unit tests for the Upstox WebSocket low-latency W/M alert engine (mocked I/O)."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import logging
+import queue
+import shutil
+import sys
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pandas as pd
+import pytest
+
+MODULE_PATH = Path(__file__).resolve().parents[1] / "reports" / "today-w-patterns" / "live_ws_wm.py"
+SPEC = importlib.util.spec_from_file_location("_live_ws_wm_under_test", MODULE_PATH)
+wm = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = wm
+SPEC.loader.exec_module(wm)
+
+ARTIFACT_ROOT = Path("/workspaces/test-rag/.agent-artifacts/w-m-research")
+pytestmark = [pytest.mark.unit]
+
+# 19 real causal 1m bars (O/H/L/C) that produce a qualifying W with the canonical
+# enumerate_structural_patterns detector when appended to a 40-bar warmup window.
+_W_BARS = [
+    (25083.80, 25085.85, 25065.80, 25068.50),
+    (25068.25, 25069.00, 25060.85, 25062.70),
+    (25061.75, 25063.95, 25058.20, 25061.60),
+    (25061.00, 25067.95, 25060.15, 25065.95),
+    (25065.40, 25066.20, 25056.30, 25064.30),
+    (25063.65, 25067.30, 25059.90, 25066.30),
+    (25066.10, 25070.60, 25065.70, 25068.20),
+    (25066.80, 25068.90, 25061.35, 25062.05),
+    (25061.70, 25070.75, 25060.95, 25069.00),
+    (25068.25, 25073.40, 25066.35, 25070.70),
+    (25070.00, 25073.45, 25061.70, 25068.10),
+    (25067.30, 25069.15, 25058.00, 25061.15),
+    (25061.85, 25066.70, 25058.15, 25064.10),
+    (25063.75, 25069.50, 25059.65, 25069.15),
+    (25068.40, 25071.10, 25060.00, 25066.15),
+    (25064.95, 25069.55, 25061.45, 25069.55),
+    (25068.50, 25070.70, 25066.75, 25069.75),
+    (25067.90, 25072.70, 25063.65, 25064.65),
+    (25064.90, 25067.65, 25061.70, 25066.65),
+]
+
+
+def completed_frame(*, drop_last: bool = False) -> pd.DataFrame:
+    today = datetime.now(wm.IST).date().isoformat()
+    bars = _W_BARS[:-1] if drop_last else _W_BARS
+    n = 40 + len(bars)
+    idx = pd.date_range(f"{today} 09:35", periods=n, freq="1min", tz=wm.IST)
+    return pd.DataFrame(
+        {
+            "open": [25070.0] * 40 + [b[0] for b in bars],
+            "high": [25075.0] * 40 + [b[1] for b in bars],
+            "low": [25065.0] * 40 + [b[2] for b in bars],
+            "close": [25070.0] * 40 + [b[3] for b in bars],
+            "volume": [1000.0] * n,
+        },
+        index=idx,
+    )
+
+
+def stock_frame(spot: float = 846.2, *, n: int = 60) -> pd.DataFrame:
+    today = datetime.now(wm.IST).date().isoformat()
+    idx = pd.date_range(f"{today} 09:35", periods=n, freq="1min", tz=wm.IST)
+    drift = [0.0] * (n - 16) + [0.4, -1.2, -2.0, -1.4, -0.6, 1.0, 1.4, 0.8,
+                                -0.8, -1.8, -0.4, 1.2, 2.0, 1.6, 0.8, 0.5]
+    close = [spot + d for d in drift]
+    return pd.DataFrame(
+        {
+            "open": [c - 0.2 for c in close],
+            "high": [c + 0.5 for c in close],
+            "low": [c - 0.5 for c in close],
+            "close": close,
+            "volume": [1000.0] * n,
+        },
+        index=idx,
+    )
+
+
+def fake_rec(frame: pd.DataFrame, *, kind="W", grade="GOLD", offset=0,
+             neckline=25073.45, base=25058.0, depth=15.45) -> SimpleNamespace:
+    i = len(frame) - 1 - offset
+    return SimpleNamespace(
+        kind=kind, grade=grade, i1=max(0, i - 15), ip=max(0, i - 8), i2=i - 1,
+        breakout=i, t1=frame.index[max(0, i - 15)].isoformat(),
+        t2=frame.index[max(0, i - 8)].isoformat(), t_breakout=frame.index[i].isoformat(),
+        base=base, neckline=neckline, depth=depth, depth_atr=1.6,
+        breakout_body_atr=0.8, breakout_margin_atr=0.35,
+        breakout_impulse_ratio=1.4, breakout_range_atr=1.2,
+        edge_confluence=False, apex_confluence=False, reasons=(),
+    )
+
+
+def quote_map(sym: str = "NIFTY", *, ask=197.05, bid=196.60) -> dict[tuple[str, float], dict]:
+    if sym == "HDFCBANK":
+        return {
+            ("CE", 840.0): {
+                "ltp": 25.95, "bid": 25.90, "ask": 26.05, "delta": 0.6008, "iv": 22.46,
+                "oi": 3834000.0, "volume": 12000.0, "expiry": "2027-01-25",
+                "instrument_key": "NSE_FO|96542", "trading_symbol": "HDFCBANK 840 CE",
+                "ts_ist": "31 Dec 2026, 1:05 PM IST", "source": "upstox /v2/option/chain",
+            },
+            ("PE", 850.0): {
+                "ltp": 19.12, "bid": 19.05, "ask": 19.20, "delta": -0.4783, "iv": 22.22,
+                "oi": 2873250.0, "volume": 9800.0, "expiry": "2027-01-25",
+                "instrument_key": "NSE_FO|108816", "trading_symbol": "HDFCBANK 850 PE",
+                "ts_ist": "31 Dec 2026, 1:05 PM IST", "source": "upstox /v2/option/chain",
+            },
+        }
+    if sym == "SENSEX":
+        return {
+            ("CE", 81800.0): {
+                "ltp": 117.0, "bid": 116.9, "ask": 117.2, "delta": 0.58, "iv": 10.4,
+                "oi": 88000.0, "volume": 410.0, "expiry": "2026-12-31",
+                "instrument_key": "BSE_FO|1135304", "trading_symbol": "SENSEX31DEC81800CE",
+                "ts_ist": "31 Dec 2026, 1:05 PM IST", "source": "upstox /v2/option/chain",
+            },
+            ("PE", 81900.0): {
+                "ltp": 171.0, "bid": 171.15, "ask": 171.6, "delta": -0.44, "iv": 10.9,
+                "oi": 74000.0, "volume": 380.0, "expiry": "2026-12-31",
+                "instrument_key": "BSE_FO|821946", "trading_symbol": "SENSEX31DEC81900PE",
+                "ts_ist": "31 Dec 2026, 1:05 PM IST", "source": "upstox /v2/option/chain",
+            },
+        }
+    return {
+        ("CE", 25100.0): {
+            "ltp": 196.9, "bid": bid, "ask": ask, "delta": 0.62, "iv": 11.8,
+            "oi": 210000.0, "volume": 1234.0, "expiry": "2027-01-05",
+            "instrument_key": "NSE_FO|43995", "trading_symbol": "NIFTY27JAN25100CE",
+            "ts_ist": "31 Dec 2026, 1:05 PM IST", "source": "upstox /v2/option/chain",
+        },
+        ("PE", 25150.0): {
+            "ltp": 107.8, "bid": 107.7, "ask": 107.95, "delta": -0.41, "iv": 12.1,
+            "oi": 185000.0, "volume": 990.0, "expiry": "2027-01-05",
+            "instrument_key": "NSE_FO|44001", "trading_symbol": "NIFTY27JAN25150PE",
+            "ts_ist": "31 Dec 2026, 1:05 PM IST", "source": "upstox /v2/option/chain",
+        },
+    }
+
+
+class FakeStreamer:
+    def __init__(self):
+        self.handlers: dict[str, list] = {}
+        self.keys = []
+        self.connected = False
+        self.disconnects = 0
+        self.auto_reconnect_calls = []
+
+    def on(self, event, handler):
+        self.handlers.setdefault(event, []).append(handler)
+
+    def emit(self, event, *args):
+        for handler in self.handlers.get(event, []):
+            handler(*args)
+
+    def subscribe(self, keys, mode):
+        self.keys = list(keys)
+        assert mode == "ltpc"
+
+    def auto_reconnect(self, flag):
+        self.auto_reconnect_calls.append(flag)
+
+    def connect(self):
+        self.connected = True
+        self.emit("open")
+
+    def disconnect(self):
+        self.connected = False
+        self.disconnects += 1
+        self.emit("close")
+
+
+class FakeSupervisor(wm.WsSupervisor):
+    def __init__(self, keys, key_to_sym, token_provider, on_frame, *, connected=True):
+        super().__init__(keys, key_to_sym, token_provider, on_frame)
+        self.fake_connected = connected
+        self.started = False
+        self.set_keys_calls = []
+        self.force_reconnect_calls = 0
+
+    def start(self):
+        self.started = True
+
+    def stop(self):
+        self.started = False
+
+    @property
+    def connected(self):
+        return self.fake_connected
+
+    def set_keys(self, keys, key_to_sym):
+        self.set_keys_calls.append(list(keys))
+        super().set_keys(keys, key_to_sym)
+
+    def force_reconnect(self):
+        self.force_reconnect_calls += 1
+        self.fake_connected = False
+
+
+@pytest.fixture
+def workdir(monkeypatch):
+    ARTIFACT_ROOT.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="ws-wm-", dir=ARTIFACT_ROOT))
+    monkeypatch.setattr(wm, "SEEN_PATH", work / "live_ws_wm_seen.json")
+    monkeypatch.setattr(wm, "CHART_OUT_DIR", work / "ws_charts")
+    yield work
+    shutil.rmtree(work, ignore_errors=True)
+
+
+@pytest.fixture
+def fake_upstox_get(monkeypatch):
+    def _get(path, params):
+        if path == "/option/contract":
+            return {"status": "success", "data": [
+                {"expiry": "2027-01-25", "lot_size": 750},
+                {"expiry": "2027-03-30", "lot_size": 750},
+            ]}
+        if path == "/option/chain":
+            hdf = quote_map("HDFCBANK")
+            by_strike: dict[float, dict] = {}
+            for (typ, strike), q in hdf.items():
+                leg = by_strike.setdefault(strike, {})
+                leg["strike_price"] = strike
+                leg["call_options" if typ == "CE" else "put_options"] = {
+                    "instrument_key": q["instrument_key"],
+                    "market_data": {"ltp": q["ltp"], "bid_price": q["bid"],
+                                    "ask_price": q["ask"], "oi": q["oi"]},
+                    "option_greeks": {"delta": q["delta"], "iv": q["iv"]},
+                }
+            return {"status": "success", "data": list(by_strike.values())}
+        return {}
+
+    monkeypatch.setattr(wm.base, "_upstox_get", _get)
+    return _get
+
+
+@pytest.fixture
+def engine(workdir, fake_upstox_get, monkeypatch):
+    monkeypatch.setattr(wm, "fetch_1m", lambda sym: (completed_frame(), "upstox (live)"))
+    monkeypatch.setattr(wm, "fetch_chain_quotes", lambda sym: quote_map(sym))
+    monkeypatch.setattr(wm, "get_upstox_token", lambda: "READ_ONLY_TEST_TOKEN")
+    monkeypatch.setattr(wm, "send_alert", MagicMock(return_value=True))
+    monkeypatch.setattr(wm.telegram_chart, "send_for_row", MagicMock(return_value=True))
+    eng = wm.WmWsEngine(seen_path=wm.SEEN_PATH, chart_out_dir=wm.CHART_OUT_DIR)
+    eng._frames["NIFTY"] = completed_frame(drop_last=True)
+    eng._frames["SENSEX"] = completed_frame(drop_last=True)
+    return eng
+
+
+def _tick(sym="NIFTY", ltp=25125.0, *, minutes_ahead=1, base: pd.DataFrame | None = None):
+    ref = base if base is not None else completed_frame(drop_last=True)
+    ts = ref.index[-1] + pd.Timedelta(minutes=minutes_ahead)
+    return {"symbol": sym, "ltp": ltp, "ltt": ts.timestamp(), "ltq": 10, "volume": 10}
+
+
+def test_high_weight_symbols_and_resolved_keys():
+    assert wm.SYMBOLS == (
+        "NIFTY", "SENSEX", "HDFCBANK", "ICICIBANK", "RELIANCE", "BHARTIARTL",
+        "LT", "AXISBANK", "SBIN", "INFY", "KOTAKBANK",
+    )
+    assert not any(s.endswith("_BSE") for s in wm.SYMBOLS)
+    assert wm.INDEX_KEYS == {"NIFTY": "NSE_INDEX|Nifty 50", "SENSEX": "BSE_INDEX|SENSEX"}
+    assert "BSE_INDEX|SENSEX" in wm.SYMBOL_TO_KEY.values()
+    assert not any(k.startswith("BSE_EQ|") for k in wm.SYMBOL_TO_KEY.values())
+    assert wm.STOCK_KEYS["HDFCBANK"] == "NSE_EQ|INE040A01034"
+    assert wm.STOCK_KEYS["ICICIBANK"] == "NSE_EQ|INE090A01021"
+    assert wm.STOCK_KEYS["RELIANCE"] == "NSE_EQ|INE002A01018"
+    assert wm.STOCK_KEYS["INFY"] == "NSE_EQ|INE009A01021"
+    assert all(wm.STOCK_KEYS[s].startswith("NSE_EQ|") for s in wm.HIGH_WEIGHT_SYMBOLS)
+    assert len(wm.STOCK_KEYS) == 9
+
+
+def test_tolerance_formula():
+    assert wm.neckline_tolerance(25000.0, None) == pytest.approx(12.5)
+    assert wm.neckline_tolerance(25000.0, 3.0) == pytest.approx(12.5)
+    assert wm.neckline_tolerance(25000.0, 200.0) == pytest.approx(20.0)
+
+
+def test_forming_neckline_cross_emits_one_v3_alert_and_forming_chart(engine):
+    """Real canonical detector + forming tick: 1 v3 caption + 1 compact chart."""
+    send_chart = wm.telegram_chart.send_for_row
+    send_text = wm.send_alert
+    assert engine.process_tick(_tick(ltp=25125.0)) == 1
+    assert send_chart.call_count == 1
+    send_text.assert_not_called()
+    row, frame, caption = send_chart.call_args.args
+    assert row["symbol"] == "NIFTY" and row["kind"] == "W" and row["tf"] == "1m"
+    # FORMING badge: last completed close is below the neckline.
+    assert row["quality"]["conf_close"] < row["quality"]["neck"]
+    assert row["quality"]["neck"] == pytest.approx(25073.45)
+    assert row["outcomes"]["50%@0.5R + 50%@1.5R"]["entry"] == pytest.approx(25125.0)
+    assert caption.startswith("*W · NIFTY 1m · GOLD*")
+    assert "_Advisory · no orders_" in caption
+    assert "REAL ₹197.05 / ₹196.60" in caption
+    assert len(caption) <= 400
+    assert engine.active_structure("NIFTY").neckline == pytest.approx(25073.45)
+    saved = json.loads(wm.SEEN_PATH.read_text())["seen"]
+    assert len(saved) == 1 and saved[0].startswith("NIFTY|1m|W|")
+
+
+def test_hdfcbank_forming_alert_uses_real_chain_option(engine, monkeypatch):
+    frame = stock_frame()
+    monkeypatch.setattr(engine, "_detect", lambda fr, timeframe="1m": [
+        fake_rec(fr, neckline=848.0, base=845.0, depth=3.0, grade="GOLD")
+    ])
+    engine._frames["HDFCBANK"] = frame.iloc[:-1]
+    ts = frame.index[-1].tz_convert("UTC")
+    tick = {"symbol": "HDFCBANK", "ltp": 849.5, "ltt": ts.timestamp(), "ltq": 10}
+    assert engine.process_tick(tick) == 1
+    assert wm.telegram_chart.send_for_row.call_count == 1
+    row, _, caption = wm.telegram_chart.send_for_row.call_args.args
+    assert row["symbol"] == "HDFCBANK" and row["quality"]["conf_close"] < row["quality"]["neck"]
+    assert caption.startswith("*W · HDFCBANK 1m · GOLD*")
+    assert "*CE 840* × 750.0" in caption
+    assert "REAL ₹26.05 / ₹25.90" in caption
+    assert json.loads(wm.SEEN_PATH.read_text())["seen"][0].startswith("HDFCBANK|1m|W|")
+
+
+def test_dedupe_on_repeat_tick_and_across_restart(engine):
+    tick = _tick(ltp=25125.0)
+    assert engine.process_tick(tick) == 1
+    assert wm.telegram_chart.send_for_row.call_count == 1
+    assert engine.process_tick(tick) == 0
+    assert engine.process_tick(_tick(ltp=25130.0)) == 0
+    assert wm.telegram_chart.send_for_row.call_count == 1
+    wm.send_alert.assert_not_called()
+
+    second = wm.WmWsEngine(seen_path=wm.SEEN_PATH, chart_out_dir=wm.CHART_OUT_DIR)
+    second._seen = wm.qc.load_seen(wm.SEEN_PATH)
+    second._frames["NIFTY"] = completed_frame(drop_last=True)
+    assert second.process_tick(tick) == 0
+    assert wm.telegram_chart.send_for_row.call_count == 1
+
+
+def test_tolerance_blocks_marginal_cross(engine):
+    assert engine.process_tick(_tick(ltp=25080.0)) == 0
+    assert wm.telegram_chart.send_for_row.call_count == 0
+
+
+def test_weak_and_failed_grades_never_alert(engine, monkeypatch):
+    base_frame = completed_frame()
+    monkeypatch.setattr(
+        engine, "_detect",
+        lambda frame, timeframe="1m": [fake_rec(frame, grade="WEAK"), fake_rec(frame, grade="FAILED", kind="M")],
+    )
+    f_ts = (base_frame.index[-1] + pd.Timedelta(minutes=1)).tz_convert("UTC")
+    assert engine._handle_forming("NIFTY", {
+        "ts": f_ts,
+        "open": 25079.0, "high": 25080.0, "low": 25078.0, "close": 25079.0, "volume": 0,
+    }, 25079.0) == 0
+    assert engine._handle_completed("SENSEX", {
+        "ts": base_frame.index[-1], "open": 25079.0, "high": 25080.0,
+        "low": 25078.0, "close": 25079.0, "volume": 0,
+    }) == 0
+    wm.telegram_chart.send_for_row.assert_not_called()
+    wm.send_alert.assert_not_called()
+    assert not wm.SEEN_PATH.exists()
+
+
+def test_completed_bar_confirmed_path_uses_real_chain_ask_bid(engine, monkeypatch):
+    frame = completed_frame()
+    monkeypatch.setattr(engine, "_detect", lambda fr, timeframe="1m": [fake_rec(fr, grade="GOLD")])
+    chain_calls = {"n": 0}
+
+    def real_chain(sym):
+        chain_calls["n"] += 1
+        return quote_map(sym)
+
+    monkeypatch.setattr(engine, "_fetch_quotes", real_chain)
+    bar = {"ts": frame.index[-1], "open": 25065.0, "high": 25126.0,
+           "low": 25064.0, "close": 25125.0, "volume": 1000.0}
+    assert engine._handle_completed("NIFTY", bar) == 1
+    assert chain_calls["n"] >= 1
+    assert wm.telegram_chart.send_for_row.call_count == 1
+    wm.send_alert.assert_not_called()
+    row, used_frame, caption = wm.telegram_chart.send_for_row.call_args.args
+    # CONFIRMED badge: completed breakout close is through the neckline.
+    assert row["quality"]["conf_close"] > row["quality"]["neck"]
+    assert "REAL ₹197.05 / ₹196.60" in caption
+    assert caption.startswith("*W · NIFTY 1m · GOLD*")
+    assert engine._candidate("NIFTY", fake_rec(frame), frame, 25125.0,
+                             "CONFIRMED", len(frame) - 1, 25125.0) is False
+    assert wm.telegram_chart.send_for_row.call_count == 1
+
+
+def test_premium_carries_real_ask_bid_delta_iv_oi(engine, monkeypatch):
+    frame = completed_frame()
+    monkeypatch.setattr(engine, "_detect", lambda fr, timeframe="1m": [fake_rec(fr)])
+    engine._handle_completed("NIFTY", {"ts": frame.index[-1], "open": 25065.0,
+                                       "high": 25126.0, "low": 25064.0,
+                                       "close": 25125.0, "volume": 1000.0})
+    q = engine._chain["NIFTY"][("CE", 25100.0)]
+    assert q["ask"] == 197.05 and q["bid"] == 196.60
+    assert q["delta"] == 0.62 and q["iv"] == 11.8 and q["oi"] == 210000.0
+    assert q["instrument_key"].startswith("NSE_FO|")
+
+
+def test_ws_disconnect_falls_back_to_rest(engine, monkeypatch, caplog):
+    caplog.set_level(logging.WARNING, logger=wm.logger.name)
+    frame = completed_frame()
+    monkeypatch.setattr(wm, "REST_POLL_SEC", 0.0)
+    rest_calls = {"n": 0}
+
+    def fake_fetch(sym):
+        rest_calls["n"] += 1
+        # startup seed + first fallback poll see 58 bars; later polls add bar 59.
+        use = completed_frame(drop_last=True) if rest_calls["n"] <= 22 else frame
+        return use.copy(), "upstox (live)"
+
+    eng = wm.WmWsEngine(
+        fetch_bars=fake_fetch,
+        seen_path=wm.SEEN_PATH, chart_out_dir=wm.CHART_OUT_DIR,
+        supervisor_factory=lambda keys, key_to_sym, token_provider, on_frame: FakeSupervisor(
+            keys, key_to_sym, token_provider, on_frame, connected=False
+        ),
+    )
+    eng._detect = lambda fr, timeframe="1m": [fake_rec(fr, grade="STANDARD")]
+    eng.poll_interval = 0.005
+    summary = eng.run(duration_sec=0.06)
+    assert rest_calls["n"] >= len(wm.SYMBOLS) * 2
+    assert summary["status"] == "ok"
+    assert wm.telegram_chart.send_for_row.call_count >= 1
+    assert any("WS disconnected -> REST fallback" in r.getMessage() for r in caplog.records)
+
+
+def test_backoff_and_streamer_reconnect_are_bounded():
+    delays = [wm._reconnect_delay(i) for i in range(1, 10)]
+    assert all(0.0 <= d <= 30.0 for d in delays)
+    assert delays[0] < delays[2] <= 30.0
+
+    fake = FakeStreamer()
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        real_make = wm._make_streamer
+        monkeypatch.setattr("upstox_client.MarketDataStreamerV3", lambda *a, **k: fake)
+        monkeypatch.setattr(wm, "_make_streamer", lambda token, keys, **kw: real_make(token, keys, **kw))
+        sup = wm.WsSupervisor(["NSE_INDEX|Nifty 50"], {"NSE_INDEX|Nifty 50": "NIFTY"},
+                              lambda: "TOKEN", None)
+        sup.start()
+        for _ in range(40):
+            if sup.connected:
+                break
+            time.sleep(0.01)
+        assert sup.connected and fake.keys == ["NSE_INDEX|Nifty 50"]
+        assert fake.auto_reconnect_calls and all(v is False for v in fake.auto_reconnect_calls)
+        sup.force_reconnect()
+        assert not sup.connected and fake.disconnects >= 1
+    finally:
+        sup.stop()
+        monkeypatch.undo()
+
+
+def test_empty_credentials_are_safe_noop(monkeypatch, caplog):
+    caplog.set_level(logging.WARNING, logger=wm.logger.name)
+    monkeypatch.setattr(wm, "get_upstox_token", lambda: "")
+    send_chart = MagicMock(return_value=True)
+    monkeypatch.setattr(wm.telegram_chart, "send_for_row", send_chart)
+    rest = MagicMock()
+    eng = wm.WmWsEngine(fetch_bars=rest, seen_path=wm.SEEN_PATH, chart_out_dir=wm.CHART_OUT_DIR)
+    assert eng.run(once=True)["status"] == "no credentials (safe no-op)"
+    rest.assert_not_called()
+    send_chart.assert_not_called()
+
+
+def test_no_secrets_in_logs(monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG, logger=wm.logger.name)
+    secret = "eyJSECRET_TOKEN_12345"
+    fail = RuntimeError(f"HTTP 401 with Bearer {secret} and cookie={secret}")
+    fake = FakeStreamer()
+    sup = wm.WsSupervisor(["NSE_INDEX|Nifty 50"], {"NSE_INDEX|Nifty 50": "NIFTY"},
+                          lambda: secret, None)
+
+    def fake_make(token, keys, **kwargs):
+        assert token == secret  # passed only into SDK config, never printed
+        kwargs["on_error"](fail)
+        sup._closed.set()
+        return fake
+
+    monkeypatch.setattr(wm, "_make_streamer", fake_make)
+    sup._run()
+    caplog_text = "\n".join(r.getMessage() for r in caplog.records)
+    assert secret not in caplog_text
+    assert "RuntimeError" in caplog_text
+
+
+def test_subscription_keys_and_feed_label(fake_upstox_get, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger=wm.logger.name)
+    fake = FakeStreamer()
+    real_make = wm._make_streamer
+    monkeypatch.setattr(wm, "_make_streamer", lambda token, keys, **kw: real_make(token, keys, **kw))
+    monkeypatch.setattr("upstox_client.MarketDataStreamerV3", lambda *a, **k: fake)
+    eng = wm.WmWsEngine(
+        fetch_bars=lambda sym: (completed_frame(), "upstox (live)"),
+        fetch_quotes=lambda sym: quote_map(sym),
+        seen_path=wm.SEEN_PATH, chart_out_dir=wm.CHART_OUT_DIR,
+    )
+    spot = {"NIFTY": 25125.0, "SENSEX": 81804.37, "HDFCBANK": 846.2}
+    keys, key_to_sym = eng.resolve_keys(spot, force=True)
+    assert keys[:len(wm.SYMBOLS)] == [wm.SYMBOL_TO_KEY[s] for s in wm.SYMBOLS]
+    assert "NSE_FO|43995" in keys and "NSE_FO|44001" in keys
+    assert "BSE_FO|1135304" in keys and "BSE_FO|821946" in keys
+    assert not any(k.startswith("BSE_EQ|") for k in keys)
+    assert len(keys) == 15  # 11 W/M symbols + 4 ITM index options
+    streamer = wm._make_streamer("TOKEN", keys)
+    streamer.emit("open")
+    assert fake.keys == keys
+    assert any("subscribed 15 instrument keys" in r.getMessage() for r in caplog.records)
+    assert any("upstox WS ltpc (~151ms)" in r.getMessage() for r in caplog.records)
+
+
+def test_chart_failure_falls_back_to_one_text_alert(engine, monkeypatch):
+    monkeypatch.setattr(wm.telegram_chart, "send_for_row", MagicMock(return_value=False))
+    assert engine.process_tick(_tick(ltp=25125.0)) == 1
+    assert wm.send_alert.call_count == 1
+    caption = wm.send_alert.call_args.args[0]
+    assert caption.startswith("*W · NIFTY 1m · GOLD*")
+    assert "wm_ws_forming_" in wm.send_alert.call_args.kwargs["cooldown_key"]
+    assert engine.process_tick(_tick(ltp=25125.0)) == 0
+    assert wm.send_alert.call_count == 1
+
+
+def test_stale_heartbeat_forces_reconnect_and_rest_fallback(engine, monkeypatch, caplog):
+    caplog.set_level(logging.WARNING, logger=wm.logger.name)
+    monkeypatch.setattr(wm, "HEARTBEAT_SEC", 1.0)
+    monkeypatch.setattr(wm, "REST_POLL_SEC", 0.0)
+    sup = FakeSupervisor([], {}, lambda: "TOKEN", None, connected=True)
+    sup._last_message_mono = time.monotonic() - 30.0
+    eng = wm.WmWsEngine(
+        seen_path=wm.SEEN_PATH, chart_out_dir=wm.CHART_OUT_DIR,
+        supervisor_factory=lambda keys, key_to_sym, token_provider, on_frame: sup,
+    )
+    eng.poll_interval = 0.005
+    summary = eng.run(duration_sec=0.03)
+    assert summary["status"] == "ok"
+    assert sup.force_reconnect_calls >= 1
+    assert any("stale heartbeat" in r.getMessage() for r in caplog.records)
+    assert any("WS disconnected -> REST fallback" in r.getMessage() for r in caplog.records)
+
+
+def test_benchmark_reports_measured_metrics(monkeypatch):
+    fake = FakeStreamer()
+    counter = {"v": 100.0}
+
+    def fake_clock():
+        counter["v"] += 0.1
+        return counter["v"]
+
+    def fake_make(token, keys, **kwargs):
+        fake.on("message", kwargs["on_frame"])
+
+        def on_open():
+            fake.subscribe(keys, "ltpc")
+            if kwargs.get("on_open"):
+                kwargs["on_open"]()
+            for _ in range(3):
+                fake.emit("message", {"type": "live_feed"})
+
+        fake.on("open", on_open)
+        return fake
+
+    monkeypatch.setattr(wm, "_make_streamer", fake_make)
+    monkeypatch.setattr(wm.time, "sleep", lambda secs: None)
+    monkeypatch.setattr(wm.time, "perf_counter", fake_clock)
+    keys = [wm.INDEX_KEYS["NIFTY"], wm.INDEX_KEYS["SENSEX"]]
+    result = wm.run_benchmark("TOKEN", keys, 0.05)
+    assert result["connect_ms"] >= 0
+    assert result["feed"] == "upstox WS ltpc (~151ms)"
+    assert result["first_tick_ms"] is not None
+    assert result["ticks_per_sec"] > 0
+    assert result["avg_interval_ms"] is not None
