@@ -35,7 +35,7 @@ from dotenv import load_dotenv
 load_dotenv(ROOT / '.env')
 import config
 from chart_patterns.detectors.structure import enumerate_structural_patterns
-from trading.telegram_notifier import send_alert
+from trading.telegram_notifier import send_alert, send_chart_photo
 import generate as gen
 import generate_completed_session as strict
 
@@ -745,6 +745,7 @@ def main():
         status = {'updated': now.isoformat(), 'feed': 'standby'}
         frames_map, rec_map, feed_map = {}, {}, {}
         chain_cache = {}
+        chart_cache = {}
 
         def get_chain(sym):
             if sym not in chain_cache:
@@ -799,13 +800,27 @@ def main():
                         except Exception as exc:
                             logger.warning("premium entry failed for %s: %s", sym, type(exc).__name__)
                         signals.append(s)
+                        msg = format_signal_alert(s)
                         bt = pd.Timestamp(s['t_breakout']).strftime('%Y%m%d%H%M')
+                        photo_ok = False
                         try:
-                            send_alert(format_signal_alert(s),
-                                       cooldown_key=f"wm_live_{sym}_{tf}_{r.kind}_{bt}")
+                            fname = draw_signal_chart(r, frame, s)
+                            if fname:
+                                chart_cache[key] = fname
+                                photo_ok = bool(send_chart_photo(
+                                    CHART_DIR / fname, msg,
+                                    cooldown_key=f"wm_live_chart_{sym}_{tf}_{r.kind}_{bt}",
+                                ))
                         except Exception as exc:
-                            logger.warning("Telegram alert failed for %s %s %s: %s",
+                            logger.warning("Telegram chart failed for %s %s %s: %s",
                                            sym, tf, r.kind, type(exc).__name__)
+                        if not photo_ok:
+                            try:
+                                send_alert(msg,
+                                           cooldown_key=f"wm_live_{sym}_{tf}_{r.kind}_{bt}")
+                            except Exception as exc:
+                                logger.warning("Telegram alert failed for %s %s %s: %s",
+                                               sym, tf, r.kind, type(exc).__name__)
             except Exception as exc:
                 status['feed'] = f'error: {type(exc).__name__}: {str(exc)[:120]}'
         for s in signals:
@@ -861,7 +876,8 @@ def main():
                  if x.kind == s['kind'] and pd.Timestamp(x.t_breakout).tz_convert(IST).isoformat() == s['t_breakout']),
                 None)
             if r is not None and (s['symbol'], s.get('tf', '1m')) in frames_map:
-                charts[key] = draw_signal_chart(r, frames_map[(s['symbol'], s.get('tf', '1m'))], s)
+                charts[key] = chart_cache.get(key) or draw_signal_chart(
+                    r, frames_map[(s['symbol'], s.get('tf', '1m'))], s)
         export_live_data(signals, frames_map)
         JSON_OUT.write_text(json.dumps({'status': status, 'seen': [list(k) for k in sorted(seen)],
                                         'signals': signals}, indent=2, default=str))

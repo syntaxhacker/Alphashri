@@ -11,6 +11,7 @@ import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Dict, Optional
 
 import requests
@@ -34,6 +35,8 @@ except AttributeError:
 _API_URL = f"https://api.telegram.org/bot{_BOT_TOKEN}/sendMessage"
 _MAX_MSGS_PER_MINUTE = 25
 _COOLDOWN_SECONDS = 60
+_MAX_CAPTION_CHARS = 1024
+_MAX_PHOTO_BYTES = 10 * 1024 * 1024
 
 # Credentials can reach a log line through a requests exception (the URL
 # embeds the bot token), a response body or a header echoed in an error.
@@ -188,6 +191,94 @@ def send_alert(
 ) -> bool:
     """Generic alert sender for non-trading surfaces (e.g. the UW dashboard)."""
     return _send_message(text, cooldown_key=cooldown_key, chat_id=chat_id)
+
+
+def send_chart_photo(
+    photo_path: Any,
+    caption: str,
+    cooldown_key: Optional[str] = None,
+    chat_id: Optional[str] = None,
+) -> bool:
+    """Dispatch a PNG chart with a Markdown caption via Telegram sendPhoto.
+
+    Non-blocking like ``send_alert``; the bot token is assembled inside the
+    worker so a patched ``_BOT_TOKEN`` is honoured and never logged.
+    """
+    if chat_id is None:
+        target_chat_id = _CHAT_ID
+    elif isinstance(chat_id, bool):
+        return False
+    elif isinstance(chat_id, int):
+        target_chat_id = str(chat_id)
+    elif isinstance(chat_id, str):
+        target_chat_id = chat_id.strip()
+        if not target_chat_id:
+            return False
+    else:
+        target_chat_id = str(chat_id).strip()
+        if not target_chat_id:
+            return False
+
+    try:
+        available = _is_available(target_chat_id)
+    except TypeError:
+        available = _is_available()
+    if not available:
+        return False
+
+    try:
+        path = Path(photo_path)
+        if not path.is_file() or path.stat().st_size > _MAX_PHOTO_BYTES:
+            console.print("[dim]Telegram: photo unavailable[/dim]")
+            return False
+    except Exception as exc:
+        console.print(f"[red]Telegram photo error: {type(exc).__name__}[/red]")
+        return False
+
+    if cooldown_key:
+        effective_key = (
+            f"{target_chat_id}:{cooldown_key}" if chat_id is not None else cooldown_key
+        )
+        if not _check_cooldown(effective_key):
+            console.print("[dim]Telegram: photo skipped (cooldown)[/dim]")
+            return False
+
+    if not _check_rate_limit():
+        console.print("[dim]Telegram: photo skipped (rate limit)[/dim]")
+        return False
+
+    safe_caption = ("" if caption is None else str(caption))[:_MAX_CAPTION_CHARS].rstrip("\\")
+
+    def _do_send():
+        try:
+            url = f"https://api.telegram.org/bot{_BOT_TOKEN}/sendPhoto"
+            with path.open("rb") as fh:
+                resp = requests.post(
+                    url,
+                    data={
+                        "chat_id": target_chat_id,
+                        "caption": safe_caption,
+                        "parse_mode": "Markdown",
+                    },
+                    files={"photo": (path.name, fh, "image/png")},
+                    timeout=20,
+                )
+            if resp.status_code == 200:
+                console.print("[green]✅ Telegram photo sent[/green]")
+            else:
+                console.print(
+                    f"[yellow]Telegram photo {resp.status_code}: "
+                    f"{_redact(resp.reason or '')}[/yellow]"
+                )
+        except Exception as exc:
+            console.print(f"[red]Telegram photo error: {type(exc).__name__}[/red]")
+
+    try:
+        _THREAD_POOL.submit(_do_send)
+    except Exception as exc:
+        console.print(f"[red]Telegram photo error: {type(exc).__name__}[/red]")
+        return False
+    return True
 
 
 def _event_field(event: Any, name: str) -> Any:
