@@ -34,6 +34,7 @@ Two alert paths for EVERY subscribed symbol, deduped on
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import math
 import queue
@@ -89,6 +90,7 @@ logger = logging.getLogger(__name__)
 
 ARTIFACT_ROOT = Path("/workspaces/test-rag/.agent-artifacts/w-m-research")
 SEEN_PATH = ARTIFACT_ROOT / "live_ws_wm_seen.json"
+ALERT_LEDGER_PATH = ARTIFACT_ROOT / "live_ws_wm_alerts.jsonl"
 CHART_OUT_DIR = ARTIFACT_ROOT / "ws_charts"
 
 # Static NIFTY50 heavyweight rationale (NOT a contribution model): weights only
@@ -150,6 +152,31 @@ class ActiveStructure:
     base: float
     depth: float
     atr: float
+
+
+def _ist_human(ts: Any) -> str:
+    """Human-readable IST timestamp with explicit zone, second precision."""
+    t = pd.Timestamp(ts)
+    if t.tz is None:
+        t = t.tz_localize("UTC")
+    ist = t.tz_convert(IST)
+    hour = ist.strftime("%I").lstrip("0") or "12"
+    return f"{ist.strftime('%d %b %Y')}, {hour}:{ist.strftime('%M:%S %p')} IST"
+
+
+def _ist_log_time(sec: float):
+    """Struct-time in IST for ``logging.Formatter.converter`` (fixed +05:30)."""
+    return datetime.fromtimestamp(sec, IST).timetuple()
+
+
+def configure_ist_logging() -> None:
+    """Make stdlib log asctime human-readable IST, matching user-facing timestamps."""
+    logging.Formatter.converter = staticmethod(_ist_log_time)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s IST %(levelname)s %(name)s: %(message)s",
+        datefmt="%d %b %Y, %I:%M:%S %p",
+    )
 
 
 def _safe_err(exc: BaseException) -> str:
@@ -421,6 +448,7 @@ class WmWsEngine:
         chart_out_dir = CHART_OUT_DIR if chart_out_dir is None else chart_out_dir
         supervisor_factory = supervisor_factory or WsSupervisor
         self._seen_path = Path(seen_path)
+        self._ledger_path = ALERT_LEDGER_PATH
         self._chart_out_dir = Path(chart_out_dir)
         self._supervisor_factory = supervisor_factory
         self._aggregator = ProvisionalAggregator()
