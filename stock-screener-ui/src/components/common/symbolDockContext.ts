@@ -2,7 +2,7 @@ import { createContext, useContext } from "solid-js";
 import { displaySymbol } from "@/config/tvSymbols";
 
 /** Which surface the right-side dock is showing. */
-export type SymbolDockMode = "chart" | "options";
+export type SymbolDockMode = "chart" | "options" | "orderbook";
 
 /**
  * Exchange-tag classification shared by every table that links a symbol to a

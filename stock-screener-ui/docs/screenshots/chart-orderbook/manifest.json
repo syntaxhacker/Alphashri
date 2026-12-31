@@ -1,0 +1,51 @@
+{
+  "feature": "chart-orderbook",
+  "route": "/?tab=market",
+  "head": "ce687a9a67d30803bf5a4a337c16da975b916e44",
+  "viewports": [1600],
+  "sha256": {
+    "chart-orderbook-loaded-1600.png": "6fff5ccfba5dd85d647fea41eab5d5a60ba071cf973237457d3d62a5f876166d",
+    "chart-orderbook-one-sided-1600.png": "6a6b0514f4f7ffed459fb548998e1a11d947d1e42c04503971e05b09a8809780",
+    "chart-orderbook-loading-1600.png": "f6b22b4633d531c15462506a0c1e45f0e77bca3acc9b970e2d5abab294c25ecb",
+    "chart-orderbook-error-1600.png": "291054700a9fc70e171c88145a8dfcd6d6bad23221694b1cb7261065d38a05b2",
+    "chart-orderbook-empty-1600.png": "7176fbd44c72ee2b852e7f865f4aff3a816db3275ba69039826a9a9d4b007c66",
+    "chart-orderbook-before-1600.png": "aacdb75bd2404024f23fcd54f9b204b5c759158a241bdb735aee422f0b9d6302"
+  },
+  "states": [
+    {
+      "id": "loaded",
+      "files": { "1600": "chart-orderbook-loaded-1600.png" },
+      "covers": "RELIANCE live captured two-sided 5-level ladder with stats, resting-quantity aggregates and provenance footer after clicking symbol-orderbook-RELIANCE."
+    },
+    {
+      "id": "one-sided",
+      "files": { "1600": "chart-orderbook-one-sided-1600.png" },
+      "covers": "CUPID lower-circuit live captured one-sided book with 0 bids, 43.69 L ask across 7,723 orders, Lower circuit badge, no-bids note and sell-queue caveat."
+    },
+    {
+      "id": "loading",
+      "files": { "1600": "chart-orderbook-loading-1600.png" },
+      "covers": "Held /api/chart/depth/RELIANCE request showing the collapsed loading spinner and no ladder."
+    },
+    {
+      "id": "error",
+      "files": { "1600": "chart-orderbook-error-1600.png" },
+      "covers": "503 typed upstream_unavailable error with retry button and no empty book."
+    },
+    {
+      "id": "empty",
+      "files": { "1600": "chart-orderbook-empty-1600.png" },
+      "covers": "200 response with empty bids/asks showing the explicit empty-book message distinct from the error state."
+    },
+    {
+      "id": "before",
+      "files": { "1600": "chart-orderbook-before-1600.png" },
+      "covers": "Base commit ce687a9a6 built dist served on private port 5176, /?tab=market with no Order Book button (0 symbol-orderbook-* controls)."
+    }
+  ],
+  "notes": {
+    "theme": "night only, 1600x1000",
+    "depthPayloads": "Real captured Upstox V3 payloads depth_RELIANCE.json and depth_CUPID.json; empty state clears levels from the real RELIANCE payload; market snapshot is a row subset of the real live /api/market/snapshot response including RELIANCE and CUPID.",
+    "beforeEvidence": "Authentic base-commit dist built from git archive HEAD (ce687a9a6) with VITE_API_BASE_URL pinned to the private static server origin; no CSS hiding."
+  }
+}
