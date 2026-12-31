@@ -146,11 +146,12 @@ CHAIN_QUOTE_TTL_SEC = 60.0
 CHAIN_DAILY_TTL_SEC = 300.0
 NECK_TOL_PCT = 0.0005
 NECK_TOL_ATR = 0.1
-# Causal pre-formation watch parameters (bars <= decision bar only)
-PRE_LOOKBACK_BARS = 24
-PRE_SIM_TOL = 0.20          # |B1 - B2| <= 0.20 * depth
-PRE_DEPTH_ATR = 0.5         # depth >= 0.5 * ATR(14)
-PRE_APPROACH_ATR = 0.5      # LTP within 0.5 * ATR of neckline, not crossed
+# Causal pre-formation watch parameters (bars <= decision bar only; compact geometry)
+PRE_LOOKBACK_BARS = 20
+PRE_SIM_TOL = 0.15          # |B1 - B2| <= 0.15 * depth
+PRE_DEPTH_ATR = 0.8         # depth >= 0.8 * ATR(14)
+PRE_APPROACH_ATR = 0.35     # LTP within 0.35 * ATR of neckline, not crossed
+PRE_COOLDOWN_SEC = 900.0    # one PRE watch per symbol per 15 min; no post-signal PRE flood
 
 
 @dataclass(frozen=True)
@@ -269,8 +270,9 @@ def detect_pre_formation(
 
     Two similar outer pivots B1/B2 in the last ``lookback`` bars, an opposite
     neckline pivot P after B1 (either between B1/B2 or the rebound high/low
-    after B2), ``|B1-B2| <= 0.20 * depth``, ``depth >= 0.5 * ATR(14)``, and
-    LTP within ``0.5 * ATR`` of P without crossing. No lookahead.
+    after B2), ``|B1-B2| <= 0.15 * depth``, ``depth >= 0.8 * ATR(14)``,
+    no causal close beyond P after B2, and LTP within ``0.35 * ATR`` of P
+    without crossing. No lookahead.
     """
     if frame is None or len(frame) < 15 or ltp <= 0:
         return None
@@ -587,6 +589,8 @@ class WmWsEngine:
         self._keys: list[str] = []
         self._key_to_sym: dict[str, str] = {}
         self._seen: set[str] = set()
+        self._last_pre_ts: dict[str, datetime] = {}
+        self._last_signal_ts: dict[str, datetime] = {}
         self._supervisor: WsSupervisor | None = None
         self._last_rest_poll = 0.0
         self._last_ltp: dict[str, float] = {}
@@ -805,6 +809,7 @@ class WmWsEngine:
             return False
         self._seen.add(key)
         qc.save_seen(self._seen, self._seen_path)
+        self._last_signal_ts[sym] = datetime.now(IST)
 
         quote_map = self._quotes_for(sym, force=force_chain)
         opt = self._option_for(sym, ltp, rec.kind, quote_map)
@@ -914,10 +919,14 @@ class WmWsEngine:
     def _check_pre_formation(
         self, sym: str, ltp: float, tick_dt: datetime,
     ) -> int:
-        """One PRE-FORMING watch alert per candidate double bottom/top (B1_time)."""
+        """One PRE-FORMING watch per symbol per 15 min, never after a real signal."""
         frame = self._frames.get(sym)
         if frame is None or len(frame) < 15 or not vg_time_ok(_ist_minute(tick_dt)):
             return 0
+        now = datetime.now(IST)
+        for stamp in (self._last_signal_ts.get(sym), self._last_pre_ts.get(sym)):
+            if stamp is not None and (now - stamp).total_seconds() < PRE_COOLDOWN_SEC:
+                return 0
         try:
             pre = detect_pre_formation(frame, ltp)
         except Exception as exc:
@@ -961,6 +970,7 @@ class WmWsEngine:
             except Exception as exc:
                 logger.warning("PRE alert send failed for %s (%s)", sym, _safe_err(exc))
         alert_dt = datetime.now(IST)
+        self._last_pre_ts[sym] = alert_dt
         self._append_ledger({
             "tick_ts_ist": _ist_human(tick_dt),
             "decision_ts_ist": _ist_human(frame.index[decision_idx]),
