@@ -181,18 +181,26 @@ release-time spread/liquidity risk only.
 
 `--telegram` is off by default and never starts a persistent loop:
 
-- On qualifying **newly discovered** signals (quality tier `PLATINUM`/`GOLD`/`STANDARD` or
-  structural `PLATINUM`/`GOLD`/`STANDARD`/`EDGE`), `adapt_signal_for_alert` maps the row to the
+- On qualifying **newly discovered** signals (`row_qualifies`: `QUALIFYING_QUALITY_TIERS =
+  {"PLATINUM","GOLD"}` or `QUALIFYING_STRUCTURAL_GRADES = {"PLATINUM","GOLD","EDGE","APEX"}`,
+  plus `edge_confluence`/`apex_confluence`), `adapt_signal_for_alert` maps the row to the
   single-source `live_nifty_sensex.format_signal_alert` dict and sends **one** Markdown-safe alert
   via `trading.telegram_notifier.send_alert`. No second competing message format is maintained.
+- **`STANDARD` is excluded from alerting** (31 Dec 2026 geometry audit, `standard-grade-audit.md`):
+  on the 31 Dec India live book (`signals.json`, 40 signals, Δ0.70 ITM proxy after costs),
+  `STANDARD` was 20/40 signals (50%), WR 20.0%, −88.52 pts, −₹2,090.1, PF 0.62 vs `PLATINUM`
+  n=9, PF 1.64 (+₹1,555.2); 10-month NQ 1h `STANDARD` n=97, −$48,470.5, PF 0.59 vs `PLATINUM`
+  n=30, +$42,652.5, PF 2.88. This is a geometry-quality exclusion, not an OOS alpha claim for
+  `GOLD`/`APEX`. One-shot research rows remain visible, and the geometric **PRE-FORMING** watch is
+  unchanged.
 - Dedupe state: `/workspaces/test-rag/.agent-artifacts/w-m-research/quick_check_telegram_seen.json`
   (symbol, TF, kind, decision bar, quality tier, structural grade). Repeat runs skip seen keys.
 - Empty credentials (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` blank or `TELEGRAM_ENABLED=false`
   in `.env`) = safe no-op (`sent=0`); exceptions are logged by type only, never stringified, so no
   credentials reach logs.
 - `--telegram-charts` is off by default and never starts a persistent loop: for each qualifying
-  **formed** (quality tier `PLATINUM`/`GOLD`/`STANDARD` or structural
-  `PLATINUM`/`GOLD`/`STANDARD`/`EDGE`) or **confirmed** W/M row, it builds the v3 caption
+  **formed** (quality tier `PLATINUM`/`GOLD` or structural
+  `PLATINUM`/`GOLD`/`EDGE`/`APEX`) or **confirmed** W/M row, it builds the v3 caption
   (reusing `live_nifty_sensex.format_signal_alert` adapted to the row — no Δ/IV/OI/S/R clutter)
   and calls `telegram_chart.send_for_row(row, frame, caption)` (which routes to
   `trading.telegram_notifier.send_chart_photo`). Dedupe state is the persistent JSON file

@@ -47,6 +47,18 @@ REAL ₹145.20 / ₹144.35  ·  proxy ₹+919
 _Advisory · no orders_
 ```
 
+## Qualifying grades (31 Dec 2026 geometry audit)
+
+Telegram/fresh-signal alert grade set: **`EDGE`, `PLATINUM`, `GOLD`, `APEX`**.
+`STANDARD`, `WEAK` and `FAILED` are suppressed (never alerted, never added to `seen` by the alert loop).
+
+Proof for discarding `STANDARD` (worst meaningful grade):
+- 31 Dec India book (`signals.json`, 40 signals, Δ0.70 proxy): `STANDARD` n=20, WR 20.0%,
+  −88.52 pts, −₹2,090.1, PF 0.62 vs `PLATINUM` n=9, PF 1.64.
+- 10-month NQ 1h: `STANDARD` n=97, PF 0.59 (−$48,470.5) vs `PLATINUM` PF 2.88.
+
+Detector, fills, costs, premium logging, HTML/dashboard and `seen` persistence are unchanged.
+
 ## Markdown safety
 
 Every dynamic value escapes `_ * [ ] \`` with a backslash. Tests enforce exact counts of intended
@@ -74,7 +86,9 @@ Markdown in dynamic fields cannot break formatting; the fallback has zero unesca
   `outcomes` levels are shown.
 - Badge: `FORMING` (amber) when the compact structure is visible but breakout is not confirmed;
   `CONFIRMED` (green) when the close is through the compact neckline (`quality.conf_close` /
-  `decision_idx` close).
+  `decision_idx` close). Optional `row['badge_override']` (e.g. `'PRE-FORMING'` for the WS
+  watch alert) replaces the badge text with amber `#f59e0b` styling; empty/`None` `outcomes`
+  renders cleanly with only the compact shape + neckline and IST ticks/title.
 - Path: `/workspaces/test-rag/.agent-artifacts/w-m-research/telegram_charts/{symbol}_{tf}_{kind}_{timestamp}.png`
   (or `out_dir`). Caption is passed unchanged to `send_chart_photo` with
   `cooldown_key=f"wm_chart_{symbol}_{tf}_{kind}_{decision_ts}"`.
@@ -86,13 +100,17 @@ Markdown in dynamic fields cannot break formatting; the fallback has zero unesca
 
 ## Verification (30–31 Dec 2026)
 
-- `CI_MODE=1 .venv/bin/python -m pytest -m "unit and not slow" tests/test_telegram_chart.py tests/test_live_nifty_sensex_telegram.py -q`
-  → **24 passed** (15 chart/photo cases — incl. US/India IST ticks + title, compact-pivot rejection and label bboxes — and 9 v3 monitor cases; dedupe, safety, `WEAK`/`FAILED`
-  no-alert and send-exception resilience retained; v3 assertions pin `*`, `────────────────────`,
-  `_Advisory · no orders_`, Markdown safety, and absence of Δ/IV/OI/S/R clutter).
-  Compact-geometry regression (`tests/test_telegram_chart.py`) → **15 passed**, incl. rejection of
-  8-day/370-pt and 250-pt stretched pairs, non-compact fallback badge, and bbox checks proving pivot
-  labels do not overlap each other, the level column, or the left edge.
+- `CI_MODE=1 .venv/bin/python -m pytest -m "unit and not slow" tests/test_live_nifty_sensex_telegram.py tests/test_telegram_chart.py -q`
+  → **27 passed** (10 v3 monitor cases + 17 chart/photo cases — incl. US/India IST ticks + title,
+  compact-pivot rejection, label bboxes and `PRE-FORMING` override with empty `outcomes`; dedupe,
+  safety, `STANDARD`/`WEAK`/`FAILED` no-alert and send-exception resilience retained; a dedicated
+  case asserts `PLATINUM`/`GOLD`/`EDGE`/`APEX` alert while `STANDARD` never does; v3 assertions pin
+  `*`, `────────────────────`, `_Advisory · no orders_`, Markdown safety, and absence of
+  Δ/IV/OI/S/R clutter).
+  Compact-geometry regression (`tests/test_telegram_chart.py`) → **17 passed**, incl. rejection of
+  8-day/370-pt and 250-pt stretched pairs, non-compact fallback badge, bbox checks proving pivot
+  labels do not overlap each other, the level column, or the left edge, and `badge_override='PRE-FORMING'`
+  with empty/`None` `outcomes`.
 - `tests/test_telegram_notifier.py` → **50 passed** (no regression in `send_alert`).
 - One synthetic `[FORMAT PREVIEW v3]` sample (230 chars) sent via
   `trading.telegram_notifier.send_alert` → `✅ Telegram sent`; no credentials printed.
@@ -108,6 +126,11 @@ Markdown in dynamic fields cannot break formatting; the fallback has zero unesca
     2-day sloping line); after `L 25058.60 → B1 25095.25 → P 25066.30 → B2 25101.45 → R 25064.30`
     (3-bar span, 18% similarity, `CONFIRMED`).
   - One real `[CHART PREVIEW COMPACT IST]` photo sent via `send_chart_photo` →
+    `✅ Telegram photo sent`.
+  - One real `[PRE-FORMING CHART PREVIEW]` PNG from live MNQ 5m candles
+    (`/workspaces/test-rag/.agent-artifacts/w-m-research/telegram_charts/MNQ_F_5m_PRE_FORMING_PREVIEW.png`,
+    amber `PRE-FORMING` badge, compact W `L 27818.25 → B1 27765.75 → P 27801.50 → B2 27767.00 → R 27741.00`,
+    empty `outcomes`, IST ticks/title read back) sent via `send_chart_photo` →
     `✅ Telegram photo sent`.
 - `.venv/bin/python scripts/market/reports_index.py` + `--check`: 167 linked / 167 discovered HTML
   pages, 259 hrefs verified.

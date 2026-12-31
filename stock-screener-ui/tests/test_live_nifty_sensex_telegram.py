@@ -147,6 +147,23 @@ def test_weak_and_failed_grades_never_alert(workdir, frame, monkeypatch):
     assert json.loads(workdir.joinpath('signals.json').read_text())['signals'] == []
 
 
+def test_standard_grade_never_alerts_while_qualifying_grades_do(workdir, frame, monkeypatch):
+    send_alert = MagicMock(return_value=True)
+    grades = ['PLATINUM', 'GOLD', 'EDGE', 'APEX', 'STANDARD', 'WEAK', 'FAILED']
+    recs = {'1m': [{'kind': 'W', 'grade': g, 'offset': 6 + 2 * i}
+                   for i, g in enumerate(grades)]}
+    _install(monkeypatch, frame, recs, send_alert)
+
+    _run_once()
+
+    assert send_alert.call_count == 4
+    texts = [c.args[0] for c in send_alert.call_args_list]
+    for g in ('PLATINUM', 'GOLD', 'EDGE', 'APEX'):
+        assert any(f'· {g}*' in t for t in texts)
+    assert not any(any(bad in t for bad in ('STANDARD', 'WEAK', 'FAILED')) for t in texts)
+    assert len(json.loads(workdir.joinpath('signals.json').read_text())['seen']) == 4
+
+
 def test_message_fields_and_markdown_safety(workdir, frame, monkeypatch):
     send_alert = MagicMock(return_value=True)
     _install(monkeypatch, frame, {'1m': [{'kind': 'W', 'grade': 'GOLD'}]}, send_alert)

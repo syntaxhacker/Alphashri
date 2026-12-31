@@ -193,8 +193,11 @@ TELEGRAM_STATE = Path(
 CHART_TELEGRAM_STATE = Path(
     "/workspaces/test-rag/.agent-artifacts/w-m-research/quick_check_chart_seen.json"
 )
-QUALIFYING_QUALITY_TIERS = {"PLATINUM", "GOLD", "STANDARD"}
-QUALIFYING_STRUCTURAL_GRADES = {"PLATINUM", "GOLD", "STANDARD", "EDGE"}
+# 31 Dec 2026 geometry audit: STANDARD is the worst executable geometry tier
+# and is discarded from alerting (see standard-grade-audit.md). One-shot research
+# rows remain visible.
+QUALIFYING_QUALITY_TIERS = {"PLATINUM", "GOLD"}
+QUALIFYING_STRUCTURAL_GRADES = {"PLATINUM", "GOLD", "EDGE", "APEX"}
 telegram_chart = None  # lazily imported (or injected by tests); no secret or network at import
 
 # Static, causal pre-event calendar: only published release times known ahead of time.
@@ -1148,12 +1151,12 @@ def telegram_send_qualifying(out: dict) -> dict:
     seen = load_seen()
     sent = skipped = 0
     for r in out["rows"]:
-        q, st = r["quality"], r["structural"]
-        q_ok = bool(q and q["tier"] in QUALIFYING_QUALITY_TIERS)
-        st_grade = (st["grade"] if st else None) or ("EDGE" if st and st.get("edge_confluence") else None)
-        st_ok = bool(st and (st["grade"] in QUALIFYING_STRUCTURAL_GRADES or st.get("edge_confluence")))
-        if not (q_ok or st_ok):
+        if not row_qualifies(r):
             continue
+        q, st = r["quality"], r["structural"]
+        st_grade = ((st["grade"] if st else None)
+                    or ("APEX" if st and st.get("apex_confluence") else None)
+                    or ("EDGE" if st and st.get("edge_confluence") else None))
         key = (f"{r['symbol']}|{r['tf']}|{r['kind']}|{r['decision_idx']}|"
                f"{q['tier'] if q else 'structural-only'}|{st_grade or 'n/a'}")
         if key in seen:
@@ -1179,10 +1182,11 @@ def telegram_send_qualifying(out: dict) -> dict:
 
 
 def row_qualifies(r: dict) -> bool:
-    """Formed (quality tier) or confirmed (structural grade/EDGE) W/M row."""
+    """Alert-qualifying formed/confirmed row; STANDARD discarded (geometry audit)."""
     q, st = r.get("quality"), r.get("structural")
     q_ok = bool(q and q.get("tier") in QUALIFYING_QUALITY_TIERS)
-    st_ok = bool(st and (st.get("grade") in QUALIFYING_STRUCTURAL_GRADES or st.get("edge_confluence")))
+    st_ok = bool(st and (st.get("grade") in QUALIFYING_STRUCTURAL_GRADES
+                         or st.get("edge_confluence") or st.get("apex_confluence")))
     return q_ok or st_ok
 
 

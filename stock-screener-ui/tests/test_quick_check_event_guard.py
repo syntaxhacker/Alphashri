@@ -349,3 +349,42 @@ def test_telegram_charts_guard_suppresses_alerts_keeps_one_shot_rows(monkeypatch
     printed = capsys.readouterr().out
     assert "EVENT GUARD: FLATTEN / NO NEW POSITIONS" in printed
     assert "UNIFIED RANKED TABLE" in printed and "MNQ=F" in printed
+
+
+def test_standard_discarded_from_alert_qualification(monkeypatch):
+    assert qc.QUALIFYING_QUALITY_TIERS == {"PLATINUM", "GOLD"}
+    assert qc.QUALIFYING_STRUCTURAL_GRADES == {"PLATINUM", "GOLD", "EDGE", "APEX"}
+    base = _qualifying_row()
+    for tier, expected in [("PLATINUM", True), ("GOLD", True),
+                           ("STANDARD", False), ("WEAK", False), ("REJECT", False)]:
+        row = {**base, "quality": {**base["quality"], "tier": tier}, "structural": None}
+        assert qc.row_qualifies(row) is expected
+    for grade, expected in [("PLATINUM", True), ("GOLD", True), ("EDGE", True), ("APEX", True),
+                            ("STANDARD", False), ("WEAK", False), ("FAILED", False)]:
+        row = {**base, "quality": None,
+               "structural": {"grade": grade, "edge_confluence": grade == "EDGE",
+                              "apex_confluence": grade == "APEX"}}
+        assert qc.row_qualifies(row) is expected
+
+    state = Path("/workspaces/test-rag/.agent-artifacts/w-m-research/quick_check_chart_seen_grade_audit_test.json")
+    state.unlink(missing_ok=True)
+    monkeypatch.setattr(qc, "CHART_TELEGRAM_STATE", state)
+    monkeypatch.setattr(qc, "telegram_ready", lambda: True)
+    pairs = [("PLATINUM", None), ("GOLD", None), ("STANDARD", None),
+             (None, "EDGE"), (None, "APEX"), (None, "STANDARD")]
+    rows = [{**base, "decision_idx": 270 + i,
+             "decision_ts": f"2026-12-30T19:{31 + i:02d}:00+00:00",
+             "quality": {"tier": qt, "score": 92, "grade": "A+"} if qt else None,
+             "structural": {"grade": sg} if sg else None}
+            for i, (qt, sg) in enumerate(pairs)]
+    out = _minimal_out()
+    out["rows"] = rows
+    out["_frames"] = {f"{r['symbol']}|{r['tf']}": _synthetic_frame(5) for r in rows}
+    sent = []
+    monkeypatch.setattr(qc, "telegram_chart", SimpleNamespace(
+        send_for_row=lambda r, f, c, out_dir=None: sent.append(r) or True
+    ))
+    res = qc.telegram_send_charts(out)
+    assert res["sent"] == 4 and res["skipped"] == 0
+    assert sent == [rows[0], rows[1], rows[3], rows[4]]
+    state.unlink(missing_ok=True)

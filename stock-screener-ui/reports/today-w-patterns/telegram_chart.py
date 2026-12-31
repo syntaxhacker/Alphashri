@@ -236,9 +236,10 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
     shape = _compact_shape(row, frame, dec_idx, kind, neck)
     confirmed = bool(shape) and _is_confirmed(row, close_dec, kind,
                                               shape['p_y'] if shape else neck)
-    badge = (('CONFIRMED' if confirmed else 'FORMING') if shape
-             else 'SWING STRUCTURE (non-compact)')
-    badge_color = UP if (shape and confirmed) else '#f59e0b'
+    override = str(row.get('badge_override') or '').strip()
+    badge = override or (('CONFIRMED' if confirmed else 'FORMING') if shape
+                         else 'SWING STRUCTURE (non-compact)')
+    badge_color = UP if (not override and shape and confirmed) else '#f59e0b'
 
     vis_lo = max(0, dec_idx - COMPACT_LOOKBACK - 8,
                  (shape['l'] if shape else dec_idx - COMPACT_LOOKBACK) - 5)

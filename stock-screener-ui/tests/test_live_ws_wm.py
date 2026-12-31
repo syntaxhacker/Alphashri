@@ -14,6 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -211,6 +212,7 @@ def workdir(monkeypatch):
     ARTIFACT_ROOT.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="ws-wm-", dir=ARTIFACT_ROOT))
     monkeypatch.setattr(wm, "SEEN_PATH", work / "live_ws_wm_seen.json")
+    monkeypatch.setattr(wm, "ALERT_LEDGER_PATH", work / "live_ws_wm_alerts.jsonl")
     monkeypatch.setattr(wm, "CHART_OUT_DIR", work / "ws_charts")
     yield work
     shutil.rmtree(work, ignore_errors=True)
@@ -346,11 +348,15 @@ def test_tolerance_blocks_marginal_cross(engine):
     assert wm.telegram_chart.send_for_row.call_count == 0
 
 
-def test_weak_and_failed_grades_never_alert(engine, monkeypatch):
+def test_weak_failed_and_standard_grades_never_alert(engine, monkeypatch):
     base_frame = completed_frame()
     monkeypatch.setattr(
         engine, "_detect",
-        lambda frame, timeframe="1m": [fake_rec(frame, grade="WEAK"), fake_rec(frame, grade="FAILED", kind="M")],
+        lambda frame, timeframe="1m": [
+            fake_rec(frame, grade="WEAK"),
+            fake_rec(frame, grade="FAILED", kind="M"),
+            fake_rec(frame, grade="STANDARD", offset=0),
+        ],
     )
     f_ts = (base_frame.index[-1] + pd.Timedelta(minutes=1)).tz_convert("UTC")
     assert engine._handle_forming("NIFTY", {
@@ -408,12 +414,12 @@ def test_ws_disconnect_falls_back_to_rest(engine, monkeypatch, caplog):
     caplog.set_level(logging.WARNING, logger=wm.logger.name)
     frame = completed_frame()
     monkeypatch.setattr(wm, "REST_POLL_SEC", 0.0)
-    rest_calls = {"n": 0}
+    rest_calls: dict[str, int] = {}
 
     def fake_fetch(sym):
-        rest_calls["n"] += 1
+        rest_calls[sym] = rest_calls.get(sym, 0) + 1
         # startup seed + first fallback poll see 58 bars; later polls add bar 59.
-        use = completed_frame(drop_last=True) if rest_calls["n"] <= 22 else frame
+        use = completed_frame(drop_last=True) if rest_calls[sym] <= 2 else frame
         return use.copy(), "upstox (live)"
 
     eng = wm.WmWsEngine(
@@ -423,10 +429,10 @@ def test_ws_disconnect_falls_back_to_rest(engine, monkeypatch, caplog):
             keys, key_to_sym, token_provider, on_frame, connected=False
         ),
     )
-    eng._detect = lambda fr, timeframe="1m": [fake_rec(fr, grade="STANDARD")]
+    eng._detect = lambda fr, timeframe="1m": [fake_rec(fr, grade="GOLD")]
     eng.poll_interval = 0.005
-    summary = eng.run(duration_sec=0.06)
-    assert rest_calls["n"] >= len(wm.SYMBOLS) * 2
+    summary = eng.run(duration_sec=0.25)
+    assert sum(rest_calls.values()) >= len(wm.SYMBOLS) * 3
     assert summary["status"] == "ok"
     assert wm.telegram_chart.send_for_row.call_count >= 1
     assert any("WS disconnected -> REST fallback" in r.getMessage() for r in caplog.records)
@@ -577,3 +583,222 @@ def test_benchmark_reports_measured_metrics(monkeypatch):
     assert result["first_tick_ms"] is not None
     assert result["ticks_per_sec"] > 0
     assert result["avg_interval_ms"] is not None
+
+
+def test_alert_ledger_schema_ist_timestamps_and_latency(engine, monkeypatch):
+    """FORMING + CONFIRMED + failed-send lines carry exact fields and IST zone."""
+    monkeypatch.setattr(engine, "_fetch_quotes", lambda sym: quote_map("NIFTY"))
+    assert engine.process_tick(_tick(ltp=25125.0)) == 1  # FORMING NIFTY
+    frame = completed_frame()
+    bar = {"ts": frame.index[-1], "open": 25065.0, "high": 25126.0,
+           "low": 25064.0, "close": 25125.0, "volume": 1000.0}
+    # Use a different symbol so the NIFTY dedupe key does not suppress it.
+    engine._frames["SENSEX"] = completed_frame(drop_last=True)
+    monkeypatch.setattr(engine, "_detect", lambda fr, timeframe="1m": [fake_rec(fr, grade="GOLD")])
+    assert engine._handle_completed("SENSEX", bar) == 1  # CONFIRMED SENSEX
+    monkeypatch.setattr(wm.telegram_chart, "send_for_row", MagicMock(return_value=False))
+    engine._frames["HDFCBANK"] = stock_frame().iloc[:-1]
+    monkeypatch.setattr(engine, "_detect", lambda fr, timeframe="1m": [
+        fake_rec(fr, neckline=848.0, base=845.0, depth=3.0, grade="GOLD")
+    ])
+    hdf_ts = stock_frame().index[-1].tz_convert("UTC")
+    assert engine.process_tick({"symbol": "HDFCBANK", "ltp": 849.5,
+                                "ltt": hdf_ts.timestamp(), "ltq": 10}) == 1
+
+    lines = [json.loads(ln) for ln in wm.ALERT_LEDGER_PATH.read_text().splitlines()]
+    assert len(lines) == 3
+    required = {
+        "tick_ts_ist", "decision_ts_ist", "alert_ts_ist", "telegram_sent_ts_ist",
+        "telegram_failed", "latency_ms", "path", "symbol", "tf", "kind",
+        "grade", "quality", "breakout_ts_ist", "feed", "ask", "bid",
+    }
+    for rec in lines:
+        assert required <= set(rec)
+        for field in ("tick_ts_ist", "decision_ts_ist", "alert_ts_ist", "breakout_ts_ist"):
+            assert rec[field].endswith(" IST"), (field, rec[field])
+        if not rec["telegram_failed"]:
+            assert rec["telegram_sent_ts_ist"].endswith(" IST")
+        assert rec["latency_ms"] >= 0
+        assert rec["tf"] == "1m"
+        assert rec["feed"] == "upstox WS ltpc (~151ms)"
+    assert [r["path"] for r in lines] == ["FORMING", "CONFIRMED", "FORMING"]
+    assert [r["symbol"] for r in lines] == ["NIFTY", "SENSEX", "HDFCBANK"]
+    assert lines[0]["ask"] == 197.05 and lines[0]["bid"] == 196.60
+    assert lines[2]["telegram_failed"] is True and lines[2]["telegram_sent_ts_ist"] is None
+    assert "READ_ONLY_TEST_TOKEN" not in wm.ALERT_LEDGER_PATH.read_text()
+
+
+def pre_watch_frame(*, neck: float = 25147.85, ltp: float = 25146.55) -> pd.DataFrame:
+    """Causal 40-bar NIFTY 1m frame ending 13:39 IST with the observed W setup."""
+    idx = pd.date_range("2026-12-31 13:00", periods=40, freq="1min", tz=wm.IST)
+    rng = np.random.default_rng(42)
+    close = 25140.0 + np.cumsum(rng.normal(0, 1.0, 40))
+    open_ = close - rng.normal(0, 0.5, 40)
+    df = pd.DataFrame(
+        {
+            "open": open_,
+            "high": np.maximum(open_, close) + 2.0,
+            "low": np.minimum(open_, close) - 2.0,
+            "close": close,
+            "volume": 1000.0,
+        },
+        index=idx,
+    )
+
+    def setbar(t, o, h, l, c):
+        df.loc[pd.Timestamp(t, tz=wm.IST)] = [o, h, l, c, 1000.0]
+
+    setbar("2026-12-31 13:31", 25141.0, 25143.0, 25137.0, 25138.0)
+    setbar("2026-12-31 13:32", 25138.0, 25140.0, 25135.0, 25136.0)
+    setbar("2026-12-31 13:33", 25136.0, 25138.0, 25132.90, 25134.0)  # B1
+    setbar("2026-12-31 13:34", 25134.0, 25141.0, 25133.50, 25140.0)
+    setbar("2026-12-31 13:35", 25140.0, 25143.0, 25138.0, 25142.0)
+    setbar("2026-12-31 13:36", 25142.0, 25144.0, 25138.0, 25139.0)
+    setbar("2026-12-31 13:37", 25139.0, 25143.0, 25134.0, 25135.0)
+    setbar("2026-12-31 13:38", 25135.0, 25137.0, 25129.85, 25132.0)  # B2
+    setbar("2026-12-31 13:39", 25132.0, neck, 25140.0, ltp)           # P / neckline
+    return df
+
+
+def _nifty_tick(ts: pd.Timestamp, ltp: float) -> dict:
+    return {"symbol": "NIFTY", "ltp": ltp, "ltt": ts.timestamp(), "ltq": 10}
+
+
+def test_pre_formation_watch_fires_once_and_logs_ledger(engine, monkeypatch):
+    frame = pre_watch_frame()
+    engine._frames["NIFTY"] = frame
+    ts = frame.index[-1].tz_convert("UTC")
+    ts_next = (frame.index[-1] + pd.Timedelta(seconds=20)).tz_convert("UTC")
+    assert engine.process_tick(_nifty_tick(ts, 25146.55)) == 1
+    assert wm.telegram_chart.send_for_row.call_count == 1
+    row, used_frame, caption = wm.telegram_chart.send_for_row.call_args.args
+    assert row["badge_override"] == "PRE-FORMING"
+    assert row["outcomes"] == {}
+    assert row["quality"]["neck"] == pytest.approx(25147.85)
+    assert "PRE-FORMING · WATCH (not confirmed)" in caption
+    assert "NIFTY 1m · W" in caption
+    assert "25147.85" in caption and "IST" in caption
+    assert "ENTRY" not in caption and "STOP" not in caption
+    lines = [json.loads(ln) for ln in wm.ALERT_LEDGER_PATH.read_text().splitlines()]
+    assert len(lines) == 1
+    entry = lines[0]
+    assert entry["path"] == "PRE-FORMING" and entry["note"] == "WATCH_ONLY"
+    assert entry["watch_only"] is True and entry["latency_ms"] >= 0
+    assert all(entry[k].endswith(" IST") for k in
+               ("tick_ts_ist", "decision_ts_ist", "alert_ts_ist"))
+    assert entry["breakout_ts_ist"] is None
+    # Repeat tick in same minute must not re-send.
+    assert engine.process_tick(_nifty_tick(ts_next, 25146.80)) == 0
+    assert wm.telegram_chart.send_for_row.call_count == 1
+    assert len(wm.ALERT_LEDGER_PATH.read_text().splitlines()) == 1
+
+
+def test_pre_formation_suppressed_when_neckline_already_crossed(engine):
+    frame = pre_watch_frame()
+    engine._frames["NIFTY"] = frame
+    ts = frame.index[-1].tz_convert("UTC")
+    # LTP above neckline: FORMING path owns the cross, PRE must stay silent.
+    assert wm.detect_pre_formation(frame, 25147.85 + 0.01) is None
+    assert engine.process_tick(_nifty_tick(ts, 25162.50)) == 0
+    assert wm.telegram_chart.send_for_row.call_count == 0
+    assert not wm.ALERT_LEDGER_PATH.exists()
+
+
+def test_nifty_1333_1339_observed_case_no_false_confirmation(engine, monkeypatch):
+    """Exact observed 31 Dec 2026 NIFTY W: 1 PRE alert, failed breakout = 0 CONFIRMED."""
+    frame = pre_watch_frame()
+    engine._frames["NIFTY"] = frame
+    ts_1339 = frame.index[-1].tz_convert("UTC")
+    assert engine.process_tick(_nifty_tick(ts_1339, 25146.55)) == 1
+    assert wm.telegram_chart.send_for_row.call_count == 1
+    row, _, caption = wm.telegram_chart.send_for_row.call_args.args
+    assert row["badge_override"] == "PRE-FORMING" and row["outcomes"] == {}
+    assert "PRE-FORMING · WATCH (not confirmed)" in caption
+    assert "NECKLINE *25147.85*" in caption
+
+    # Repeat tick: no duplicate PRE.
+    assert engine.process_tick(_nifty_tick(
+        (frame.index[-1] + pd.Timedelta(seconds=15)).tz_convert("UTC"), 25146.20)) == 0
+    assert wm.telegram_chart.send_for_row.call_count == 1
+
+    # Structural detector sees no qualifying completed W on the failed breakout.
+    monkeypatch.setattr(engine, "_detect", lambda fr, timeframe="1m": [])
+    for minute, price in ((40, 25162.50), (44, 25146.00)):
+        tick_ts = pd.Timestamp(f"2026-12-31 13:{minute:02d}", tz="UTC+05:30").tz_convert("UTC")
+        assert engine.process_tick(_nifty_tick(tick_ts, price)) == 0
+    assert wm.telegram_chart.send_for_row.call_count == 1
+    lines = [json.loads(ln) for ln in wm.ALERT_LEDGER_PATH.read_text().splitlines()]
+    assert len(lines) == 1 and lines[0]["path"] == "PRE-FORMING"
+    assert "READ_ONLY_TEST_TOKEN" not in wm.ALERT_LEDGER_PATH.read_text()
+
+
+def test_ist_log_converter_and_ledger_have_no_secrets(monkeypatch, caplog, workdir):
+    secret = "eyJSECRET_TOKEN_99999"
+    monkeypatch.setattr(wm, "get_upstox_token", lambda: secret)
+    wm.configure_ist_logging()
+    assert logging.Formatter.converter is not None
+    import time as _time
+    ts = _time.mktime(datetime.now(wm.IST).timetuple())
+    assert wm._ist_log_time(ts).tm_hour == datetime.fromtimestamp(ts, wm.IST).hour
+    fmt = logging.Formatter("%(asctime)s IST %(message)s", datefmt="%d %b %Y, %I:%M:%S %p")
+    text = fmt.format(logging.LogRecord("t", logging.INFO, __file__, 1, "msg", (), None))
+    assert text.endswith(" IST msg") and str(datetime.now(wm.IST).year) in text
+
+    caplog.set_level(logging.INFO, logger=wm.logger.name)
+    eng = wm.WmWsEngine(seen_path=wm.SEEN_PATH, chart_out_dir=wm.CHART_OUT_DIR)
+    wm.logger.warning("upstox WS error (%s)",
+                      wm._safe_err(RuntimeError(f"Bearer {secret} cookie={secret}")))
+    eng._append_ledger({
+        "tick_ts_ist": wm._ist_human(datetime.now(wm.IST)),
+        "path": "PRE-FORMING", "symbol": "NIFTY", "feed": "upstox WS ltpc",
+        "latency_ms": 0.0, "note": "WATCH_ONLY",
+    })
+    captured = "\n".join(r.getMessage() for r in caplog.records)
+    assert secret not in captured
+    assert "RuntimeError" in captured
+    assert secret not in wm.ALERT_LEDGER_PATH.read_text()
+
+
+def test_standard_suppressed_on_forming_and_confirmed(engine, monkeypatch):
+    """STANDARD must produce no alert, chart, dedupe entry or ledger line."""
+    monkeypatch.setattr(engine, "_detect", lambda fr, timeframe="1m": [
+        fake_rec(fr, grade="STANDARD")
+    ])
+    assert engine.process_tick(_tick(ltp=25125.0)) == 0  # FORMING path
+    frame = completed_frame()
+    engine._frames["SENSEX"] = completed_frame(drop_last=True)
+    assert engine._handle_completed("SENSEX", {
+        "ts": frame.index[-1], "open": 25065.0, "high": 25126.0,
+        "low": 25064.0, "close": 25125.0, "volume": 1000.0,
+    }) == 0  # CONFIRMED path
+    wm.telegram_chart.send_for_row.assert_not_called()
+    wm.send_alert.assert_not_called()
+    assert not wm.SEEN_PATH.exists()
+    assert not wm.ALERT_LEDGER_PATH.exists()
+    assert wm.QUALIFYING_GRADES == ("APEX", "EDGE", "PLATINUM", "GOLD")
+
+
+@pytest.mark.parametrize("grade,edge,apex", [
+    ("PLATINUM", False, False),
+    ("GOLD", False, False),
+    ("EDGE", True, False),
+    ("APEX", True, True),
+])
+def test_qualifying_grades_fire(engine, monkeypatch, grade, edge, apex):
+    frame = completed_frame()
+    rec = fake_rec(frame, grade=grade)
+    rec.edge_confluence = edge
+    rec.apex_confluence = apex
+    monkeypatch.setattr(engine, "_detect", lambda fr, timeframe="1m": [rec])
+    engine._frames["SENSEX"] = completed_frame(drop_last=True)
+    assert engine._handle_completed("SENSEX", {
+        "ts": frame.index[-1], "open": 25065.0, "high": 25126.0,
+        "low": 25064.0, "close": 25125.0, "volume": 1000.0,
+    }) == 1
+    assert wm.telegram_chart.send_for_row.call_count == 1
+    row, _, caption = wm.telegram_chart.send_for_row.call_args.args
+    expected = "APEX" if apex else ("EDGE" if edge else grade)
+    assert caption.startswith(f"*W · SENSEX 1m · {expected}*")
+    lines = [json.loads(ln) for ln in wm.ALERT_LEDGER_PATH.read_text().splitlines()]
+    assert len(lines) == 1 and lines[0]["path"] == "CONFIRMED"
+    assert lines[0]["grade"] == expected

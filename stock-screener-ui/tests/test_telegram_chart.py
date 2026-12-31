@@ -406,3 +406,49 @@ def test_pivot_labels_do_not_overlap_each_other_or_level_column(sample_row, samp
             assert not intersects(b1, b2), f'pivot/level overlap: {n1} / {n2}'
     assert pivot_boxes[0][1].x0 >= axes_box.x0 - 1  # L not clipped at left edge
     assert all(b.x1 <= axes_box.x1 + 1 for _, b in pivot_boxes)  # inside plot, left of level column
+
+
+@pytest.mark.parametrize('outcomes', [{}, None])
+def test_badge_override_pre_forming_with_empty_outcomes(sample_row, sample_frame,
+                                                        monkeypatch, out_dir, outcomes):
+    import matplotlib.axes
+    texts = []
+    ticks = []
+    plotted = []
+    original_text = matplotlib.axes.Axes.text
+    original_annotate = matplotlib.axes.Axes.annotate
+    original_xticks = matplotlib.axes.Axes.set_xticklabels
+    original_plot = matplotlib.axes.Axes.plot
+
+    def spy_text(self, x, y, s, *args, **kwargs):
+        texts.append(str(s))
+        return original_text(self, x, y, s, *args, **kwargs)
+
+    def spy_annotate(self, s, xy, *args, **kwargs):
+        texts.append(str(s))
+        return original_annotate(self, s, xy, *args, **kwargs)
+
+    def spy_xticks(self, labels, *args, **kwargs):
+        ticks.extend(str(x) for x in labels)
+        return original_xticks(self, labels, *args, **kwargs)
+
+    def spy_plot(self, *args, **kwargs):
+        plotted.append(kwargs.get('color'))
+        return original_plot(self, *args, **kwargs)
+
+    monkeypatch.setattr(matplotlib.axes.Axes, 'text', spy_text)
+    monkeypatch.setattr(matplotlib.axes.Axes, 'annotate', spy_annotate)
+    monkeypatch.setattr(matplotlib.axes.Axes, 'set_xticklabels', spy_xticks)
+    monkeypatch.setattr(matplotlib.axes.Axes, 'plot', spy_plot)
+    row = dict(sample_row, badge_override='PRE-FORMING', outcomes=outcomes)
+    png = tc.render_chart(row, sample_frame, out_dir / f'pre_forming_{outcomes}.png')
+
+    assert png.exists()
+    assert any('PRE-FORMING' in t for t in texts)
+    assert not any('FORMING' in t or 'CONFIRMED' in t for t in texts
+                   if 'PRE-FORMING' not in t)
+    assert any('P · NECK' in t for t in texts)
+    assert not any('ENTRY' in t or 'STOP' in t or 'TGT' in t for t in texts)
+    assert tc.LINE in plotted  # compact W/M polyline still drawn
+    assert len(ticks) == 5 and all(t.endswith('IST') for t in ticks)
+    assert any('IST' in t for t in texts)
