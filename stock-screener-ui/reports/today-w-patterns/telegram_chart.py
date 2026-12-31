@@ -18,7 +18,13 @@ import pandas as pd
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_OUT_DIR = Path('/workspaces/test-rag/.agent-artifacts/w-m-research/telegram_charts')
+import sys as _sys
+_HERE = str(Path(__file__).resolve().parent)
+if _HERE not in _sys.path:
+    _sys.path.insert(0, _HERE)
+from _artifact_paths import wm_artifact_root  # noqa: E402
+
+DEFAULT_OUT_DIR = wm_artifact_root() / 'telegram_charts'
 BG = '#0b0e14'
 PANEL = '#13161c'
 GRID = '#2c313b'

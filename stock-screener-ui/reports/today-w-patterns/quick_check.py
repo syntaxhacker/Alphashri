@@ -197,12 +197,10 @@ INDIA_YF_FALLBACK = {
 UPSTOX_LABEL = "Upstox V3 (GET-only Analytics Token; historical+intraday; feed delay unspecified / non-streaming)"
 YF_LABEL = "yfinance (Yahoo delayed, non-real-time)"
 YF_US_LABEL = "yfinance (Yahoo delayed ~10 min, non-real-time; CME futures)"
-TELEGRAM_STATE = Path(
-    "/workspaces/test-rag/.agent-artifacts/w-m-research/quick_check_telegram_seen.json"
-)
-CHART_TELEGRAM_STATE = Path(
-    "/workspaces/test-rag/.agent-artifacts/w-m-research/quick_check_chart_seen.json"
-)
+from _artifact_paths import wm_artifact_root
+
+TELEGRAM_STATE = wm_artifact_root() / "quick_check_telegram_seen.json"
+CHART_TELEGRAM_STATE = wm_artifact_root() / "quick_check_chart_seen.json"
 # 31 Dec 2026 geometry audit: STANDARD is the worst executable geometry tier
 # and is discarded from alerting (see standard-grade-audit.md). One-shot research
 # rows remain visible.

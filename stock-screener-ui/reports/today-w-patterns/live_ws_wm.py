@@ -92,7 +92,9 @@ from utils import instrument_master  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
-ARTIFACT_ROOT = Path("/workspaces/test-rag/.agent-artifacts/w-m-research")
+from _artifact_paths import wm_artifact_root  # noqa: E402
+
+ARTIFACT_ROOT = wm_artifact_root()
 SEEN_PATH = ARTIFACT_ROOT / "live_ws_wm_seen.json"
 ALERT_LEDGER_PATH = ARTIFACT_ROOT / "live_ws_wm_alerts.jsonl"
 CHART_OUT_DIR = ARTIFACT_ROOT / "ws_charts"
@@ -115,9 +117,27 @@ INSTRUMENTS_FILE = REPO_ROOT / "upstox_trader" / "config_and_utils" / "nse_instr
 MASTER_SOURCE_LABEL = "nse_instruments.json"
 
 
+# Portable NSE_EQ fallback for CI / fresh clones where the local instrument
+# master (gitignored) is absent; same exact ISINs as the validated master.
+FALLBACK_STOCK_KEYS = {
+    "HDFCBANK": "NSE_EQ|INE040A01034",
+    "ICICIBANK": "NSE_EQ|INE090A01021",
+    "RELIANCE": "NSE_EQ|INE002A01018",
+    "BHARTIARTL": "NSE_EQ|INE397D01024",
+    "LT": "NSE_EQ|INE018A01030",
+    "AXISBANK": "NSE_EQ|INE238A01034",
+    "SBIN": "NSE_EQ|INE062A01020",
+    "INFY": "NSE_EQ|INE009A01021",
+    "KOTAKBANK": "NSE_EQ|INE237A01036",
+}
+
+
 def resolve_symbol_keys() -> dict[str, str]:
     """Resolve high-weight stock symbols to exact NSE_EQ keys from the master."""
-    by_sym = instrument_master.symbol_to_instrument_key(INSTRUMENTS_FILE)
+    by_sym = (instrument_master.symbol_to_instrument_key(INSTRUMENTS_FILE)
+              if INSTRUMENTS_FILE.exists() else FALLBACK_STOCK_KEYS)
+    if not by_sym:
+        by_sym = FALLBACK_STOCK_KEYS
     out = {sym: by_sym[sym] for sym in HIGH_WEIGHT_SYMBOLS if sym in by_sym}
     missing = [s for s in HIGH_WEIGHT_SYMBOLS if s not in out]
     if missing:

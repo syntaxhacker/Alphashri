@@ -24,7 +24,10 @@ wm = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = wm
 SPEC.loader.exec_module(wm)
 
-ARTIFACT_ROOT = Path("/workspaces/test-rag/.agent-artifacts/w-m-research")
+sys.path.insert(0, str(MODULE_PATH.parent))
+from _artifact_paths import wm_artifact_root
+
+ARTIFACT_ROOT = wm_artifact_root()
 pytestmark = [pytest.mark.unit]
 
 # 19 real causal 1m bars (O/H/L/C) that produce a qualifying W with the canonical
@@ -666,6 +669,7 @@ def _nifty_tick(ts: pd.Timestamp, ltp: float) -> dict:
 
 
 def test_pre_formation_watch_fires_once_and_logs_ledger(engine, monkeypatch):
+    monkeypatch.setattr(wm, "vg_time_ok", lambda ts: True)
     frame = pre_watch_frame()
     engine._frames["NIFTY"] = frame
     ts = frame.index[-1].tz_convert("UTC")
@@ -707,6 +711,7 @@ def test_pre_formation_suppressed_when_neckline_already_crossed(engine):
 
 def test_nifty_1333_1339_observed_case_no_false_confirmation(engine, monkeypatch):
     """Exact observed 31 Dec 2026 NIFTY W: 1 PRE alert, failed breakout = 0 CONFIRMED."""
+    monkeypatch.setattr(wm, "vg_time_ok", lambda ts: True)
     frame = pre_watch_frame()
     engine._frames["NIFTY"] = frame
     ts_1339 = frame.index[-1].tz_convert("UTC")
@@ -950,6 +955,7 @@ def test_multi_tf_resample_and_5m_pre_alert(engine, workdir, monkeypatch):
     eng._frames_by_tf["5m"]["NIFTY"] = f5
     send = MagicMock(return_value=True)
     monkeypatch.setattr(wm.telegram_chart, "send_for_row", send)
+    monkeypatch.setattr(wm, "vg_time_ok", lambda ts: True)
     assert eng._check_pre_formation("NIFTY", 25146.55, datetime.now(wm.IST), tf="5m") == 1
     row, used, caption = send.call_args.args
     assert row["tf"] == "5m" and "NIFTY 5m · W" in caption

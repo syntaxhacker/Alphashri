@@ -21,7 +21,10 @@ SPEC = importlib.util.spec_from_file_location('_wm_live_premium_under_test', MOD
 mod = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(mod)
 
-ARTIFACT_ROOT = Path('/workspaces/test-rag/.agent-artifacts/w-m-research')
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'reports' / 'today-w-patterns'))
+from _artifact_paths import wm_artifact_root
+
+ARTIFACT_ROOT = wm_artifact_root()
 pytestmark = [pytest.mark.unit]
 
 

@@ -5,6 +5,7 @@ import importlib.util
 import logging
 import re
 import shutil
+import sys
 import tempfile
 from collections import deque
 from pathlib import Path
@@ -24,9 +25,13 @@ tc = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(tc)
 
 pytestmark = [pytest.mark.unit]
+pytest.importorskip('matplotlib', reason='optional chart renderer dependency')
 FAKE_TOKEN = '123456:FAKE_TEST_TOKEN_VALUE'
 FAKE_CHAT = '987654321'
-ARTIFACT_ROOT = Path('/workspaces/test-rag/.agent-artifacts/w-m-research')
+sys.path.insert(0, str(MODULE_PATH.parent))
+from _artifact_paths import wm_artifact_root
+
+ARTIFACT_ROOT = wm_artifact_root()
 
 
 @pytest.fixture
@@ -456,6 +461,7 @@ def test_badge_override_pre_forming_with_empty_outcomes(sample_row, sample_frame
 
 def test_shape_override_drives_drawn_geometry(tmp_path, monkeypatch):
     """PRE caption geometry and drawn W/M polyline must come from one source."""
+    pytest.importorskip('matplotlib')
     import matplotlib.pyplot as plt
     texts, plotted = [], []
     monkeypatch.setattr(plt.Axes, 'annotate',

@@ -264,7 +264,7 @@ def _qualifying_row() -> dict:
 
 
 def test_last_hours_and_telegram_charts_wiring_dedupe_and_v3_caption(monkeypatch):
-    state = Path("/workspaces/test-rag/.agent-artifacts/w-m-research/quick_check_chart_seen_test.json")
+    state = qc.wm_artifact_root() / "quick_check_chart_seen_test.json"
     state.unlink(missing_ok=True)
     monkeypatch.setattr(qc, "CHART_TELEGRAM_STATE", state)
     monkeypatch.setattr(qc, "telegram_ready", lambda: True)
@@ -366,7 +366,7 @@ def test_standard_discarded_from_alert_qualification(monkeypatch):
                               "apex_confluence": grade == "APEX"}}
         assert qc.row_qualifies(row) is expected
 
-    state = Path("/workspaces/test-rag/.agent-artifacts/w-m-research/quick_check_chart_seen_grade_audit_test.json")
+    state = qc.wm_artifact_root() / "quick_check_chart_seen_grade_audit_test.json"
     state.unlink(missing_ok=True)
     monkeypatch.setattr(qc, "CHART_TELEGRAM_STATE", state)
     monkeypatch.setattr(qc, "telegram_ready", lambda: True)
@@ -400,7 +400,7 @@ def test_geometry_depth_atr_floor_excludes_below_1x_atr(monkeypatch):
     # No verified causal ATR => fail closed (no alert).
     assert qc.row_qualifies({**base, "depth_atr": None, "structural": None}) is False
 
-    state = Path("/workspaces/test-rag/.agent-artifacts/w-m-research/quick_check_chart_seen_floor_test.json")
+    state = qc.wm_artifact_root() / "quick_check_chart_seen_floor_test.json"
     state.unlink(missing_ok=True)
     monkeypatch.setattr(qc, "CHART_TELEGRAM_STATE", state)
     monkeypatch.setattr(qc, "telegram_ready", lambda: True)
