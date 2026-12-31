@@ -340,6 +340,9 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
     if grade is None:
         grade = st.get('grade') or 'n/a'
     score = q.get('score')
+    _setup_display = {'PLATINUM': 'A+', 'GOLD': 'A', 'STANDARD': 'B',
+                      'WEAK': 'C', 'FAILED': 'D', 'REJECT': 'D'}
+    grade = _setup_display.get(str(grade), str(grade))
     qualifier = f"{grade} {score}" if score is not None else str(grade)
     title = f"{symbol} {tf} · {kind} · {qualifier} · {str(row.get('universe', '')).upper()} · IST"
     time_str = _title_time(row, frame, dec_idx)

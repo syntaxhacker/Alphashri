@@ -86,6 +86,16 @@ UNIVERSE_SYMBOLS = {
     "us": ["MNQ=F", "MGC=F", "CL=F", "MES=F", "M6E1"],
     "india": ["NIFTY", "SENSEX"],
 }
+def _setup_display(grade) -> str:
+    """A+/A/B/C/D setup labels (display only; internal research tiers unchanged)."""
+    import sys as _sys
+    from pathlib import Path as _P
+    _here = str(Path(__file__).resolve().parent)
+    if _here not in _sys.path:
+        _sys.path.insert(0, _here)
+    from live_nifty_sensex import setup_label
+    return setup_label(grade)
+
 DEFAULT_TFS = "1m,5m,15m,30m,1h,4h,1D"
 MODE_FULL = "0.5R/1.5R (full size)"
 MODE_PARTIAL = "50%@0.5R + 50%@1.5R"
@@ -1461,7 +1471,7 @@ def run(args) -> dict:
                     "quality": None if q is None else {
                         "score": int(q["quality_score"]), "grade": q["quality_grade"],
                         "tier": q["quality_tier"], "label": q["quality_label"],
-                        "badge": f"{q['quality_tier']} · {q['quality_score']}/100 ({q['quality_grade']})",
+                        "badge": f"{_setup_display(q['quality_tier'])} · {q['quality_score']}/100 ({_setup_display(q['quality_grade'])})",
                         "chart_gate_pass": bool(q["chart_gate_pass"]),
                         "neck": q["neck"], "conf_close": q["conf_close"],
                         "sim_pct": q["sim_pct"], "min_side_frac": q["min_side_frac"],
@@ -1627,14 +1637,14 @@ def render(out: dict, sr_on: bool) -> str:
     a("UNIFIED RANKED TABLE — sorted by quality_score desc, then decision recency")
     a("-" * 118)
     hdr = (f"{'#':>2} {'Symbol':<9} {'TF':<4} {'Time (IST / ET)':<54} {'Kind':<4} "
-           f"{'Quality (tier/score/grade)':<29} {'Structural (grade · depth/ATR)':<34}")
+           f"{'Setup quality (A+/A/B/C/D)':<29} {'Structural setup (A+/A/B/C/D · depth/ATR)':<34}")
     a(hdr)
     a("-" * 118)
     for n, r in enumerate(out["rows"], 1):
         q = r["quality"]
         st = r["structural"]
         q_txt = q["badge"] if q else "structural-only / quality n/a"
-        st_txt = (f"{st['grade']} · {st['depth']:.2f} pts / {st['depth_atr']:.2f} ATR" if st else "n/a")
+        st_txt = (f"{_setup_display(st['grade'])} · {st['depth']:.2f} pts / {st['depth_atr']:.2f} ATR" if st else "n/a")
         a(f"{n:>2} {r['symbol']:<9} {r['tf']:<4} {r['time']:<54} {r['kind']:<4} {q_txt:<29} {st_txt:<34}")
         a(f"   S/R: {r['sr_context']}")
         for mode in OUTCOME_MODES:

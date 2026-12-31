@@ -49,6 +49,11 @@ LOT = {'NIFTY': 65, 'SENSEX': 20}
 STEP = {'NIFTY': 50, 'SENSEX': 100}
 YF_SYM = {'NIFTY': '^NSEI', 'SENSEX': '^BSESN'}
 GRADE_RANK = {'APEX': 5, 'EDGE': 4, 'PLATINUM': 3, 'GOLD': 2, 'STANDARD': 1, 'WEAK': 0, 'FAILED': -1}
+# User-facing setup labels: avoid confusion between the GOLD grade and the gold symbol.
+SETUP_LABELS = {'PLATINUM': 'A+', 'GOLD': 'A', 'STANDARD': 'B', 'WEAK': 'C',
+                'FAILED': 'D', 'REJECT': 'D', 'A+': 'A+', 'A': 'A', 'B': 'B', 'C': 'C', 'D': 'D'}
+def setup_label(grade) -> str:
+    return SETUP_LABELS.get(str(grade or '').upper(), str(grade or ''))
 def vg_time_ok(ts: pd.Timestamp) -> bool:
     """LODO 6/6 validated guard: 09:30 <= t < 14:55 IST (no opening auction or closing-hour churn)."""
     t = ts.time()
@@ -295,7 +300,7 @@ def draw_signal_chart(rec, frame, s: dict) -> str:
                        rotation=12, ha='right')
     ax.tick_params(colors='#9ba3af', labelsize=8)
     ax.grid(color='#2c313b', lw=0.5, alpha=0.6)
-    ax.set_title(f"{s['symbol']} {s['tf']} {s['kind']} {s['grade']} · {hdt(pd.Timestamp(s['t_breakout']))} · {s['option']['type']} {s['option']['strike']:.0f}",
+    ax.set_title(f"{s['symbol']} {s['tf']} {s['kind']} {setup_label(s['grade'])} · {hdt(pd.Timestamp(s['t_breakout']))} · {s['option']['type']} {s['option']['strike']:.0f}",
                  color='#e8e8e8', fontsize=10.5, pad=8)
     fig.subplots_adjust(left=0.08, right=0.98, top=0.88, bottom=0.18)
     fname = f"{s['symbol']}_{s['tf']}_{s['kind']}_{s['t_breakout'][11:16].replace(':', '')}.png"
@@ -419,7 +424,7 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
         bo = esc(s['t_breakout'])
         tf = esc(s.get('tf', '1m'))
         kind = esc(s['kind'])
-        grade = esc(s['grade'])
+        grade = esc(setup_label(s['grade']))
         t_ist = esc(hdt(pd.Timestamp(s['t_breakout'])).split(', ')[-1])
         label = f"{sym} {tf} · {kind} {grade} · {t_ist}"
         opt = f"{esc(o['type'])} {o['strike']:.0f}"
@@ -690,7 +695,7 @@ def format_signal_alert(s: dict) -> str:
         pill = f"  `{q_text}`"
         pill_plain = f" {q_text}"
 
-    head = f"{md(s['kind'])} · {md(s['symbol'])} {md(s.get('tf', '1m'))} · {md(s['grade'])}"
+    head = f"{md(s['kind'])} · {md(s['symbol'])} {md(s.get('tf', '1m'))} · {md(setup_label(s['grade']))}"
     dt = md(hdt(pd.Timestamp(s['t_breakout'])).replace(', ', ' · ', 1))
     strike = _num(o.get('strike'))
     opt = f"*{md(o['type'])} {'n/a' if strike is None else f'{strike:.0f}'}* × {md(o.get('lot', 'n/a'))}"

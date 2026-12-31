@@ -158,8 +158,9 @@ def test_standard_grade_never_alerts_while_qualifying_grades_do(workdir, frame, 
 
     assert send_alert.call_count == 4
     texts = [c.args[0] for c in send_alert.call_args_list]
+    display = {'PLATINUM': 'A+', 'GOLD': 'A', 'EDGE': 'EDGE', 'APEX': 'APEX'}
     for g in ('PLATINUM', 'GOLD', 'EDGE', 'APEX'):
-        assert any(f'· {g}*' in t for t in texts)
+        assert any(f'· {display[g]}*' in t for t in texts)
     assert not any(any(bad in t for bad in ('STANDARD', 'WEAK', 'FAILED')) for t in texts)
     assert len(json.loads(workdir.joinpath('signals.json').read_text())['seen']) == 4
 
@@ -181,8 +182,8 @@ def test_depth_atr_floor_suppresses_shallow_platinum_and_gold(workdir, frame, mo
     assert send_alert.call_count == 4
     assert len(json.loads(workdir.joinpath('signals.json').read_text())['seen']) == 4
     texts = [c.args[0] for c in send_alert.call_args_list]
-    assert any('· PLATINUM*' in t for t in texts)
-    assert any('· GOLD*' in t for t in texts)
+    assert any('· A+*' in t for t in texts)
+    assert any('· A*' in t for t in texts)
 
 
 def test_message_fields_and_markdown_safety(workdir, frame, monkeypatch):
@@ -197,7 +198,7 @@ def test_message_fields_and_markdown_safety(workdir, frame, monkeypatch):
     spot = float(frame['open'].iloc[i + 1])
     strike = float(math.floor(spot / 50) * 50)
     expected = '\n'.join([
-        '*W · NIFTY 1m · GOLD*',
+        '*W · NIFTY 1m · A*',
         f"{mod.hdt(frame.index[i]).replace(', ', ' · ', 1)}",
         '',
         f'*CE {strike:.0f}* × 65',
@@ -234,7 +235,7 @@ def test_format_signal_alert_v3_template_with_real_premium_and_proxy():
         'realized_pnl_rs': 919.0,
     }
     expected = '\n'.join([
-        '*W · NIFTY 1m · PLATINUM*  `A+ 92`',
+        '*W · NIFTY 1m · A+*  `A+ 92`',
         '30 Dec 2026 · 3:10 PM IST',
         '',
         '*CE 25000* × 65',

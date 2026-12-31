@@ -300,7 +300,7 @@ def test_forming_neckline_cross_emits_one_v3_alert_and_forming_chart(engine):
     assert row["quality"]["conf_close"] < row["quality"]["neck"]
     assert row["quality"]["neck"] == pytest.approx(25073.45)
     assert row["outcomes"]["50%@0.5R + 50%@1.5R"]["entry"] == pytest.approx(25125.0)
-    assert caption.startswith("*W · NIFTY 1m · GOLD*")
+    assert caption.startswith("*W · NIFTY 1m · A*")
     assert "_Advisory · no orders_" in caption
     assert "REAL ₹197.05 / ₹196.60" in caption
     assert len(caption) <= 400
@@ -321,7 +321,7 @@ def test_hdfcbank_forming_alert_uses_real_chain_option(engine, monkeypatch):
     assert wm.telegram_chart.send_for_row.call_count == 1
     row, _, caption = wm.telegram_chart.send_for_row.call_args.args
     assert row["symbol"] == "HDFCBANK" and row["quality"]["conf_close"] < row["quality"]["neck"]
-    assert caption.startswith("*W · HDFCBANK 1m · GOLD*")
+    assert caption.startswith("*W · HDFCBANK 1m · A*")
     assert "*CE 840* × 750.0" in caption
     assert "REAL ₹26.05 / ₹25.90" in caption
     assert json.loads(wm.SEEN_PATH.read_text())["seen"][0].startswith("HDFCBANK|1m|W|")
@@ -392,7 +392,7 @@ def test_completed_bar_confirmed_path_uses_real_chain_ask_bid(engine, monkeypatc
     # CONFIRMED badge: completed breakout close is through the neckline.
     assert row["quality"]["conf_close"] > row["quality"]["neck"]
     assert "REAL ₹197.05 / ₹196.60" in caption
-    assert caption.startswith("*W · NIFTY 1m · GOLD*")
+    assert caption.startswith("*W · NIFTY 1m · A*")
     assert engine._candidate("NIFTY", fake_rec(frame), frame, 25125.0,
                              "CONFIRMED", len(frame) - 1, 25125.0) is False
     assert wm.telegram_chart.send_for_row.call_count == 1
@@ -528,7 +528,7 @@ def test_chart_failure_falls_back_to_one_text_alert(engine, monkeypatch):
     assert engine.process_tick(_tick(ltp=25125.0)) == 1
     assert wm.send_alert.call_count == 1
     caption = wm.send_alert.call_args.args[0]
-    assert caption.startswith("*W · NIFTY 1m · GOLD*")
+    assert caption.startswith("*W · NIFTY 1m · A*")
     assert "wm_ws_forming_" in wm.send_alert.call_args.kwargs["cooldown_key"]
     assert engine.process_tick(_tick(ltp=25125.0)) == 0
     assert wm.send_alert.call_count == 1
@@ -798,7 +798,8 @@ def test_qualifying_grades_fire(engine, monkeypatch, grade, edge, apex):
     assert wm.telegram_chart.send_for_row.call_count == 1
     row, _, caption = wm.telegram_chart.send_for_row.call_args.args
     expected = "APEX" if apex else ("EDGE" if edge else grade)
-    assert caption.startswith(f"*W · SENSEX 1m · {expected}*")
+    display = {"PLATINUM": "A+", "GOLD": "A"}.get(expected, expected)
+    assert caption.startswith(f"*W · SENSEX 1m · {display}*")
     lines = [json.loads(ln) for ln in wm.ALERT_LEDGER_PATH.read_text().splitlines()]
     assert len(lines) == 1 and lines[0]["path"] == "CONFIRMED"
     assert lines[0]["grade"] == expected
