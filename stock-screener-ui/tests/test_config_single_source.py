@@ -1,5 +1,6 @@
 """UI config re-exports the shared settings defined in the root config.py."""
 import importlib
+import importlib.util
 import os
 import sys
 from pathlib import Path
@@ -9,12 +10,45 @@ import pytest
 
 UI_DIR = Path(__file__).resolve().parent.parent
 ROOT_DIR = UI_DIR.parent
+UI_CONFIG_PATH = (UI_DIR / "config.py").resolve()
+if str(UI_DIR) in sys.path:
+    sys.path.remove(str(UI_DIR))
 sys.path.insert(0, str(UI_DIR))
 
+
+def _ensure_ui_config_in_sys_modules():
+    """Resolve sys.modules['config'] to UI_DIR/config.py by path, not by sys.path order.
+
+    Other tests in the same xdist worker prepend the repo root to sys.path and
+    import config, caching the root config.py under the name 'config'. _reload
+    then re-executes the wrong file into a stale module object.
+    """
+    global config
+    cached = sys.modules.get("config")
+    cached_path = getattr(cached, "__file__", None)
+    if cached_path and Path(cached_path).resolve() == UI_CONFIG_PATH:
+        config = cached
+        return cached
+    spec = importlib.util.spec_from_file_location("config", UI_CONFIG_PATH)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["config"] = module
+    config = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_ensure_ui_config_in_sys_modules()
 import config  # noqa: E402 — path must be set up first
 
 
 def _reload_config_without_dotenv():
+    # importlib.reload() re-finds the module via sys.path, so ensure UI_DIR
+    # leads the repo root and sys.modules["config"] is the UI module before
+    # reloading (another test may have clobbered either during the session).
+    if str(UI_DIR) in sys.path:
+        sys.path.remove(str(UI_DIR))
+    sys.path.insert(0, str(UI_DIR))
+    _ensure_ui_config_in_sys_modules()
     # Root config.py re-reads .env files (override=False) on exec, so clearing
     # os.environ alone is repopulated from any local .env on reload. Patch
     # dotenv.load_dotenv itself (not config's binding): the shim execs a fresh

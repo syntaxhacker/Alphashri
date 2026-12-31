@@ -330,3 +330,14 @@ def test_token_resolution_and_genuine_empty_response():
     with patch.object(q.requests, "get") as get:
         assert q.fetch_quote_snapshots([CUPID_KEY]) == {}
     get.assert_not_called()
+
+
+def test_float32_circuit_limits_tolerate_rounding_without_widening_semantics():
+    # Upstox float32 limits (e.g. 215.9499969482422) can land just below tick-size LTP.
+    assert q._circuit_status(215.95, 215.9499969482422, 274.54998779296875) == "lower"
+    assert q._circuit_status(216.5, 215.9499969482422, 274.54998779296875) == "none"
+    assert q._circuit_status(274.55, 215.9499969482422, 274.54998779296875) == "upper"
+    assert q._circuit_status(274.5, 215.9499969482422, 274.54998779296875) == "none"
+    assert q._circuit_status(215.95, 0.0, 274.54998779296875) == "none"
+    assert q._circuit_status(215.95, None, 274.54998779296875) == "unknown"
+    assert q._circuit_status(215.95, None, None) == "unknown"

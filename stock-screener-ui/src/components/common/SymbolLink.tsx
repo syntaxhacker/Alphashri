@@ -1,9 +1,9 @@
 import { Show, splitProps, type JSX } from "solid-js";
 import { ActionIcon, Box, CopyButton, Text, Tooltip, cn } from "@/ui";
-import { IconChartCandle, IconCheck, IconCopy, IconExternalLink, IconChartArea } from "./Icons";
+import { IconBookOpen, IconChartCandle, IconCheck, IconCopy, IconExternalLink, IconChartArea } from "./Icons";
 import { displaySymbol, tradingViewChartUrl } from "@/config/tvSymbols";
 import { useChartPrefetch } from "@/hooks/useChartPrefetch";
-import { isUsMarket, useSymbolDock, type SymbolDockMode } from "./symbolDockContext";
+import { isIndianChartMarket, isUsMarket, useSymbolDock, type SymbolDockMode } from "./symbolDockContext";
 
 // `solid-js` does not re-export JSX.CSSProperties from its package root.
 type CSSProperties = JSX.CSSProperties;
@@ -47,6 +47,11 @@ export interface SymbolLinkProps {
    * "No listed options" state.
    */
   showOptions?: boolean;
+  /**
+   * Show the "Order Book" entry for Indian cash-equity symbols (default true).
+   * US listings and index tags never render it; pass false to suppress.
+   */
+  showOrderBook?: boolean;
   /**
    * Optional chart-icon prefetch. Fires on pointer enter and focus so the host
    * can warm its chart frame; never on click (click still opens exactly once).
@@ -94,6 +99,7 @@ export function SymbolLink(props: SymbolLinkProps) {
     "tvIcon",
     "showChart",
     "showOptions",
+    "showOrderBook",
     "onChartPrefetch",
     "showCopy",
     "onTextClick",
@@ -154,6 +160,12 @@ export function SymbolLink(props: SymbolLinkProps) {
 
   const stop = (event: MouseEvent) => {
     if (stopPropagation()) event.stopPropagation();
+  };
+
+  const canOrderBook = () => {
+    if (local.showOrderBook === false || isUsMarket(local.market)) return false;
+    const market = String(local.market ?? "").trim().toLowerCase();
+    return (market === "" || isIndianChartMarket(local.market)) && market !== "nsi";
   };
 
   // Intent prefetch for the /chart route: hovering/focusing/pressing a row
@@ -220,7 +232,7 @@ export function SymbolLink(props: SymbolLinkProps) {
       onFocusIn={handleIntentFocus}
       onFocusOut={handleIntentBlur}
       onPointerDown={handleIntentDown}
-      className={cn("flex min-w-0 items-center gap-[2px]", local.className)}
+      className={cn("flex min-w-0 items-center gap-0", local.className)}
       style={local.style}
     >
       <Box className="min-w-0 flex-1 overflow-hidden">
@@ -333,7 +345,7 @@ export function SymbolLink(props: SymbolLinkProps) {
             stop(event);
             openInApp(label());
           }}
-          className="inline-flex h-[18px] w-[18px] flex-shrink-0 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-fin-text-muted hover:bg-white/[0.08] hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
+          className="inline-flex h-[18px] w-[14px] flex-shrink-0 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-fin-text-muted hover:bg-white/[0.08] hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
         >
           <IconChartCandle size={12} />
         </Box>
@@ -350,9 +362,28 @@ export function SymbolLink(props: SymbolLinkProps) {
               stop(event);
               openDock(label(), "options");
             }}
-            className="inline-flex h-[18px] w-[18px] flex-shrink-0 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-fin-text-muted hover:bg-white/[0.08] hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
+            className="inline-flex h-[18px] w-[14px] flex-shrink-0 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-fin-text-muted hover:bg-white/[0.08] hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
           >
             <IconChartArea size={12} />
+          </Box>
+        </Tooltip>
+      </Show>
+
+      <Show when={canOrderBook() && dock.open}>
+        <Tooltip label={`Order Book for ${label()}`} className="shrink-0">
+          <Box
+            component="button"
+            type="button"
+            aria-label={`Open ${label()} order book`}
+            title={`Order Book for ${label()}`}
+            data-testid={`symbol-orderbook-${label()}`}
+            onClick={(event) => {
+              stop(event);
+              openDock(label(), "orderbook");
+            }}
+            className="inline-flex h-[18px] w-[14px] flex-shrink-0 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-fin-text-muted hover:bg-white/[0.08] hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
+          >
+            <IconBookOpen size={12} />
           </Box>
         </Tooltip>
       </Show>

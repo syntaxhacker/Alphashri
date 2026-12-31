@@ -1,4 +1,4 @@
-import { lazy, Show, Suspense, createEffect, createSignal, onCleanup, type JSX } from "solid-js";
+import { lazy, Match, Show, Suspense, Switch, createEffect, createSignal, onCleanup, type JSX } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 import { Box, Loader, Text, Badge, Tooltip, Portal, useMediaQuery } from "@/ui";
 import { useLocation, useNavigate } from "@solidjs/router";
@@ -14,6 +14,7 @@ import type { ChartMarket } from "@/utils/chart/time";
 import {
   SymbolDockContext,
   chartHrefForSymbol,
+  isIndianChartMarket,
   isUsMarket,
   type SymbolDockApi,
   type SymbolDockMode,
@@ -34,6 +35,12 @@ const PatternFullscreenView = lazy(() =>
 const OptionsDockPanel = lazy(() =>
   import("@/components/options-dock/OptionsDockPanel").then((m) => ({
     default: m.OptionsDockPanel,
+  })),
+);
+
+const OrderBookPanel = lazy(() =>
+  import("@/components/options-dock/orderbook/OrderBookPanel").then((m) => ({
+    default: m.OrderBookPanel,
   })),
 );
 
@@ -76,6 +83,8 @@ export function __setPatternFullscreenLoaderForTests(
 
 /** App header height (matches `FIN_HEADER_H`). */
 const DOCK_TOP = "48px";
+const ORDERBOOK_DOCK_CLASS =
+  "flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary";
 const PREVIEW_DEBOUNCE_MS = 300;
 const PREVIEW_CLOSE_MS = 800;
 
@@ -136,6 +145,8 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
 
   const [mode, setMode] = createSignal<SymbolDockMode>("chart");
   const [optionsSymbol, setOptionsSymbol] = createSignal<string | null>(null);
+  const [orderbookSymbol, setOrderbookSymbol] = createSignal<string | null>(null);
+  const [orderbookMarket, setOrderbookMarket] = createSignal<string | undefined>(undefined);
   const [maximized, setMaximized] = createSignal(false);
 
   // Focus management for explicit opens: `open()` is invoked by Enter/click
@@ -208,7 +219,7 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
     if (!isDesktop()) return;
     // US symbols have no NSE chart data — never open the NSE dock for them.
     if (isUsMarket(market)) return;
-    if (mode() === "options") return;
+    if (mode() === "options" || mode() === "orderbook") return;
     if (fullscreenSnapshot?.pinned) return;
     if (previewTimer) window.clearTimeout(previewTimer);
     // A close timer may be pending from leaving the previous symbol —
@@ -247,7 +258,7 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
       previewTimer = null;
     }
     if (!isDesktop()) return;
-    if (mode() === "options") return;
+    if (mode() === "options" || mode() === "orderbook") return;
     if (!fullscreenSnapshot || fullscreenSnapshot.pinned) return;
     if (closeTimer) window.clearTimeout(closeTimer);
     closeTimer = window.setTimeout(() => {
@@ -267,18 +278,40 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
     setMaximized(false);
     const chartMarket: ChartMarket | undefined = isUsMarket(market) ? "usa" : undefined;
     if (isUsMarket(market)) {
-      // US listings have no NSE chart/options data. Route to the US chart
+      // US listings have no NSE chart/options/depth data. Route to the US chart
       // provider at every width instead of leaving an NSE dock over the page.
       if (mode() === "options") {
         closeOptionsDock();
         setOptionsSymbol(null);
       }
+      setOrderbookSymbol(null);
+      setOrderbookMarket(undefined);
       closeFullscreen();
       setMode("chart");
       navigate(chartHrefForSymbol(symbol, market));
       return;
     }
+    // Index tags (`nsi`) have no cash-equity order-book depth; ignore the mode
+    // request and fall through to the chart instead of rendering an empty book.
+    const normalizedMarket = String(market ?? "").trim().toLowerCase();
+    const orderbookSupported =
+      nextMode === "orderbook" &&
+      (normalizedMarket === "" || isIndianChartMarket(market)) &&
+      normalizedMarket !== "nsi";
+    if (orderbookSupported) {
+      if (mode() === "options") {
+        closeOptionsDock();
+        setOptionsSymbol(null);
+      }
+      armDockFocus();
+      setMode("orderbook");
+      setOrderbookSymbol(symbol);
+      setOrderbookMarket(market);
+      return;
+    }
     if (nextMode === "options") {
+      setOrderbookSymbol(null);
+      setOrderbookMarket(undefined);
       armDockFocus();
       setMode("options");
       setOptionsSymbol(symbol);
@@ -290,6 +323,8 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
       closeOptionsDock();
       setOptionsSymbol(null);
     }
+    setOrderbookSymbol(null);
+    setOrderbookMarket(undefined);
     setMode("chart");
     if (!isDesktop()) {
       navigate(`/chart/${encodeURIComponent(symbol)}`);
@@ -309,6 +344,8 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
       closeOptionsDock();
       setOptionsSymbol(null);
     }
+    setOrderbookSymbol(null);
+    setOrderbookMarket(undefined);
     closeFullscreen();
     setMode("chart");
   };
@@ -347,7 +384,7 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
     wasDesktop = desktop;
     if (!crossedBelow) return;
     clearTimers();
-    if (mode() === "options") return;
+    if (mode() === "options" || mode() === "orderbook") return;
     const snap = fullscreen();
     if (!snap?.pinned || !snap.symbol) return;
     const href = chartHrefForSymbol(snap.symbol, snap.market);
@@ -370,7 +407,12 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
     close,
     pinned: Boolean(fullscreen()?.pinned),
     mode,
-    symbol: () => (mode() === "options" ? optionsSymbol() : fullscreen()?.symbol ?? null),
+    symbol: () =>
+      mode() === "options"
+        ? optionsSymbol()
+        : mode() === "orderbook"
+          ? orderbookSymbol()
+          : fullscreen()?.symbol ?? null,
     setOutlet,
   });
   createEffect(() => {
@@ -378,9 +420,10 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
     setApi(produce((s) => { s.pinned = pinned; }));
   });
 
-  /** Options has no route fallback, so it opens the rail at any width. */
+  /** Options and order book have no route fallback, so they open at any width. */
   const showDock = () => {
     if (mode() === "options") return optionsSymbol() != null;
+    if (mode() === "orderbook") return orderbookSymbol() != null;
     return isDesktop() && Boolean(fullscreen());
   };
 
@@ -390,7 +433,7 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
   let dockKey: string | null = null;
   createEffect(() => {
     const key = showDock()
-      ? `${mode()}:${mode() === "options" ? optionsSymbol() : fullscreen()?.symbol ?? ""}`
+      ? `${mode()}:${mode() === "options" ? optionsSymbol() : mode() === "orderbook" ? orderbookSymbol() : fullscreen()?.symbol ?? ""}`
       : null;
     if (key === dockKey) return;
     dockKey = key;
@@ -480,8 +523,7 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
   });
 
   const renderPanel = () => (
-    <Show
-      when={mode() === "options"}
+    <Switch
       fallback={
         <Box
           data-testid="symbol-dock"
@@ -503,25 +545,62 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
         </Box>
       }
     >
-      <Box
-        data-testid="symbol-dock"
-        data-mode="options"
-        tabIndex={-1}
-        className="flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
-      >
-        <ErrorBoundary label="Options" resetKey={optionsSymbol() ?? undefined}>
-          <Suspense
+      <Match when={mode() === "options"}>
+        <Box
+          data-testid="symbol-dock"
+          data-mode="options"
+          tabIndex={-1}
+          className="flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
+        >
+          <ErrorBoundary label="Options" resetKey={optionsSymbol() ?? undefined}>
+            <Suspense
+              fallback={
+                <Box className="flex flex-1 items-center justify-center">
+                  <Loader size="sm" />
+                </Box>
+              }
+            >
+              <OptionsDockPanel onClose={close} />
+            </Suspense>
+          </ErrorBoundary>
+        </Box>
+      </Match>
+      <Match when={mode() === "orderbook"}>
+        <Box
+          data-testid="symbol-dock"
+          data-mode="orderbook"
+          tabIndex={-1}
+          className={ORDERBOOK_DOCK_CLASS}
+        >
+          <Show
+            when={orderbookSymbol()}
             fallback={
               <Box className="flex flex-1 items-center justify-center">
                 <Loader size="sm" />
               </Box>
             }
           >
-            <OptionsDockPanel onClose={close} />
-          </Suspense>
-        </ErrorBoundary>
-      </Box>
-    </Show>
+            {(symbol) => (
+              <ErrorBoundary label="Order Book" resetKey={symbol()}>
+                <Suspense
+                  fallback={
+                    <Box className="flex flex-1 items-center justify-center">
+                      <Loader size="sm" />
+                    </Box>
+                  }
+                >
+                  <OrderBookPanel
+                    symbol={symbol()}
+                    exchange={orderbookMarket()}
+                    onClose={close}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            )}
+          </Show>
+        </Box>
+      </Match>
+    </Switch>
   );
 
   return (
@@ -542,7 +621,7 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
                   onMouseLeave={endPreview}
                   className="fixed bottom-0 left-0 right-0 z-[1100] flex flex-col overflow-hidden border-t border-fin-border bg-fin-surface shadow-lg"
                   style={{ height: "62dvh" }}
-                  data-testid="options-dock-sheet"
+                  data-testid={mode() === "orderbook" ? "orderbook-dock-sheet" : "options-dock-sheet"}
                 >
                   {renderPanel()}
                 </Box>
