@@ -975,5 +975,8 @@ def test_shape_from_rec_pins_caption_neckline_to_drawn_p():
     outer = "low" if rec.kind == "W" else "high"
     assert shape["b1_y"] == pytest.approx(float(frame[outer].iloc[rec.i1]))
     assert shape["b2_y"] == pytest.approx(float(frame[outer].iloc[rec.i2]))
+    # L leg stays compact: near B1 and at most 3x the W/M depth.
+    assert shape["l"] >= rec.i1 - 6
+    assert abs(shape["l_y"] - shape["b1_y"]) <= 3.0 * float(rec.depth) + 1e-9
 
 

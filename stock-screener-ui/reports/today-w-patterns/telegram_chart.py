@@ -198,12 +198,12 @@ def _compact_shape(
     # Prior trend extreme L must be beyond the neckline P for a simple W/M
     # reversal; otherwise omit the L leg rather than drawing a misleading
     # rising-base / falling-top zigzag (display-only, detector unchanged).
-    lead = [i for i in middle
-            if max(0, b1 - 8) <= i < b1
-            and ((highs[i] > p_v) if kind == 'W' else (lows[i] < p_v))]
+    lead = [i for i in range(b1 - 1, max(-1, b1 - 7), -1)
+            if ((highs[i] > p_v) if kind == 'W' else (lows[i] < p_v))
+            and abs((highs[i] if kind == 'W' else lows[i]) - b1_v) <= 3.0 * depth]
     if lead:
-        l = min(lead, key=lambda i: lows[i]) if kind == 'M' else max(lead, key=lambda i: highs[i])
-        l_v = float(lows[l] if kind == 'M' else highs[l])
+        l = lead[0]
+        l_v = float(highs[l] if kind == 'W' else lows[l])
     else:
         l, l_v = b1, b1_v
     q = row.get('quality') if isinstance(row.get('quality'), dict) else {}
@@ -307,12 +307,15 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
         up = kind == 'W'
         # Offsets keep B1/P/B2/L/R apart and entirely left of the right-hand level column.
         l_offset = (6, -14 if (up and abs(px[0] - px[2 + off]) < 8) else (10 if up else -14))
+        near_dec = abs(px[off + 2] - dec_x) <= 2
+        b2_xy = (-8, -14 if up else 10) if near_dec else (6, -14 if up else 10)
+        b2_ha = 'right' if near_dec else 'left'
         labels = ([('L', px[0], py[0], l_offset, 'left', MUTED)] if has_l else [])
         labels += [
             ('B1', px[off], py[off], (-6, -14 if up else 10), 'right', '#38bdf8'),
             (f'P · NECK {shape["p_y"]:.2f}', px[off + 1], py[off + 1],
              (0, 12 if up else -14), 'center', '#c084fc'),
-            ('B2', px[off + 2], py[off + 2], (6, -14 if up else 10), 'left', '#fb923c'),
+            ('B2', px[off + 2], py[off + 2], b2_xy, b2_ha, '#fb923c'),
             ('R', min(px[off + 3], dec_x), py[off + 3], (-6, 10 if up else -14), 'right', badge_color),
         ]
         for text, x, y, xytext, ha, col in labels:

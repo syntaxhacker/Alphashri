@@ -225,14 +225,22 @@ def _shape_from_rec(
     b2_y = float(frame[outer_col].iloc[i2])
     p_y = float(rec.neckline)
     tol = NECK_TOL_ATR * (_last_atr(frame) or 0.0)
-    start = max(0, i1 - 20)
+    # L must be a NEARBY reversal extreme, not the start of a long rally:
+    # <=6 causal bars before B1 and a leg <=3x the W/M depth. Otherwise
+    # omit the L leg so the chart stays a simple compact W/M.
+    lead = min(6, max(3, i2 - i1))
+    start = max(0, i1 - lead)
     prior = frame[prior_col].iloc[start:i1]
     l_idx, l_y = i1, b1_y
     if not prior.empty:
-        k = prior.idxmax() if up else prior.idxmin()
-        v = float(prior.loc[k])
-        if ((v > p_y + tol) if up else (v < p_y - tol)):
-            l_idx, l_y = int(frame.index.get_loc(k)), v
+        seq = list(prior.items())[::-1]  # nearest bar to B1 first
+        for k, v in seq:
+            v = float(v)
+            beyond = (v > p_y + tol) if up else (v < p_y - tol)
+            short_leg = abs(v - b1_y) <= 3.0 * max(float(rec.depth), 1e-9)
+            if beyond and short_leg:
+                l_idx, l_y = int(frame.index.get_loc(k)), v
+                break
     return {
         "l": l_idx, "b1": i1, "p": ip, "b2": i2, "r": int(decision_idx),
         "l_y": l_y, "b1_y": b1_y, "p_y": p_y, "b2_y": b2_y, "r_y": float(r_y),
