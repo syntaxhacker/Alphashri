@@ -189,12 +189,17 @@ def _compact_shape(
         return None
 
     _, b1, p, b2, b1_v, p_v, b2_v, depth = best
-    lead = [i for i in middle if max(0, b1 - 8) <= i < b1]
+    # Prior trend extreme L must be beyond the neckline P for a simple W/M
+    # reversal; otherwise omit the L leg rather than drawing a misleading
+    # rising-base / falling-top zigzag (display-only, detector unchanged).
+    lead = [i for i in middle
+            if max(0, b1 - 8) <= i < b1
+            and ((highs[i] > p_v) if kind == 'W' else (lows[i] < p_v))]
     if lead:
         l = min(lead, key=lambda i: lows[i]) if kind == 'M' else max(lead, key=lambda i: highs[i])
+        l_v = float(lows[l] if kind == 'M' else highs[l])
     else:
-        l = max(0, b1 - 3)
-    l_v = float(lows[l] if kind == 'M' else highs[l])
+        l, l_v = b1, b1_v
     q = row.get('quality') if isinstance(row.get('quality'), dict) else {}
     r_v = _num(q.get('conf_close'))
     if r_v is None:
@@ -279,25 +284,32 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
     label_box = dict(fc=PANEL, ec='none', alpha=0.92, pad=1.0)
     py: list[float] = []
     if shape is not None:
-        px = [shape['l'] - vis_lo, shape['b1'] - vis_lo, shape['p'] - vis_lo,
-              shape['b2'] - vis_lo, shape['r'] - vis_lo]
-        py = [shape['l_y'], shape['b1_y'], shape['p_y'], shape['b2_y'], shape['r_y']]
+        has_l = shape['l'] != shape['b1']
+        px = ([shape['l'] - vis_lo] if has_l else []) + [
+            shape['b1'] - vis_lo, shape['p'] - vis_lo,
+            shape['b2'] - vis_lo, shape['r'] - vis_lo]
+        py = ([shape['l_y']] if has_l else []) + [
+            shape['b1_y'], shape['p_y'], shape['b2_y'], shape['r_y']]
+        off = 1 if has_l else 0
         ax.plot(px, py, color=LINE, lw=2.3, zorder=7)
         ax.axhline(shape['p_y'], color='#c084fc', ls='--', lw=1.0, alpha=0.8, zorder=5)
-        ax.scatter(px[1:4], py[1:4], s=60, color=['#38bdf8', '#c084fc', '#fb923c'],
+        ax.scatter(px[off:off + 3], py[off:off + 3], s=60,
+                   color=['#38bdf8', '#c084fc', '#fb923c'],
                    edgecolors=BG, linewidths=0.7, zorder=8)
-        ax.scatter([px[4]], [py[4]], s=95, marker='*', color=badge_color,
+        ax.scatter([px[off + 3]], [py[off + 3]], s=95, marker='*', color=badge_color,
                    edgecolors=BG, linewidths=0.7, zorder=8)
         up = kind == 'W'
         # Offsets keep B1/P/B2/L/R apart and entirely left of the right-hand level column.
-        l_offset = (6, -14 if (up and abs(px[0] - px[2]) < 8) else (10 if up else -14))
-        for text, x, y, xytext, ha, col in (
-            ('L', px[0], py[0], l_offset, 'left', MUTED),
-            ('B1', px[1], py[1], (-6, -14 if up else 10), 'right', '#38bdf8'),
-            (f'P · NECK {shape["p_y"]:.2f}', px[2], py[2], (0, 12 if up else -14), 'center', '#c084fc'),
-            ('B2', px[3], py[3], (6, -14 if up else 10), 'left', '#fb923c'),
-            ('R', min(px[4], dec_x), py[4], (-6, 10 if up else -14), 'right', badge_color),
-        ):
+        l_offset = (6, -14 if (up and abs(px[0] - px[2 + off]) < 8) else (10 if up else -14))
+        labels = ([('L', px[0], py[0], l_offset, 'left', MUTED)] if has_l else [])
+        labels += [
+            ('B1', px[off], py[off], (-6, -14 if up else 10), 'right', '#38bdf8'),
+            (f'P · NECK {shape["p_y"]:.2f}', px[off + 1], py[off + 1],
+             (0, 12 if up else -14), 'center', '#c084fc'),
+            ('B2', px[off + 2], py[off + 2], (6, -14 if up else 10), 'left', '#fb923c'),
+            ('R', min(px[off + 3], dec_x), py[off + 3], (-6, 10 if up else -14), 'right', badge_color),
+        ]
+        for text, x, y, xytext, ha, col in labels:
             ax.annotate(text, (x, y), xytext=xytext, textcoords='offset points',
                         ha=ha, va='bottom' if xytext[1] > 0 else 'top', color=col,
                         fontsize=8.8, weight='bold', bbox=label_box, zorder=9)
