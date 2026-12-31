@@ -871,6 +871,14 @@ class WmWsEngine:
         key = _sig_key(sym, tf, rec.kind, t_breakout)
         if key in self._seen:
             return False
+        # Geometry gate: every live W/M alert must show a simple compact W/M
+        # polyline (no "SWING STRUCTURE (non-compact)" fallback on a trend).
+        if telegram_chart._compact_shape(
+            {}, frame, decision_idx, rec.kind, float(rec.neckline)
+        ) is None:
+            logger.info("suppressed non-compact %s %s %s %s (no simple W/M geometry)",
+                        badge, sym, tf, rec.kind)
+            return False
         self._seen.add(key)
         qc.save_seen(self._seen, self._seen_path)
         self._last_signal_ts[sym] = datetime.now(IST)
