@@ -802,3 +802,70 @@ def test_qualifying_grades_fire(engine, monkeypatch, grade, edge, apex):
     lines = [json.loads(ln) for ln in wm.ALERT_LEDGER_PATH.read_text().splitlines()]
     assert len(lines) == 1 and lines[0]["path"] == "CONFIRMED"
     assert lines[0]["grade"] == expected
+
+
+@pytest.mark.parametrize("grade", ["PLATINUM", "GOLD"])
+def test_geometry_depth_atr_floor_suppresses_shallow_qualifying_grade(engine, monkeypatch, grade):
+    """PLATINUM/GOLD with depth_atr=0.8 (<1.0) must not alert on either path."""
+    rec = fake_rec(completed_frame(), grade=grade)
+    rec.depth_atr = 0.8
+    monkeypatch.setattr(engine, "_detect", lambda fr, timeframe="1m": [rec])
+    assert engine.process_tick(_tick(ltp=25125.0)) == 0  # FORMING
+    frame = completed_frame()
+    engine._frames["SENSEX"] = completed_frame(drop_last=True)
+    assert engine._handle_completed("SENSEX", {
+        "ts": frame.index[-1], "open": 25065.0, "high": 25126.0,
+        "low": 25064.0, "close": 25125.0, "volume": 1000.0,
+    }) == 0  # CONFIRMED
+    wm.telegram_chart.send_for_row.assert_not_called()
+    wm.send_alert.assert_not_called()
+    assert not wm.SEEN_PATH.exists()
+    assert not wm.ALERT_LEDGER_PATH.exists()
+
+
+@pytest.mark.parametrize("grade,depth_atr", [
+    ("PLATINUM", 1.0), ("PLATINUM", 1.61), ("GOLD", 1.78),
+])
+def test_geometry_depth_atr_floor_at_or_above_one_fires(engine, monkeypatch, grade, depth_atr):
+    rec = fake_rec(completed_frame(), grade=grade)
+    rec.depth_atr = depth_atr
+    monkeypatch.setattr(engine, "_detect", lambda fr, timeframe="1m": [rec])
+    engine._frames["SENSEX"] = completed_frame(drop_last=True)
+    frame = completed_frame()
+    assert engine._handle_completed("SENSEX", {
+        "ts": frame.index[-1], "open": 25065.0, "high": 25126.0,
+        "low": 25064.0, "close": 25125.0, "volume": 1000.0,
+    }) == 1
+    assert wm.telegram_chart.send_for_row.call_count == 1
+    lines = [json.loads(ln) for ln in wm.ALERT_LEDGER_PATH.read_text().splitlines()]
+    assert len(lines) == 1 and lines[0]["grade"] == grade
+
+
+def test_pre_formation_w_does_not_flip_to_m_on_neckline_tick_noise():
+    """ICICIBANK 31 Dec 2026 13:38-13:55 W must stay W across a 0.5-pt neck tick."""
+    idx = pd.date_range("2026-12-31 13:30", periods=26, freq="1min", tz=wm.IST)
+    rows = []
+    for i, ts in enumerate(idx):
+        # Background noise with real ~1.2-pt ATR, unique B1/B2 lows and P high.
+        o, h, l, c = 1622.7, 1623.2, 1622.1, 1622.6
+        if i < 4:       # warmup volatility sets ATR(14) ~1.2 like the live feed
+            h, l = 1623.9, 1621.1
+        if i == 8:      # 13:38 B1 low
+            l, c = 1621.3, 1621.8
+        elif i == 13:   # 13:43 middle peak / neckline
+            h, c = 1623.5, 1623.0
+        elif i == 17:   # 13:47 inner dip
+            l, c = 1621.9, 1622.0
+        elif i == 22:   # 13:52 B2 low
+            l, c = 1621.5, 1622.0
+        elif i >= 23:   # rebound stays below neckline
+            h, c = 1623.3, 1623.1
+        rows.append((o, h, l, c, 1000.0))
+    frame = pd.DataFrame(rows, columns=["open", "high", "low", "close", "volume"], index=idx)
+    pre = wm.detect_pre_formation(frame, 1623.1)
+    assert pre is not None and pre.kind == "W", f"got {pre}"
+    assert abs(pre.b1 - 1621.3) < 1e-6 and abs(pre.b2 - 1621.5) < 1e-6
+    # Once LTP crosses above the W neckline, PRE must stop (FORMING path takes over)
+    # and must NOT flip to an already-broken-down M on the same pivot family.
+    assert wm.detect_pre_formation(frame, 1623.6) is None
+

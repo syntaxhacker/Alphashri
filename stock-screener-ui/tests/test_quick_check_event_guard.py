@@ -248,7 +248,7 @@ def _qualifying_row() -> dict:
         "time": "30 Dec 2026, 2:31 PM ET", "kind": "W", "side": 1,
         "quality": {"tier": "PLATINUM", "score": 92, "grade": "A+", "badge": "PLATINUM · 92/100 (A+)",
                     "chart_gate_pass": True},
-        "structural": None, "depth": 10.0, "sr_context": "n/a",
+        "structural": None, "depth": 10.0, "depth_atr": 1.61, "sr_context": "n/a",
         "outcomes": {m: {
             "entry": 28087.75, "stop": 28082.38, "target": 28103.88,
             "partial_target": 28093.12 if m == qc.MODE_PARTIAL else None,
@@ -387,4 +387,35 @@ def test_standard_discarded_from_alert_qualification(monkeypatch):
     res = qc.telegram_send_charts(out)
     assert res["sent"] == 4 and res["skipped"] == 0
     assert sent == [rows[0], rows[1], rows[3], rows[4]]
+    state.unlink(missing_ok=True)
+
+
+def test_geometry_depth_atr_floor_excludes_below_1x_atr(monkeypatch):
+    assert qc.GEOMETRY_MIN_DEPTH_ATR == 1.0
+    base = _qualifying_row()
+    for depth_atr, expected in [(0.8, False), (0.99, False), (1.0, True), (1.07, True), (1.68, True)]:
+        row = {**base, "depth_atr": depth_atr,
+               "structural": {"grade": "PLATINUM", "depth_atr": depth_atr}}
+        assert qc.row_qualifies(row) is expected
+    # No verified causal ATR => fail closed (no alert).
+    assert qc.row_qualifies({**base, "depth_atr": None, "structural": None}) is False
+
+    state = Path("/workspaces/test-rag/.agent-artifacts/w-m-research/quick_check_chart_seen_floor_test.json")
+    state.unlink(missing_ok=True)
+    monkeypatch.setattr(qc, "CHART_TELEGRAM_STATE", state)
+    monkeypatch.setattr(qc, "telegram_ready", lambda: True)
+    rows = [{**base, "decision_idx": 270 + i,
+             "decision_ts": f"2026-12-30T19:{31 + i:02d}:00+00:00",
+             "depth_atr": d, "structural": {"grade": "PLATINUM", "depth_atr": d}}
+            for i, d in enumerate((0.8, 1.0, 1.61, 1.78))]
+    out = _minimal_out()
+    out["rows"] = rows
+    out["_frames"] = {f"{r['symbol']}|{r['tf']}": _synthetic_frame(5) for r in rows}
+    sent = []
+    monkeypatch.setattr(qc, "telegram_chart", SimpleNamespace(
+        send_for_row=lambda r, f, c, out_dir=None: sent.append(r) or True
+    ))
+    res = qc.telegram_send_charts(out)
+    assert res["sent"] == 3 and res["skipped"] == 0
+    assert sent == [rows[1], rows[2], rows[3]]
     state.unlink(missing_ok=True)

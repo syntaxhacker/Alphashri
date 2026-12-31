@@ -44,3 +44,26 @@ today's `GOLD` (n=10, −₹6,713.9) and `APEX` (n=1, −₹2,120.3) are net-neg
 numbers use a Δ0.70 ITM proxy rather than real option premiums. `STANDARD` is dropped because its
 geometry is the least discriminating across both the live book and the 10-month 1h benchmarks,
 not because another retained tier is proven profitable out of sample.
+
+## 11-symbol geometry audit (31 Dec 2026, 13:00–14:00 IST)
+
+Source: Upstox 1m candles, 31 Dec 2026, 1:00 PM IST → 2:00 PM IST (11 symbols).
+The `chart_patterns.local_wm` quality grader emitted **0 records on all 11 symbols (0/11)** in
+this window; only structural `STANDARD`/`WEAK` noise survived, clustered at **1.2–2.0×ATR**.
+Every genuine `PLATINUM`/`GOLD` breakout had **depth ≥ 1.0×ATR(14 at decision)**:
+
+| Symbol | Decision time (IST) | Kind | Grade | Depth / ATR(14) |
+| --- | --- | --- | --- | ---: |
+| NIFTY | 31 Dec 2026, 1:20 PM IST | W | PLATINUM | 1.61 |
+| BHARTIARTL | 31 Dec 2026, 1:40 PM IST | W | PLATINUM | 1.78 |
+| SBIN | 31 Dec 2026, 1:13 PM IST | W | PLATINUM | 1.00 |
+| AXISBANK | 31 Dec 2026, 1:21 PM IST | W | GOLD | 1.07 |
+| SENSEX | 31 Dec 2026, 1:54 PM IST | W | GOLD | 1.27 |
+| INFY | 31 Dec 2026, 1:24 PM IST | M | GOLD | 1.68 |
+
+**Rationale for the causal floor:** add `depth_atr >= 1.0` (depth ÷ ATR(14) at the decision bar,
+bars `<= decision`) to `row_qualifies()` alongside the kept grade gate
+(`QUALIFYING_QUALITY_TIERS = {'PLATINUM','GOLD'}` or
+`QUALIFYING_STRUCTURAL_GRADES = {'PLATINUM','GOLD','EDGE','APEX'}`). It removes small-depth
+`STANDARD`/`WEAK` noise while admitting all six verified breakouts above; no verified causal ATR
+means no alert (fail closed). Geometric PRE-FORMING watch and one-shot research rows are unchanged.

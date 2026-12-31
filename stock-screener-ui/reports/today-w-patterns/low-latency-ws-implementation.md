@@ -5,7 +5,7 @@
 ## Files owned
 
 * `reports/today-w-patterns/live_ws_wm.py` — engine, reconnect supervisor, PRE watch path, IST ledger, benchmark and CLI.
-* `tests/test_live_ws_wm.py` — **27 passed** mocked unit tests (`unit and not slow`).
+* `tests/test_live_ws_wm.py` — **32 passed** mocked unit tests (`unit and not slow`).
 * `reports/today-w-patterns/low-latency-ws-implementation.md` — this note.
 
 ## Symbol set and exact instrument keys (15 keys, one `ltpc` socket)
@@ -33,10 +33,13 @@ Plus the 4 real 1-step ITM CE/PE option keys from GET-only `/v2/option/chain` (r
 ## Three-stage alert ladder and dedupe contract
 
 1. **`PRE-FORMING` (watch only)** — causal double bottom (W) / double top (M) from bars `<=` decision bar: two similar outer pivots `B1`, `B2` within the last **≤24 bars** (gap ≥3 bars), `|B1 - B2| <= 0.20 × depth`, opposite pivot `P` (neckline) after `B1` (either between `B1`/`B2` or the rebound high/low after `B2`), `depth >= 0.5 × ATR(14)`, and last LTP within `0.5 × ATR(14)` of `P` **without crossing**. Reuses `chart_patterns.detectors.structure._swing_pivots(..., left=2, right=0)` and `chart_patterns.features.atr` — no lookahead. Emits one v3 `PRE-FORMING · WATCH (not confirmed)` caption + compact IST chart photo with `row['badge_override']='PRE-FORMING'` and `row['outcomes']={}` (no entry/stop/target).
-2. **`FORMING` (sub-second)** — `enumerate_structural_patterns` over completed + forming 1m bar; breakout at the forming minute must clear `max(0.0005*neck, 0.1*ATR)` and qualify in `('APEX', 'EDGE', 'PLATINUM', 'GOLD')` within `vg_time_ok` (09:30–14:55 IST). v3 caption + compact chart (`FORMING` badge) with real 1-step ITM option quote.
+2. **`FORMING` (sub-second)** — `enumerate_structural_patterns` over completed + forming 1m bar; breakout at the forming minute must clear `max(0.0005*neck, 0.1*ATR)` and satisfy `qualifies_structure`: `tier(rec) in ('APEX', 'EDGE', 'PLATINUM', 'GOLD')` **and** `depth_atr >= 1.0` (ATR14 at breakout/decision bar), within `vg_time_ok` (09:30–14:55 IST). v3 caption + compact chart (`FORMING` badge) with real 1-step ITM option quote.
 3. **`CONFIRMED` (≤60 s)** — minute rollover commits the 1m bar, reruns `enumerate_structural_patterns`, fetches real chain ask/bid, emits v3 + compact chart (`CONFIRMED` badge).
 
-**STANDARD exclusion (geometry audit, 31 Dec 2026):** `STANDARD` is removed from `QUALIFYING_GRADES` on both FORMING and CONFIRMED paths; the final qualifying set is `('APEX', 'EDGE', 'PLATINUM', 'GOLD')`. Proof: today's 31 Dec India book (`signals.json`, 40 signals, Δ0.70 proxy) — `STANDARD` n=20 (50% of signals), WR 20.0%, −88.52 pts, −₹2,090.1, **PF 0.62**, while `PLATINUM` n=9, **PF 1.64** (+₹1,555.2); 10-month NQ 1h `STANDARD` n=97, **PF 0.59** (−$48,470.5) vs `PLATINUM` PF 2.88; MGC/MNQ `STANDARD` is the biggest losing bucket. PRE-FORMING geometry is unchanged (watch only).
+**STANDARD exclusion (geometry audit, 31 Dec 2026):** `STANDARD` is removed from `QUALIFYING_GRADES` on both FORMING and CONFIRMED paths; the final qualifying set is `('APEX', 'EDGE', 'PLATINUM', 'GOLD')`. Proof: today's 31 Dec India book (`signals.json`, 40 signals, Δ0.70 proxy) — `STANDARD` n=20 (50% of signals), WR 20.0%, −88.52 pts, −₹2,090.1, **PF 0.62**, while `PLATINUM` n=9, **PF 1.64** (+₹1,555.2); 10-month NQ 1h `STANDARD` n=97, **PF 0.59** (−$48,470.5) vs `PLATINUM` PF 2.88; MGC/MNQ `STANDARD` is the biggest losing bucket.
+
+**1.0×ATR geometry depth floor (11-symbol audit, 31 Dec 2026, 13:00–14:00 IST, Upstox 1m):** `local_wm` quality grader emitted **0 records** on all 11 symbols, and structural `STANDARD`/`WEAK` records clustered at **1.2–2.0×ATR** (noise: INFY 13:44/13:54 `STANDARD M` at 1.43/1.62 ATR inside a chop), while every genuine `PLATINUM`/`GOLD` breakout had **≥1.0×ATR depth** — NIFTY 13:20 W PLATINUM 1.61, BHARTIARTL 13:40 W PLATINUM 1.78, SBIN 13:13 W PLATINUM 1.00, AXISBANK 13:21 W GOLD 1.07, SENSEX 13:54 W GOLD 1.27, INFY 13:24 M GOLD 1.68. Final causal qualification predicate for FORMING, CONFIRMED, and REST seed:
+`tier(rec) in ('APEX','EDGE','PLATINUM','GOLD') and rec.depth_atr >= 1.0` (`MIN_DEPTH_ATR = 1.0`, ATR14 at breakout/decision bar), plus `vg_time_ok` and the forming neckline tolerance. PRE-FORMING geometric watch is unchanged (its own `depth >= 0.5×ATR`, `|B1-B2| <= 0.20×depth`, ≤24-bar lookback).
 
 **Dedupe:** all stages share `/workspaces/test-rag/.agent-artifacts/w-m-research/live_ws_wm_seen.json` (via `quick_check.load_seen`/`save_seen`). `FORMING`/`CONFIRMED` use `(symbol, tf, kind, t_breakout)`; `PRE-FORMING` uses `PRE|(symbol, tf, kind, B1_time)`. So each candidate formation yields at most **one PRE → one FORMING → one CONFIRMED**, never repeated per tick or on reconnect. `trading.telegram_notifier` rate-limit/cooldown is the second gate.
 
@@ -105,7 +108,7 @@ Targeted unit verification:
 ```bash
 CI_MODE=1 .venv/bin/python -m pytest -m "unit and not slow" tests/test_live_ws_wm.py -q
 ```
-**27 passed** (17 earlier + 2 IST ledger + 3 PRE-FORMING incl. the exact 13:33–13:39 NIFTY validation fixture + 1 STANDARD suppression + 4 parametrized qualifying grades).
+**32 passed** (17 earlier + 2 IST ledger + 3 PRE-FORMING incl. the exact 13:33–13:39 NIFTY validation fixture + 1 STANDARD suppression + 4 parametrized qualifying grades + 5 parametrized `depth_atr >= 1.0` floor cases).
 
 ## Honest limitations
 

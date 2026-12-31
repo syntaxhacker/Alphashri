@@ -47,15 +47,29 @@ REAL ₹145.20 / ₹144.35  ·  proxy ₹+919
 _Advisory · no orders_
 ```
 
-## Qualifying grades (31 Dec 2026 geometry audit)
+## Qualifying predicate (31 Dec 2026 geometry audit)
 
-Telegram/fresh-signal alert grade set: **`EDGE`, `PLATINUM`, `GOLD`, `APEX`**.
-`STANDARD`, `WEAK` and `FAILED` are suppressed (never alerted, never added to `seen` by the alert loop).
+Fresh-signal/Telegram alert filter (all conditions must hold, causal at breakout):
+
+```python
+r.grade in ('EDGE', 'PLATINUM', 'GOLD', 'APEX')
+and (_num(getattr(r, 'depth_atr', None)) or 0.0) >= 1.0
+```
+
+`STANDARD`, `WEAK`, `FAILED` and any depth < 1.0×ATR14 are suppressed (never alerted, never
+added to `seen` by the alert loop).
 
 Proof for discarding `STANDARD` (worst meaningful grade):
 - 31 Dec India book (`signals.json`, 40 signals, Δ0.70 proxy): `STANDARD` n=20, WR 20.0%,
   −88.52 pts, −₹2,090.1, PF 0.62 vs `PLATINUM` n=9, PF 1.64.
 - 10-month NQ 1h: `STANDARD` n=97, PF 0.59 (−$48,470.5) vs `PLATINUM` PF 2.88.
+
+Proof for the `depth_atr >= 1.0` floor (11-symbol audit, 31 Dec 2026, 13:00–14:00 IST, Upstox 1m):
+- `local_wm` quality grader emitted 0 records on all 11 symbols; `STANDARD`/`WEAK` noise clustered
+  at 1.2–2.0×ATR.
+- Genuine `PLATINUM`/`GOLD` breakouts all had depth ≥ 1.0×ATR: NIFTY 13:20 W PLATINUM 1.61,
+  BHARTIARTL 13:40 W PLATINUM 1.78, SBIN 13:13 W PLATINUM 1.00, AXISBANK 13:21 W GOLD 1.07,
+  SENSEX 13:54 W GOLD 1.27, INFY 13:24 M GOLD 1.68.
 
 Detector, fills, costs, premium logging, HTML/dashboard and `seen` persistence are unchanged.
 
@@ -101,10 +115,11 @@ Markdown in dynamic fields cannot break formatting; the fallback has zero unesca
 ## Verification (30–31 Dec 2026)
 
 - `CI_MODE=1 .venv/bin/python -m pytest -m "unit and not slow" tests/test_live_nifty_sensex_telegram.py tests/test_telegram_chart.py -q`
-  → **27 passed** (10 v3 monitor cases + 17 chart/photo cases — incl. US/India IST ticks + title,
+  → **28 passed** (11 v3 monitor cases + 17 chart/photo cases — incl. US/India IST ticks + title,
   compact-pivot rejection, label bboxes and `PRE-FORMING` override with empty `outcomes`; dedupe,
-  safety, `STANDARD`/`WEAK`/`FAILED` no-alert and send-exception resilience retained; a dedicated
-  case asserts `PLATINUM`/`GOLD`/`EDGE`/`APEX` alert while `STANDARD` never does; v3 assertions pin
+  safety, `STANDARD`/`WEAK`/`FAILED` and `depth_atr < 1.0` no-alert plus send-exception resilience
+  retained; dedicated cases assert `PLATINUM`/`GOLD`/`EDGE`/`APEX` alert while `STANDARD` never
+  does, and that `depth_atr >= 1.0` fires while 0.8/0.9 is suppressed; v3 assertions pin
   `*`, `────────────────────`, `_Advisory · no orders_`, Markdown safety, and absence of
   Δ/IV/OI/S/R clutter).
   Compact-geometry regression (`tests/test_telegram_chart.py`) → **17 passed**, incl. rejection of

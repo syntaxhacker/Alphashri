@@ -769,7 +769,8 @@ def main():
                     fresh = [r for r in recs
                              if str(pd.Timestamp(r.t_breakout).tz_convert(IST).date()) == today
                              and vg_time_ok(pd.Timestamp(r.t_breakout).tz_convert(IST))
-                             and r.grade in ('EDGE', 'PLATINUM', 'GOLD', 'APEX')]
+                             and r.grade in ('EDGE', 'PLATINUM', 'GOLD', 'APEX')
+                             and (_num(getattr(r, 'depth_atr', None)) or 0.0) >= 1.0]
                     # Keep all qualifying fresh signals; LIVE/CLOSED dedupe happens below
                     for r in sorted(fresh, key=lambda x: (GRADE_RANK.get(tier(x), 0), x.breakout), reverse=True):
                         key = _sig_key(sym, tf, r.kind, r.t_breakout)

@@ -198,6 +198,9 @@ CHART_TELEGRAM_STATE = Path(
 # rows remain visible.
 QUALIFYING_QUALITY_TIERS = {"PLATINUM", "GOLD"}
 QUALIFYING_STRUCTURAL_GRADES = {"PLATINUM", "GOLD", "EDGE", "APEX"}
+# 31 Dec 2026 11-symbol geometry audit: genuine breakouts >= 1.0xATR(14 at decision),
+# STANDARD/WEAK noise clustered at 1.2-2.0xATR but failed local_wm (0/11).
+GEOMETRY_MIN_DEPTH_ATR = 1.0
 telegram_chart = None  # lazily imported (or injected by tests); no secret or network at import
 
 # Static, causal pre-event calendar: only published release times known ahead of time.
@@ -1181,13 +1184,39 @@ def telegram_send_qualifying(out: dict) -> dict:
             "formatter": "live_nifty_sensex.format_signal_alert"}
 
 
+def _row_depth_atr(r: dict) -> float | None:
+    """Causal depth / ATR(14 at decision); None when no verified causal ATR exists."""
+    for cand in (r.get("depth_atr"), (r.get("structural") or {}).get("depth_atr")):
+        if cand is not None:
+            try:
+                val = float(cand)
+                if math.isfinite(val) and val > 0:
+                    return val
+            except (TypeError, ValueError):
+                continue
+    depth = r.get("depth")
+    outcomes = r.get("outcomes") or {}
+    atr = next((o.get("atr_at_decision") for o in outcomes.values()
+                if isinstance(o, dict) and o.get("atr_at_decision") is not None), None)
+    if depth is not None and atr is not None:
+        try:
+            val = float(depth) / float(atr)
+            if math.isfinite(val) and val > 0:
+                return val
+        except (TypeError, ValueError, ZeroDivisionError):
+            return None
+    return None
+
+
 def row_qualifies(r: dict) -> bool:
-    """Alert-qualifying formed/confirmed row; STANDARD discarded (geometry audit)."""
+    """Alert-qualifying formed/confirmed row: kept grades AND causal depth >= 1.0xATR."""
     q, st = r.get("quality"), r.get("structural")
     q_ok = bool(q and q.get("tier") in QUALIFYING_QUALITY_TIERS)
     st_ok = bool(st and (st.get("grade") in QUALIFYING_STRUCTURAL_GRADES
                          or st.get("edge_confluence") or st.get("apex_confluence")))
-    return q_ok or st_ok
+    depth_atr = _row_depth_atr(r)
+    return bool((q_ok or st_ok) and depth_atr is not None
+                and depth_atr >= GEOMETRY_MIN_DEPTH_ATR)
 
 
 def chart_row_key(r: dict) -> str:
@@ -1453,6 +1482,9 @@ def run(args) -> dict:
                         "reasons": list(sp.reasons),
                     },
                     "depth": round(depth, 3),
+                    "depth_atr": (round(depth / atr_dec, 4)
+                                  if (atr_dec := float(F.atr(frame, 14).to_numpy(float)[conf_idx]))
+                                  and math.isfinite(atr_dec) and atr_dec > 0 else None),
                     "sr_context": sr_context(sr, side) if sr else "n/a (--no-sr)",
                     "outcomes": o_by_mode,
                     "gates": gates,

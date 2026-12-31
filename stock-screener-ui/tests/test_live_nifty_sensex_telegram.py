@@ -49,12 +49,12 @@ def frame():
                          'low': close - 2.0, 'close': close, 'volume': 1000}, index=idx)
 
 
-def _rec(fr, *, kind='W', grade='GOLD', offset=6, depth=20.0, edge_confluence=False):
+def _rec(fr, *, kind='W', grade='GOLD', offset=6, depth=20.0, depth_atr=1.2, edge_confluence=False):
     i = len(fr) - offset
     return SimpleNamespace(
         t_breakout=fr.index[i].isoformat(), kind=kind, grade=grade, breakout=i,
         i1=max(0, i - 20), ip=max(0, i - 10), i2=i - 1,
-        neckline=25000.0, base=24980.0, depth=depth, depth_atr=1.2,
+        neckline=25000.0, base=24980.0, depth=depth, depth_atr=depth_atr,
         breakout_body_atr=0.8, breakout_margin_atr=0.3,
         breakout_impulse_ratio=1.4, breakout_range_atr=1.1,
         edge_confluence=edge_confluence, apex_confluence=False,
@@ -162,6 +162,27 @@ def test_standard_grade_never_alerts_while_qualifying_grades_do(workdir, frame, 
         assert any(f'· {g}*' in t for t in texts)
     assert not any(any(bad in t for bad in ('STANDARD', 'WEAK', 'FAILED')) for t in texts)
     assert len(json.loads(workdir.joinpath('signals.json').read_text())['seen']) == 4
+
+
+def test_depth_atr_floor_suppresses_shallow_platinum_and_gold(workdir, frame, monkeypatch):
+    send_alert = MagicMock(return_value=True)
+    recs = {'1m': [
+        {'kind': 'W', 'grade': 'PLATINUM', 'depth_atr': 0.8, 'offset': 6},
+        {'kind': 'W', 'grade': 'GOLD', 'depth_atr': 0.9, 'offset': 8},
+        {'kind': 'W', 'grade': 'PLATINUM', 'depth_atr': 1.00, 'offset': 10},
+        {'kind': 'W', 'grade': 'GOLD', 'depth_atr': 1.07, 'offset': 12},
+        {'kind': 'W', 'grade': 'PLATINUM', 'depth_atr': 1.61, 'offset': 14},
+        {'kind': 'W', 'grade': 'GOLD', 'depth_atr': 1.78, 'offset': 16},
+    ]}
+    _install(monkeypatch, frame, recs, send_alert)
+
+    _run_once()
+
+    assert send_alert.call_count == 4
+    assert len(json.loads(workdir.joinpath('signals.json').read_text())['seen']) == 4
+    texts = [c.args[0] for c in send_alert.call_args_list]
+    assert any('· PLATINUM*' in t for t in texts)
+    assert any('· GOLD*' in t for t in texts)
 
 
 def test_message_fields_and_markdown_safety(workdir, frame, monkeypatch):

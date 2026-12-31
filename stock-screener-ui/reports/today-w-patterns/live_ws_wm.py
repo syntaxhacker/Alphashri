@@ -130,6 +130,9 @@ SYMBOL_TO_KEY = {**INDEX_KEYS, **STOCK_KEYS}
 # STANDARD excluded after geometry proofing (31 Dec India book: n=20, WR 20%,
 # PF 0.62; 10-month NQ 1h n=97, PF 0.59). Keep APEX/EDGE/PLATINUM/GOLD only.
 QUALIFYING_GRADES = ("APEX", "EDGE", "PLATINUM", "GOLD")
+# 11-symbol geometry audit (31 Dec 2026, 13:00-14:00 IST): STANDARD/WEAK noise
+# clustered at 1.2-2.0xATR while every genuine PLATINUM/GOLD had >=1.0xATR depth.
+MIN_DEPTH_ATR = 1.0
 TF = "1m"
 OHLCV = ("open", "high", "low", "close", "volume")
 FEED_LABEL = "upstox WS ltpc (~151ms)"
@@ -238,6 +241,16 @@ def _last_atr(frame: pd.DataFrame) -> float | None:
     return value if math.isfinite(value) and value > 0 else None
 
 
+def qualifies_structure(rec: Any) -> bool:
+    """Causal FORMING/CONFIRMED qualification: grade + >=1.0xATR(14) depth."""
+    depth_atr = _num(getattr(rec, "depth_atr", None))
+    return (
+        tier(rec) in QUALIFYING_GRADES
+        and depth_atr is not None
+        and depth_atr >= MIN_DEPTH_ATR
+    )
+
+
 def neckline_tolerance(neck: float, atr: float | None) -> float:
     """Causal neckline cross tolerance: max(0.0005 * neck, 0.1 * ATR)."""
     base_tol = NECK_TOL_PCT * neck
@@ -286,6 +299,16 @@ def detect_pre_formation(
                         continue
                     if abs(v1 - v2) > PRE_SIM_TOL * depth:
                         continue
+                    # A PRE-forming candidate must not have already broken its
+                    # neckline on any causal close after B2/P; otherwise it is a
+                    # confirmed/rejected structure, not a forming watch.
+                    tol = max(0.0005 * p, NECK_TOL_ATR * atr)
+                    after_start = max(i2, ip) + 1
+                    closed_after = window["close"].iloc[after_start:] if after_start < len(window) else None
+                    if closed_after is not None and (
+                        (closed_after > p + tol).any() if kind == "W" else (closed_after < p - tol).any()
+                    ):
+                        continue
                     gap = (p - ltp) if kind == "W" else (ltp - p)
                     if gap < 0 or gap > PRE_APPROACH_ATR * atr:
                         continue
@@ -294,7 +317,7 @@ def detect_pre_formation(
                         b2_idx=offset + i2, b1_ts=frame.index[offset + i1],
                         b1=v1, p=p, b2=v2, depth=depth, atr=atr, ltp=ltp,
                     )
-                    score = (cand.b2_idx, -abs(v1 - v2) / depth)
+                    score = (cand.b2_idx, -abs(gap), -abs(v1 - v2) / depth)
                     best_score = (
                         (best.b2_idx, -abs(best.b1 - best.b2) / best.depth) if best else None
                     )
@@ -617,7 +640,7 @@ class WmWsEngine:
         atr = _last_atr(frame) or 0.0
         good = [
             r for r in recs
-            if tier(r) in QUALIFYING_GRADES
+            if qualifies_structure(r)
             and vg_time_ok(pd.Timestamp(r.t_breakout).tz_convert(IST))
         ]
         if not good:
@@ -903,7 +926,8 @@ class WmWsEngine:
         if pre is None:
             return 0
         b1_iso = pd.Timestamp(pre.b1_ts).tz_convert(IST).isoformat()
-        key = f"PRE|{sym}|{TF}|{pre.kind}|{b1_iso}"
+        # Kind-agnostic dedupe: one PRE watch per formation, never W->M flip on a neckline tick.
+        key = f"PRE|{sym}|{TF}|{b1_iso}"
         if key in self._seen:
             return 0
         self._seen.add(key)
@@ -980,7 +1004,7 @@ class WmWsEngine:
         for r in recs:
             if _ist_minute(r.t_breakout) != f_ts:
                 continue
-            if tier(r) not in QUALIFYING_GRADES:
+            if not qualifies_structure(r):
                 continue
             neck = float(r.neckline)
             rec_atr = atr or (float(r.depth) / max(float(getattr(r, "depth_atr", 0.0)), 1e-9))
@@ -1016,7 +1040,7 @@ class WmWsEngine:
         for r in recs:
             if _ist_minute(r.t_breakout) != target_ts:
                 continue
-            if tier(r) not in QUALIFYING_GRADES or not vg_time_ok(target_ts):
+            if not qualifies_structure(r) or not vg_time_ok(target_ts):
                 continue
             self._active[sym] = ActiveStructure(
                 symbol=sym, kind=r.kind, grade=tier(r),
