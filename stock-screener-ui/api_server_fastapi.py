@@ -3261,6 +3261,7 @@ async def lifespan(app: FastAPI):
     _fyers_refresh_task = None
     _resource_task = None
     _notifier_task = None
+    _abnormal_radar_task = None
     ci = _ci_mode()
     # Scrub credential-adjacent values from broker/transport error logs.
     # Snapshot-attaches to handlers existing now, so install after
@@ -3358,6 +3359,19 @@ async def lifespan(app: FastAPI):
             from api.screener_api.dashboard import dashboard_prewarm_task
             _dashboard_task = _spawn_task("Screener dashboard prewarm", dashboard_prewarm_task, started="📊 Screener dashboard prewarm task started", failed="⚠️ Screener dashboard prewarm failed: {e}")
             _market_snapshot_task = _spawn_task("Market snapshot prewarm", market_snapshot_prewarm_task, started="📸 Market snapshot prewarm started", failed="⚠️ Market snapshot prewarm failed: {e}")
+
+            if _is_market_hours():
+                try:
+                    from api.abnormal_radar.scheduler import abnormal_radar_task
+                    _abnormal_radar_task = _spawn_task(
+                        "Abnormal radar",
+                        abnormal_radar_task,
+                        started="🚨 Abnormal radar task started",
+                        failed="⚠️ Abnormal radar task failed: {e}",
+                    )
+                except Exception:
+                    _server_logger.exception("⚠️ Abnormal radar task failed")
+
             if _maybe_prebuild_connections():
                 print("🔗 Market connections prebuild scheduled")
 
@@ -3494,6 +3508,7 @@ async def lifespan(app: FastAPI):
         _watch_task,
         _dashboard_task,
         _market_snapshot_task,
+        _abnormal_radar_task,
         _nifty_futures_task,
         _sensex_futures_task,
         _options_recorder_task,
@@ -3584,6 +3599,7 @@ OPENAPI_TAGS = [
     {"name": "value", "description": "Deep Value screener (India / USA / Global)."},
     {"name": "market", "description": "NSE market snapshot powering the one-page screener."},
     {"name": "catalysts", "description": "Home Monitor: ranked scheduled and breaking market catalysts."},
+    {"name": "Abnormal Radar", "description": "Abnormal market-event scans, persisted event feed and per-symbol playbooks."},
     {"name": "sector", "description": "Sector rotation and sector-level analytics."},
     {"name": "rotation", "description": "Market rotation analytics."},
     {"name": "correlation", "description": "Cross-asset correlation matrices."},
@@ -4643,6 +4659,8 @@ _include_api("api.reports_api.fyers_ws", "router", "Fyers ticks WS", msg="✅ Fy
 
 # --- Home Monitor ---
 _include_api("api.catalyst_radar.router", "router", "catalyst radar", msg="✅ Catalyst radar API loaded at /api/catalysts", defer=True)
+
+_include_api("api.abnormal_radar.router", "router", "abnormal radar", msg="✅ Abnormal radar API loaded at /api/abnormal", defer=True)
 
 # --- Signal sections ---
 _include_api("api.sections.router", "router", "sections", msg="✅ Sections API loaded at /api/sections", defer=True)

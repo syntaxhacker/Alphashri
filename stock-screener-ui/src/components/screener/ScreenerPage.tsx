@@ -20,7 +20,7 @@ const GroupPerformancePanel = lazy(() =>
   import("./GroupPerformancePanel").then((m) => ({ default: m.GroupPerformancePanel })),
 );
 import { SelectionBar } from "./SelectionBar";
-import { IconChevronLeft, IconChevronRight } from "@/components/common/Icons";
+import { IconAlertTriangle, IconChevronLeft, IconChevronRight } from "@/components/common/Icons";
 import {
   SEGMENTED_SCROLL_STEP_PX,
   shouldShowSegmentedLeftCue,
@@ -44,6 +44,13 @@ const FnoScreenerTab = lazy(() =>
 );
 const WatchlistPanel = lazy(() =>
   import("../market/WatchlistPanel").then((m) => ({ default: m.WatchlistPanel })),
+);
+const AbnormalRadarPage = lazy(() =>
+  import("../abnormal/AbnormalRadarPage").then((m) => ({ default: m.AbnormalRadarPage })),
+);
+/** Common Icons uses IconProps; adapt to the tab strip's TablerIconProps. */
+const IconAbnormalRadar: Component<TablerIconProps> = (props) => (
+  <IconAlertTriangle size={props.size} className={props.className} />
 );
 /** Market view ids addressable as `?view=`, derived from the canonical registry. */
 export const MARKET_VIEW_IDS = MARKET_VIEW_OPTIONS.map((o) => o.value);
@@ -137,6 +144,7 @@ const SCREENER_TABS: ReadonlyArray<{
   { id: "market", label: "Market", shortLabel: "Market", icon: IconWorld, testId: "tab-market", ownedParams: ["view", "vis", "sector"], prefetch: true },
   { id: "correlation", label: "Correlation", shortLabel: "Corr", icon: IconChartDots, testId: "tab-correlation", ownedParams: ["symbols", "timeframe", "period"] },
   { id: "config", label: "Config", shortLabel: "Config", icon: IconSettings, testId: "tab-config", ownedParams: [] },
+  { id: "abnormal", label: "Abnormal Radar", shortLabel: "Abnormal", icon: IconAbnormalRadar, testId: "tab-abnormal", ownedParams: ["severity"] },
 ];
 
 /**
@@ -738,6 +746,18 @@ export function ScreenerPage(props: ScreenerPageProps) {
                     onScreenerChange={props.onConfigScreenerSelect}
                     onSymbolClick={props.onSymbolClick}
                   />
+                </Suspense>
+              </div>
+            </Match>
+            <Match when={activeTab() === "abnormal"}>
+              <div
+                data-testid="abnormal-tab-panel"
+                class="min-w-0 min-h-0 overflow-hidden flex flex-1"
+              >
+                <Suspense fallback={<PanelFallback />}>
+                  <ErrorBoundary label="Abnormal Radar">
+                    <AbnormalRadarPage />
+                  </ErrorBoundary>
                 </Suspense>
               </div>
             </Match>
