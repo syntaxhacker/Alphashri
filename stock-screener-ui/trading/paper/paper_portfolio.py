@@ -228,6 +228,8 @@ class PaperTrader:
         price: float,
         stop_loss: float,
         take_profit: float,
+        strategy_id: Optional[int] = None,
+        strategy_name: Optional[str] = None,
     ) -> PaperOrder:
         if has_duplicate_position(self.positions, symbol):
             console.print(f"[yellow]Warning: Already have position in {symbol}[/yellow]")
@@ -312,8 +314,8 @@ class PaperTrader:
             current_price=fill_price,
             peak_price=fill_price,
             low_price=fill_price,
-            strategy_id=self.strategy_id,
-            strategy_name=self.strategy_name,
+            strategy_id=self.strategy_id if strategy_id is None else strategy_id,
+            strategy_name=self.strategy_name if strategy_name is None else strategy_name,
             order_id=order.order_id,
         )
 

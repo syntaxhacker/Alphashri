@@ -1,0 +1,42 @@
+{
+  "feature": "paper-wm-strategy",
+  "route": "/paper?view=live",
+  "theme": "night",
+  "head": "44efe24c221ede377c0b3aeb86c0e12494b15f87",
+  "viewports": [
+    1600
+  ],
+  "dimensions": {
+    "paper-positions-1600.png": [
+      1600,
+      1000
+    ],
+    "trade-history-1600.png": [
+      1600,
+      1000
+    ]
+  },
+  "sha256": {
+    "paper-positions-1600.png": "ec91854c3676ef726567ee2eff61c8202f3aa30ee5eec6df0af568061ea1c873",
+    "trade-history-1600.png": "d8102899c5c691e7def1a154ad130a69a7767620f83c31bfb67423bd1a178ff7"
+  },
+  "states": [
+    {
+      "id": "real-premium-wm-option-positions",
+      "files": {
+        "1600": "paper-positions-1600.png"
+      },
+      "covers": "1600x1000 night-theme paper positions page showing 3 WM_STRUCTURAL real-premium option positions (real Upstox ask entries, real bid marks, real-delta premium SL/TP)."
+    },
+    {
+      "id": "real-premium-wm-option-trade-history",
+      "files": {
+        "1600": "trade-history-1600.png"
+      },
+      "covers": "1600x1000 night-theme paper Trade History tab showing 3 WM_STRUCTURAL real-premium option closes persisted by POST /api/paper/close (real Upstox ask entries -> real bid exits, real-delta SL/TP, costs from backtest.costs.calculate_trading_costs, net P&L)."
+    }
+  ],
+  "ui_display_bridge": "Market closed + bot auto-selected: browser route forwarded real authenticated /api/paper/positions and /api/paper/portfolio verbatim to the UI's bot-scoped display calls; Trade History loaded the real /api/paper/trades endpoint directly. No synthetic data.",
+  "visual_check": "Read back both PNGs: trade-history-1600.png shows 'Trade History (3)', 'WED, 30 DEC ₹-310 ▲0 ▼3' and 3 rows (NIFTY25100PE 65×₹139.85→₹138.50, SENSEX81500CE 20×₹360.85→₹355.75, NIFTY25000CE 65×₹225.90→₹224.55) under the Today filter; 0 console errors. The table has a horizontal 'Scroll →' affordance (default viewport shows through the SL column; TP/P&L/Exit Reason/Strategy columns confirmed in the DOM diag and live /api/paper/trades).",
+  "console_errors": []
+}

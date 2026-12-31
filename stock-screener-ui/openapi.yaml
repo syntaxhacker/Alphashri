@@ -2604,41 +2604,6 @@ components:
       - symbol
       title: OptionsAnalyticsResponse
       type: object
-    OrderRequest:
-      properties:
-        price:
-          exclusiveMinimum: 0.0
-          title: Price
-          type: number
-        quantity:
-          exclusiveMinimum: 0.0
-          title: Quantity
-          type: integer
-        side:
-          title: Side
-          type: string
-        stop_loss:
-          exclusiveMinimum: 0.0
-          title: Stop Loss
-          type: number
-        symbol:
-          maxLength: 20
-          minLength: 1
-          title: Symbol
-          type: string
-        take_profit:
-          exclusiveMinimum: 0.0
-          title: Take Profit
-          type: number
-      required:
-      - symbol
-      - side
-      - quantity
-      - price
-      - stop_loss
-      - take_profit
-      title: OrderRequest
-      type: object
     PatternTimeframeCreateRequest:
       properties:
         id:
@@ -4677,6 +4642,53 @@ components:
       - name
       - strategy_type
       title: StrategyCreate
+      type: object
+    StrategyOrderRequest:
+      description: OrderRequest with an optional registered strategy attribution.
+      properties:
+        price:
+          exclusiveMinimum: 0.0
+          title: Price
+          type: number
+        quantity:
+          exclusiveMinimum: 0.0
+          title: Quantity
+          type: integer
+        side:
+          title: Side
+          type: string
+        stop_loss:
+          exclusiveMinimum: 0.0
+          title: Stop Loss
+          type: number
+        strategy_id:
+          anyOf:
+          - type: string
+          - type: integer
+          - type: 'null'
+          title: Strategy Id
+        strategy_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Strategy Name
+        symbol:
+          maxLength: 20
+          minLength: 1
+          title: Symbol
+          type: string
+        take_profit:
+          exclusiveMinimum: 0.0
+          title: Take Profit
+          type: number
+      required:
+      - symbol
+      - side
+      - quantity
+      - price
+      - stop_loss
+      - take_profit
+      title: StrategyOrderRequest
       type: object
     StrategyRunnerRequest:
       properties:
@@ -13509,7 +13521,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/OrderRequest'
+              $ref: '#/components/schemas/StrategyOrderRequest'
         required: true
       responses:
         '200':
