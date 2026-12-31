@@ -81,6 +81,18 @@ def _stub_nautilus_trader():
                 sys.modules.pop(name, None)
 
 
+@pytest.fixture(autouse=True)
+def _no_upstream_candle_prefetch():
+    """Keep candle prefetch off the network for every test in this module.
+
+    ``backtest.api._prefetch_backtest_candles`` imports ``prefetch_candles``
+    from ``backtest.utils`` at call time, so patching it there prevents real
+    upstream candle fetches/retries even when ``strategy.run`` is mocked.
+    """
+    with patch('backtest.utils.prefetch_candles', MagicMock()) as _prefetch:
+        yield _prefetch
+
+
 @pytest.fixture
 def backtest_handler():
     """Create a fresh BacktestRequestHandler for each test."""
@@ -827,7 +839,8 @@ class TestBacktestErrorScenarios:
         result = handle_run_backtest(body)
         # Should handle gracefully (depends on validation implementation)
 
-    def test_backtest_with_large_symbol_list(self):
+    @patch('backtest.strategies.get_strategy')
+    def test_backtest_with_large_symbol_list(self, mock_get_strategy):
         """Test backtest with a large number of symbols."""
         symbols = [f'STOCK{i}' for i in range(100)]
         body = {
@@ -837,11 +850,18 @@ class TestBacktestErrorScenarios:
             'days': 90
         }
 
-        # This should not crash, but may take time
-        # We're just ensuring it doesn't raise an exception
+        mock_strategy = MagicMock()
+        mock_strategy_instance = mock_strategy.return_value
+        mock_strategy_instance.validate_params.return_value = []
+        mock_strategy_instance.run.return_value = {'results': [], 'totals': {}}
+        mock_get_strategy.return_value = mock_strategy
+
+        # No upstream I/O: the 100-symbol request must flow through the handler
+        # and return a result dict without crashing.
         result = handle_run_backtest(body)
-        # Either returns error or processes (depending on mocking)
         assert isinstance(result, dict)
+        mock_strategy_instance.run.assert_called_once()
+        assert mock_strategy_instance.run.call_args[0][0] == symbols
 
 
 class TestBacktestDataFormatting:

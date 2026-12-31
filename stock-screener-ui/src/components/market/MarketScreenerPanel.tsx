@@ -3485,7 +3485,12 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                         rows={filteredRows()}
                         overallRows={overallRows()}
                         hasActiveFilters={hasActiveFilters()}
-                        onSymbolClick={(symbol) => selectAndOpen(symbol, visExchangeBySymbol().get(symbol))}
+                        onSymbolClick={(symbol) =>
+                          selectAndOpen(
+                            symbol,
+                            currency() === "USD" ? "usa" : visExchangeBySymbol().get(symbol),
+                          )
+                        }
                         currency={currency()}
                         sizeBy={sizeBy()}
                         onSizeByChange={setSizeBy}

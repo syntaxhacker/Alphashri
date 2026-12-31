@@ -6,8 +6,10 @@ precedent (open).
 """
 from __future__ import annotations
 
+import anyio
 import asyncio
 import dataclasses
+import functools
 import hashlib
 import importlib
 import json
@@ -2728,8 +2730,9 @@ async def _fetch_chart_frame(symbol: str, timeframe: str, fetch_kwargs: dict):
     backed-off retry. A budget of 0 (or less) disables the cap.
     """
     def call():
-        return run_in_threadpool(
-            candles.fetch_for_timeframe, symbol, timeframe, **fetch_kwargs
+        return anyio.to_thread.run_sync(
+            functools.partial(candles.fetch_for_timeframe, symbol, timeframe, **fetch_kwargs),
+            abandon_on_cancel=True,
         )
 
     budget = _CHART_FETCH_TIMEOUT_SEC

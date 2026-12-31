@@ -17,6 +17,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from api.abnormal_radar.config import THRESHOLDS as ABNORMAL_THRESHOLDS
+
 from .detectors import (
     CONSTITUENT_MOVE_COOLDOWN_SEC,
     CONSTITUENT_MOVE_DEFAULT_SEVERITY,
@@ -443,6 +445,158 @@ EVENT_TYPES: tuple[EventType, ...] = (
         ),
         thresholds={
             "dedupe_window_sec": 300,
+        },
+    ),
+    # Abnormal-radar event types (pure evidence classifiers; descriptive only).
+    EventType(
+        id="abnormal_circuit_lock",
+        label="Abnormal circuit lock",
+        entity_kind="symbol",
+        default_enabled=True,
+        default_severity="critical",
+        description=(
+            "Cash equity price sits at the exchange circuit limit with "
+            "corroborating absolute day change and queue context; derived "
+            "from snapshot evidence, not an exchange confirmation."
+        ),
+        thresholds={
+            "min_abs_change_pct": ABNORMAL_THRESHOLDS["MIN_ABS_CHANGE_PCT"],
+            "circuit_price_tolerance_pct": ABNORMAL_THRESHOLDS["CIRCUIT_PRICE_TOLERANCE_PCT"],
+            "severe_drop_pct": ABNORMAL_THRESHOLDS["CIRCUIT_LOCK_SEVERE_DROP_PCT"],
+            "critical_drop_pct": ABNORMAL_THRESHOLDS["CIRCUIT_LOCK_CRITICAL_DROP_PCT"],
+        },
+    ),
+    EventType(
+        id="abnormal_queue_imbalance",
+        label="Abnormal queue imbalance",
+        entity_kind="symbol",
+        default_enabled=True,
+        default_severity="high",
+        description=(
+            "Resting cash order-book queue is skewed past the calibrated share "
+            "and average-minute-volume ratios while absolute day change clears "
+            "the abnormal gate; describes cash book state, not derivative positioning."
+        ),
+        thresholds={
+            "min_abs_change_pct": ABNORMAL_THRESHOLDS["MIN_ABS_CHANGE_PCT"],
+            "min_rel_volume": ABNORMAL_THRESHOLDS["MIN_REL_VOLUME"],
+            "max_buy_share_ratio": ABNORMAL_THRESHOLDS["MAX_BUY_SHARE_RATIO"],
+            "min_queue_vs_avg_min_vol": ABNORMAL_THRESHOLDS["MIN_QUEUE_VS_AVG_MIN_VOL"],
+            "min_queue_shares": ABNORMAL_THRESHOLDS["MIN_QUEUE_SHARES"],
+            "queue_critical_shares": ABNORMAL_THRESHOLDS["QUEUE_CRITICAL_SHARES"],
+            "queue_high_share_ratio": ABNORMAL_THRESHOLDS["QUEUE_HIGH_SHARE_RATIO"],
+        },
+    ),
+    EventType(
+        id="abnormal_vwap_dislocation",
+        label="Abnormal VWAP dislocation",
+        entity_kind="symbol",
+        default_enabled=True,
+        default_severity="high",
+        description=(
+            "Price is dislocated below VWAP beyond the calibrated percentage "
+            "threshold with absolute day change clearing the abnormal gate; "
+            "dislocation magnitude tiers the severity."
+        ),
+        thresholds={
+            "min_abs_change_pct": ABNORMAL_THRESHOLDS["MIN_ABS_CHANGE_PCT"],
+            "min_vwap_dislocation_pct": ABNORMAL_THRESHOLDS["MIN_VWAP_DISLOCATION_PCT"],
+            "vwap_critical_multiple": ABNORMAL_THRESHOLDS["VWAP_CRITICAL_MULTIPLE"],
+        },
+    ),
+    EventType(
+        id="abnormal_circuit_steps",
+        label="Abnormal circuit steps",
+        entity_kind="symbol",
+        default_enabled=True,
+        default_severity="critical",
+        description=(
+            "Sequential flat one-minute price plateaus align with calibrated "
+            "circuit bands after a drop from the previous close; plateaus are "
+            "consistent with lower bands, not confirmed exchange circuit limits."
+        ),
+        thresholds={
+            "min_abs_change_pct": ABNORMAL_THRESHOLDS["MIN_ABS_CHANGE_PCT"],
+            "min_circuit_steps": ABNORMAL_THRESHOLDS["MIN_CIRCUIT_STEPS"],
+            "circuit_band_pcts": ABNORMAL_THRESHOLDS["CIRCUIT_BAND_PCTS"],
+            "step_flat_range_pct": ABNORMAL_THRESHOLDS["STEP_FLAT_RANGE_PCT"],
+            "step_cluster_tol_pct": ABNORMAL_THRESHOLDS["STEP_CLUSTER_TOL_PCT"],
+            "step_min_gap_pct": ABNORMAL_THRESHOLDS["STEP_MIN_GAP_PCT"],
+            "step_min_drop_from_prev_close_pct": ABNORMAL_THRESHOLDS[
+                "STEP_MIN_DROP_FROM_PREV_CLOSE_PCT"
+            ],
+            "step_critical_count": ABNORMAL_THRESHOLDS["STEP_CRITICAL_COUNT"],
+        },
+    ),
+    EventType(
+        id="abnormal_fno_debut",
+        label="Abnormal F&O debut",
+        entity_kind="symbol",
+        default_enabled=True,
+        default_severity="high",
+        description=(
+            "First-session derivatives contract with zero prior open interest; "
+            "all open interest is fresh, not pre-existing short buildup."
+        ),
+        thresholds={
+            "min_abs_change_pct": ABNORMAL_THRESHOLDS["MIN_ABS_CHANGE_PCT"],
+            "lot_size_fno": ABNORMAL_THRESHOLDS["LOT_SIZE_FNO"],
+            "min_rel_volume": ABNORMAL_THRESHOLDS["MIN_REL_VOLUME"],
+        },
+    ),
+    EventType(
+        id="abnormal_put_one_sided",
+        label="Abnormal put one-sided quotes",
+        entity_kind="symbol",
+        default_enabled=True,
+        default_severity="high",
+        description=(
+            "Multiple put strikes carry bid-only or zero-ask quotes with "
+            "elevated bid lots and last-traded-price multiples; an absent ask "
+            "quote does not confirm an option circuit lock."
+        ),
+        thresholds={
+            "min_pe_strikes": ABNORMAL_THRESHOLDS["MIN_PE_STRIKES"],
+            "min_pe_bid_lots": ABNORMAL_THRESHOLDS["MIN_PE_BID_LOTS"],
+            "min_pe_ltp_multiple": ABNORMAL_THRESHOLDS["MIN_PE_LTP_MULTIPLE"],
+            "pe_zero_ask_tolerance": ABNORMAL_THRESHOLDS["PE_ZERO_ASK_TOLERANCE"],
+            "pe_onesided_critical_strikes": ABNORMAL_THRESHOLDS[
+                "PE_ONESIDED_CRITICAL_STRIKES"
+            ],
+        },
+    ),
+    EventType(
+        id="abnormal_call_write_wall",
+        label="Abnormal call OI wall",
+        entity_kind="symbol",
+        default_enabled=True,
+        default_severity="high",
+        description=(
+            "Call open interest at a strike exceeds the calibrated ratio over "
+            "neighbouring strikes with enough resting lots; resting OI does not "
+            "confirm writer identity."
+        ),
+        thresholds={
+            "ce_oi_wall_ratio": ABNORMAL_THRESHOLDS["CE_OI_WALL_RATIO"],
+            "min_ce_wall_oi_lots": ABNORMAL_THRESHOLDS["MIN_CE_WALL_OI_LOTS"],
+        },
+    ),
+    EventType(
+        id="abnormal_bearish_oi_flow",
+        label="Abnormal bearish OI flow",
+        entity_kind="symbol",
+        default_enabled=True,
+        default_severity="high",
+        description=(
+            "Bearish-initiated option flow dominates the calibrated lean "
+            "percentage and notional threshold on the observed chain; reflects "
+            "recorded flow, not a directional instruction."
+        ),
+        thresholds={
+            "min_bearish_lean_pct": ABNORMAL_THRESHOLDS["MIN_BEARISH_LEAN_PCT"],
+            "bearish_initiated_critical_cr": ABNORMAL_THRESHOLDS[
+                "BEARISH_INITIATED_CRITICAL_CR"
+            ],
         },
     ),
 )

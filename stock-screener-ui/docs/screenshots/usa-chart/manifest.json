@@ -1,0 +1,26 @@
+{
+  "feature": "usa-chart",
+  "route": "/chart/NET?market=usa",
+  "head": "b2b9cf2886a10412eb93047e5d296e4e1355ae53",
+  "viewports": [1600],
+  "sha256": {
+    "usa-chart-loaded-1600.png": "051fc5fecba717760e432690e80635040572fffc6c64e24bde23af6017f42d8f",
+    "usa-chart-themes-1600.png": "3745d30c8698079bcef8d886ec8d4e649c4fa2da5b19fe7c58659431500476e4"
+  },
+  "states": [
+    {
+      "id": "usa-chart-loaded",
+      "covers": "NET 1D USA chart with 252 Yahoo candles, YAHOO / DELAYED badge, candlestick + volume panels, ABCD overlay and visible price axis at 1600x1000 dark theme.",
+      "files": {
+        "1600": "usa-chart-loaded-1600.png"
+      }
+    },
+    {
+      "id": "usa-chart-themes",
+      "covers": "USA universe Themes view (/screener/market?view=vis&vis=themes&universe=us) with Cybersecurity selected and NET shown among the 11 members at 1600x1000 dark theme.",
+      "files": {
+        "1600": "usa-chart-themes-1600.png"
+      }
+    }
+  ]
+}

@@ -29,7 +29,7 @@ import pandas as pd
 import pytest
 
 from chart_patterns import features as F
-from chart_patterns.local_wm import _quality_key, scan_local_wm
+from chart_patterns.local_wm import QUALITY_TIERS, _quality_key, quality_tier_for, scan_local_wm
 
 IST = "Asia/Kolkata"
 START = pd.Timestamp("2026-12-01 00:00", tz=IST)
@@ -448,3 +448,68 @@ def test_pair_prefilter_never_drops_an_event(monkeypatch):
     )
     slow = lw.scan_local_wm(df, "60m", min_span=6)
     assert fast == slow
+
+
+@pytest.mark.parametrize(
+    "score,wick_dominated,grade,tier,meaning",
+    [
+        (100, False, "A+", "PLATINUM", "tight, symmetric, clean-wick"),
+        (90, False, "A+", "PLATINUM", "tight, symmetric, clean-wick"),
+        (89, False, "A", "GOLD", "strong geometry"),
+        (80, False, "A", "GOLD", "strong geometry"),
+        (79, False, "B", "STANDARD", "clean tradable structure"),
+        (65, False, "B", "STANDARD", "clean tradable structure"),
+        (64, False, "C", "WEAK", "loose/marginal"),
+        (50, False, "C", "WEAK", "loose/marginal"),
+        (49, False, "D", "REJECT", "wick-dominated or poor geometry"),
+        (94, True, "D", "REJECT", "wick-dominated or poor geometry"),
+        (90, True, "D", "REJECT", "wick-dominated or poor geometry"),
+    ],
+)
+def test_quality_tier_for_thresholds_and_wick_override(score, wick_dominated, grade, tier, meaning):
+    got = quality_tier_for(score, wick_dominated)
+    expected_score = min(score, 49) if wick_dominated else score
+    assert got == {
+        "quality_score": expected_score,
+        "quality_grade": grade,
+        "quality_tier": tier,
+        "quality_label": meaning,
+        "quality_badge": f"{tier} · {expected_score}/100 ({grade})",
+    }
+    assert QUALITY_TIERS[grade] == {
+        "tier": tier, "meaning": meaning,
+        "min_score": 90 if grade == "A+" else 80 if grade == "A"
+        else 65 if grade == "B" else 50 if grade == "C" else 0,
+    }
+
+
+def test_quality_tier_matches_grade_on_all_records():
+    seen = set()
+    for tf in TFS:
+        for r in _after_start(_scan(tf, **IMPROVED)):
+            spec = QUALITY_TIERS[r["quality_grade"]]
+            assert r["quality_tier"] == spec["tier"], r["quality_grade"]
+            assert r["quality_label"] == spec["meaning"], r["quality_grade"]
+            assert quality_tier_for(r["quality_raw_score"], r["wick_dominated"]) == {
+                "quality_score": r["quality_score"],
+                "quality_grade": r["quality_grade"],
+                "quality_tier": r["quality_tier"],
+                "quality_label": r["quality_label"],
+                "quality_badge": (
+                    f"{r['quality_tier']} · {r['quality_score']}/100 ({r['quality_grade']})"
+                ),
+            }
+            seen.add(r["quality_grade"])
+    assert seen
+
+
+def test_wick_dominated_records_are_reject():
+    wick = [
+        r for tf in TFS for r in _after_start(_scan(tf, **IMPROVED))
+        if r["wick_dominated"]
+    ]
+    assert wick
+    for r in wick:
+        assert r["quality_grade"] == "D"
+        assert r["quality_tier"] == "REJECT"
+        assert r["quality_score"] <= 49

@@ -60,6 +60,8 @@ def mock_paper_trader():
     trader.daily_pnl = 0.0
     trader.daily_trades = 0
     trader.user_id = 1
+    trader.strategy_id = 7
+    trader.strategy_name = "ORB Conservative"
 
     def get_portfolio_status():
         return {
@@ -84,7 +86,8 @@ def mock_paper_trader():
     def get_positions():
         return list(trader.positions.values())
 
-    def place_order(symbol, side, quantity, price, stop_loss, take_profit):
+    def place_order(symbol, side, quantity, price, stop_loss, take_profit,
+                    strategy_id=None, strategy_name=None):
         from trading.paper_trader import PaperOrder, OrderSide, OrderStatus
         trader._order_counter += 1
         order = PaperOrder(
@@ -117,6 +120,8 @@ def mock_paper_trader():
                 take_profit=take_profit,
                 entry_time=datetime.now(),
                 current_price=price,
+                strategy_id=trader.strategy_id if strategy_id is None else strategy_id,
+                strategy_name=trader.strategy_name if strategy_name is None else strategy_name,
             )
         trader.cash -= (price * quantity)
         trader.margin_used += (price * quantity)
@@ -355,6 +360,13 @@ def client(app):
     return TestClient(app)
 
 
+@pytest.fixture
+def isolated_session_factory(test_engine):
+    """Real in-memory SQLite session factory; never touches the ambient file DB."""
+    from sqlalchemy.orm import sessionmaker
+    return sessionmaker(bind=test_engine, autocommit=False, autoflush=False)
+
+
 
 class TestPortfolioManagement:
     """Tests for portfolio endpoints."""
@@ -526,6 +538,110 @@ class TestOrderManagement:
         assert data["price"] == 2500.0
         assert "status" in data
 
+    def test_place_order_without_strategy_id_keeps_default(self, client, mock_paper_trader):
+        """Omitting strategy_id leaves the trader's default strategy attribution intact."""
+        with patch.object(mock_paper_trader, "place_order", wraps=mock_paper_trader.place_order) as spy:
+            response = client.post("/api/paper/order", json={
+                "symbol": "RELIANCE",
+                "side": "BUY",
+                "quantity": 100,
+                "price": 2500.0,
+                "stop_loss": 2475.0,
+                "take_profit": 2575.0,
+            })
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["strategy_id"] == 7
+        assert data["strategy_name"] == "ORB Conservative"
+        pos = mock_paper_trader.positions["RELIANCE"]
+        assert pos.strategy_id == 7
+        assert pos.strategy_name == "ORB Conservative"
+        assert "strategy_id" not in spy.call_args.kwargs
+        assert "strategy_name" not in spy.call_args.kwargs
+
+    @pytest.mark.parametrize("strategy_id", [
+        "00c13ada-1106-48b5-bd2d-a203c8cf27c6",
+        24,
+        "24",
+    ])
+    def test_place_order_resolves_registered_strategy(
+        self, client, mock_paper_trader, strategy_id
+    ):
+        """A registered strategy UUID/internal id tags the position and response with its DB name."""
+        config = MagicMock()
+        config.id = 24
+        config.uuid = "00c13ada-1106-48b5-bd2d-a203c8cf27c6"
+        config.name = "WM Structural 1m/5m (Causal)"
+        config.strategy_type = "WM_STRUCTURAL"
+        mock_db = MagicMock()
+        mock_db.__enter__.return_value.query.return_value.filter.return_value.first.return_value = config
+
+        with patch("db.database.SessionLocal", return_value=mock_db), \
+             patch.object(mock_paper_trader, "place_order", wraps=mock_paper_trader.place_order) as spy:
+            response = client.post("/api/paper/order", json={
+                "symbol": "RELIANCE",
+                "side": "BUY",
+                "quantity": 100,
+                "price": 2500.0,
+                "stop_loss": 2475.0,
+                "take_profit": 2575.0,
+                "strategy_id": strategy_id,
+            })
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["strategy_id"] == 24
+        assert data["strategy_name"] == "WM Structural 1m/5m (Causal)"
+        pos = mock_paper_trader.positions["RELIANCE"]
+        assert pos.strategy_id == 24
+        assert pos.strategy_name == "WM Structural 1m/5m (Causal)"
+        assert spy.call_args.kwargs["strategy_id"] == 24
+        assert spy.call_args.kwargs["strategy_name"] == "WM Structural 1m/5m (Causal)"
+
+    @pytest.mark.parametrize("strategy_id", [
+        "00000000-0000-0000-0000-000000000000",
+        999999,
+        "not-a-strategy",
+    ])
+    def test_place_order_unknown_strategy_id_returns_422(self, client, strategy_id):
+        """Unknown or invalid strategy_id is rejected before any order is placed."""
+        mock_db = MagicMock()
+        mock_db.__enter__.return_value.query.return_value.filter.return_value.first.return_value = None
+
+        with patch("db.database.SessionLocal", return_value=mock_db):
+            response = client.post("/api/paper/order", json={
+                "symbol": "RELIANCE",
+                "side": "BUY",
+                "quantity": 100,
+                "price": 2500.0,
+                "stop_loss": 2475.0,
+                "take_profit": 2575.0,
+                "strategy_id": strategy_id,
+            })
+
+        assert response.status_code == 422
+        assert "Unknown strategy_id" in str(response.json()["detail"])
+
+    def test_place_order_explicit_strategy_name_without_id(self, client, mock_paper_trader):
+        """An explicit strategy_name without an id is passed through without inventing an id."""
+        with patch.object(mock_paper_trader, "place_order", wraps=mock_paper_trader.place_order) as spy:
+            response = client.post("/api/paper/order", json={
+                "symbol": "RELIANCE",
+                "side": "BUY",
+                "quantity": 100,
+                "price": 2500.0,
+                "stop_loss": 2475.0,
+                "take_profit": 2575.0,
+                "strategy_name": "Custom Desk",
+            })
+
+        assert response.status_code == 200
+        assert response.json()["strategy_name"] == "Custom Desk"
+        assert response.json()["strategy_id"] == 7
+        assert "strategy_id" not in spy.call_args.kwargs
+        assert spy.call_args.kwargs["strategy_name"] == "Custom Desk"
+
     def test_place_sell_order(self, client, mock_paper_trader):
         """Test POST /api/paper/order for SELL."""
         order_data = {
@@ -631,7 +747,7 @@ class TestOrderManagement:
         """Make the mock trader return a CANCELLED order like the real engine can."""
         from trading.paper_trader import PaperOrder, OrderStatus
 
-        def cancelled(symbol, side, quantity, price, stop_loss, take_profit):
+        def cancelled(symbol, side, quantity, price, stop_loss, take_profit, **kwargs):
             return PaperOrder(
                 order_id="ORD-CANCELLED",
                 symbol=symbol,
@@ -781,7 +897,7 @@ class TestOrderManagement:
         assert "may still be open" in detail["message"]
         assert "refresh" in detail["message"].lower()
 
-    def test_close_position(self, client, mock_paper_trader, mock_journal):
+    def test_close_position(self, client, mock_paper_trader, mock_journal, isolated_session_factory):
         """Test POST /api/paper/close."""
         from trading.paper_trader import PaperPosition, OrderSide
 
@@ -803,7 +919,8 @@ class TestOrderManagement:
             "reason": "MANUAL",
         }
 
-        response = client.post("/api/paper/close", json=close_data)
+        with patch("db.database.SessionLocal", isolated_session_factory):
+            response = client.post("/api/paper/close", json=close_data)
 
         assert response.status_code == 200
         data = response.json()
@@ -812,6 +929,200 @@ class TestOrderManagement:
         assert "pnl" in data
         assert "net_pnl" in data
         assert data["exit_reason"] == "MANUAL"
+
+    def test_in_memory_close_persists_trade_row_with_real_premiums(
+        self, client, mock_paper_trader, isolated_session_factory
+    ):
+        """An in-memory PaperTrader close must land in Trade History with real premiums."""
+        from config import IST
+        from db.models import Trade as TradeModel
+        from trading.paper_trader import OrderSide, PaperPosition
+
+        entry_time = datetime(2026, 12, 30, 17, 36, 29, 385764, tzinfo=IST)
+        mock_paper_trader.positions.clear()
+        mock_paper_trader.positions["NIFTY25000CE"] = PaperPosition(
+            symbol="NIFTY25000CE",
+            side=OrderSide.BUY,
+            quantity=65,
+            entry_price=225.90,
+            stop_loss=219.63,
+            take_profit=244.71,
+            entry_time=entry_time,
+            current_price=224.55,
+            peak_price=225.90,
+            low_price=224.55,
+            strategy_id=24,
+            strategy_name="WM Structural 1m/5m (Causal)",
+        )
+
+        from backtest.costs import calculate_trading_costs
+        expected_costs = calculate_trading_costs(225.90, 224.55, 65, "LONG")["total_costs"]
+        expected_pnl = round((224.55 - 225.90) * 65, 2)
+
+        def _close_with_costs(symbol, exit_price, exit_reason):
+            trade = original_close(symbol, exit_price, exit_reason)
+            # Mirror PaperTrader.close_position, which computes costs via its
+            # config (sourced from backtest.costs constants).
+            trade.costs = expected_costs
+            trade.net_pnl = round(trade.pnl - expected_costs, 2)
+            trade.peak_price = 225.90
+            trade.low_price = 224.55
+            return trade
+
+        original_close = mock_paper_trader.close_position
+        real_session = isolated_session_factory()
+        spy = MagicMock(wraps=real_session)
+        try:
+            with patch("db.database.SessionLocal", return_value=spy), \
+                 patch.object(mock_paper_trader, "close_position", side_effect=_close_with_costs):
+                response = client.post(
+                    "/api/paper/close",
+                    json={"symbol": "NIFTY25000CE", "exit_price": 224.55, "reason": "MANUAL"},
+                )
+        finally:
+            real_session.close()
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["pnl"] == pytest.approx(expected_pnl, abs=0.01)
+        assert payload["net_pnl"] == pytest.approx(round(expected_pnl - expected_costs, 2), abs=0.01)
+        spy.add.assert_called_once()
+        spy.commit.assert_called_once()
+
+        with isolated_session_factory() as db:
+            rows = db.query(TradeModel).all()
+            assert len(rows) == 1
+            row = rows[0]
+            assert row.user_id == 1
+            assert row.strategy_id == 24
+            assert row.strategy_name == "WM Structural 1m/5m (Causal)"
+            assert row.symbol == "NIFTY25000CE"
+            assert row.side == "BUY"
+            assert row.quantity == 65
+            assert row.entry_price == 225.90
+            assert row.exit_price == 224.55
+            assert row.entry_time == entry_time
+            assert row.exit_time is not None
+            assert row.exit_time.tzinfo is not None
+            assert row.stop_loss == 219.63
+            assert row.take_profit == 244.71
+            assert row.pnl == expected_pnl
+            assert row.pnl_pct == round((224.55 - 225.90) / 225.90 * 100, 2)
+            assert row.costs == expected_costs
+            assert row.net_pnl == round(expected_pnl - expected_costs, 2)
+            assert row.exit_reason == "MANUAL_CLOSE"
+            assert "224.55" in (row.reason or "")
+            assert row.peak_price == 225.90
+            assert row.low_price == 224.55
+            assert row.source == "live"
+            assert row.is_test is False
+
+    def test_in_memory_close_is_duplicate_safe(
+        self, client, mock_paper_trader, isolated_session_factory
+    ):
+        """An already-booked trade_id (or entry identity) never writes a second row."""
+        from config import IST
+        from db.models import Trade as TradeModel
+        from trading.paper_trader import OrderSide, PaperPosition
+
+        entry_time = datetime(2026, 12, 30, 17, 36, 29, 385764, tzinfo=IST)
+
+        def _seed_position():
+            mock_paper_trader.positions.clear()
+            mock_paper_trader.positions["NIFTY25100PE"] = PaperPosition(
+                symbol="NIFTY25100PE",
+                side=OrderSide.BUY,
+                quantity=65,
+                entry_price=139.85,
+                stop_loss=129.45,
+                take_profit=171.04,
+                entry_time=entry_time,
+                strategy_id=24,
+                strategy_name="WM Structural 1m/5m (Causal)",
+            )
+
+        def _close():
+            return client.post(
+                "/api/paper/close",
+                json={"symbol": "NIFTY25100PE", "exit_price": 138.50, "reason": "MANUAL"},
+            )
+
+        # Same numeric trade id as the in-memory PaperTrade ("TRD-1" -> 1).
+        with isolated_session_factory() as db:
+            db.add(TradeModel(
+                id=1, user_id=1, strategy_id=24,
+                strategy_name="WM Structural 1m/5m (Causal)",
+                symbol="NIFTY25100PE", side="BUY", quantity=65,
+                entry_price=139.85, exit_price=138.50, entry_time=entry_time,
+                exit_time=datetime.now(IST), pnl=-87.75, pnl_pct=-0.97,
+                costs=0.0, net_pnl=-87.75, exit_reason="MANUAL_CLOSE",
+                source="live", is_test=False,
+            ))
+            db.commit()
+        _seed_position()
+        with patch("db.database.SessionLocal", isolated_session_factory):
+            assert _close().status_code == 200
+        with isolated_session_factory() as db:
+            assert db.query(TradeModel).count() == 1
+
+        # Same natural key with a different trade id must also stay single.
+        with isolated_session_factory() as db:
+            db.query(TradeModel).delete()
+            db.add(TradeModel(
+                id=50, user_id=1, strategy_id=24,
+                strategy_name="WM Structural 1m/5m (Causal)",
+                symbol="NIFTY25100PE", side="BUY", quantity=65,
+                entry_price=139.85, exit_price=138.50, entry_time=entry_time,
+                exit_time=datetime.now(IST), pnl=-87.75, pnl_pct=-0.97,
+                costs=0.0, net_pnl=-87.75, exit_reason="MANUAL_CLOSE",
+                source="live", is_test=False,
+            ))
+            db.commit()
+        _seed_position()
+        with patch("db.database.SessionLocal", isolated_session_factory):
+            assert _close().status_code == 200
+        with isolated_session_factory() as db:
+            assert db.query(TradeModel).count() == 1
+            assert db.query(TradeModel).one().id == 50
+
+    def test_close_db_fallback_still_books_one_trade(
+        self, client, mock_paper_trader, isolated_session_factory
+    ):
+        """Bot-managed DB positions still close through the fallback path."""
+        from config import IST
+        from db.models import Position as PositionModel, Trade as TradeModel
+
+        mock_paper_trader.positions.clear()
+        with isolated_session_factory() as db:
+            db.add(PositionModel(
+                user_id=1, bot_id=1, strategy_id=24,
+                strategy_name="WM Structural 1m/5m (Causal)",
+                symbol="SENSEX81500CE", side="BUY", quantity=20,
+                entry_price=360.85,
+                entry_time=datetime(2026, 12, 30, 17, 36, 29, 393204, tzinfo=IST),
+                stop_loss=333.65, take_profit=442.45,
+                peak_price=360.85, low_price=355.75,
+            ))
+            db.commit()
+
+        with patch("db.database.SessionLocal", isolated_session_factory), \
+             patch("api.paper.orders._get_market_price", return_value=None):
+            response = client.post(
+                "/api/paper/close",
+                json={"symbol": "SENSEX81500CE", "exit_price": 355.75, "reason": "MANUAL"},
+            )
+
+        assert response.status_code == 200
+        assert response.json()["pnl"] == -102.0
+        assert response.json()["exit_reason"] == "MANUAL_CLOSE"
+        with isolated_session_factory() as db:
+            assert db.query(PositionModel).count() == 0
+            trade = db.query(TradeModel).one()
+            assert trade.entry_price == 360.85
+            assert trade.exit_price == 355.75
+            assert trade.strategy_id == 24
+            assert trade.strategy_name == "WM Structural 1m/5m (Causal)"
+            assert trade.net_pnl == round(-102.0 - trade.costs, 2)
 
     def test_close_nonexistent_position(self, client, mock_paper_trader, test_engine):
         """Test POST /api/paper/close for non-existent position."""
@@ -980,7 +1291,7 @@ class TestOrderManagement:
             shutil.rmtree(cmd_dir, ignore_errors=True)
             legacy_path.unlink(missing_ok=True)
 
-    def test_close_position_exit_reason_eod(self, client, mock_paper_trader, mock_journal):
+    def test_close_position_exit_reason_eod(self, client, mock_paper_trader, mock_journal, isolated_session_factory):
         """Test POST /api/paper/close with EOD exit reason."""
         from trading.paper_trader import PaperPosition, OrderSide
 
@@ -995,17 +1306,18 @@ class TestOrderManagement:
             current_price=2520.0,
         )
 
-        response = client.post("/api/paper/close", json={
-            "symbol": "RELIANCE",
-            "exit_price": 2550.0,
-            "reason": "EOD",
-        })
+        with patch("db.database.SessionLocal", isolated_session_factory):
+            response = client.post("/api/paper/close", json={
+                "symbol": "RELIANCE",
+                "exit_price": 2550.0,
+                "reason": "EOD",
+            })
 
         assert response.status_code == 200
         data = response.json()
         assert data["exit_reason"] == "EOD"
 
-    def test_close_position_exit_reason_invalid(self, client, mock_paper_trader, mock_journal):
+    def test_close_position_exit_reason_invalid(self, client, mock_paper_trader, mock_journal, isolated_session_factory):
         """Test POST /api/paper/close with invalid exit reason (defaults to MANUAL)."""
         from trading.paper_trader import PaperPosition, OrderSide
 
@@ -1020,11 +1332,12 @@ class TestOrderManagement:
             current_price=2520.0,
         )
 
-        response = client.post("/api/paper/close", json={
-            "symbol": "RELIANCE",
-            "exit_price": 2550.0,
-            "reason": "INVALID_REASON",
-        })
+        with patch("db.database.SessionLocal", isolated_session_factory):
+            response = client.post("/api/paper/close", json={
+                "symbol": "RELIANCE",
+                "exit_price": 2550.0,
+                "reason": "INVALID_REASON",
+            })
 
         assert response.status_code == 200
         data = response.json()

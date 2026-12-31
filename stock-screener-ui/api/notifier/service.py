@@ -3194,6 +3194,45 @@ def _evaluate_pattern_trigger_crosses(
 
 
 # --------------------------------------------------------------------------- #
+# Abnormal-radar Tier-0 shortlist (pure; reuse this tick's snapshot rows only)
+# --------------------------------------------------------------------------- #
+_ABNORMAL_PREFILTER_PREFIX = "abnormal_prefilter:"
+
+
+def _abnormal_tier0_candidates(rows: Any) -> list[dict[str, Any]]:
+    """Shortlist abnormal symbols from snapshot rows using ``change`` only.
+
+    Pure adapter: no clock, DB or upstream calls. Repeats across ticks are
+    deduped by the caller via the ``abnormal_prefilter:<symbol>`` state keys,
+    so this shortlist never enters ``emit_candidates`` or the shared breaker.
+    """
+    from api.abnormal_radar.config import THRESHOLDS as _abnormal_thresholds
+
+    gate = float(_abnormal_thresholds["MIN_ABS_CHANGE_PCT"])
+    shortlist: list[dict[str, Any]] = []
+    for row in rows or []:
+        if not isinstance(row, Mapping):
+            continue
+        symbol = str(row.get("symbol") or "").strip().upper()
+        if not symbol:
+            continue
+        change = _watch_finite(row.get("change"))
+        if change is None or abs(change) < gate:
+            continue
+        shortlist.append(
+            {
+                "event_type": "abnormal_tier0",
+                "entity_kind": "symbol",
+                "entity_id": symbol,
+                "symbol": symbol,
+                "change": change,
+                "dedupe_key": f"{_ABNORMAL_PREFILTER_PREFIX}{symbol}",
+            }
+        )
+    return shortlist
+
+
+# --------------------------------------------------------------------------- #
 # Ticks
 # --------------------------------------------------------------------------- #
 def tick_snapshot_detectors(
@@ -3254,6 +3293,7 @@ def tick_snapshot_detectors(
         "watch_load_failed": False,
         "pattern_trigger_candidates": 0,
         "pattern_trigger_evaluated": 0,
+        "abnormal_prefilter": [],
     }
     # Resolve (and validate) the tick's universe parameters once. An unknown
     # universe is a clean skip here — never a per-sector detector exception
@@ -3396,7 +3436,7 @@ def tick_snapshot_detectors(
     # pattern states when the global limbs run): the row loop then serves
     # get/put from memory, and replay persists the changed rows with one
     # flush instead of a PK get + flush per key.
-    state_prefixes = ["symbol:", "watch:"]
+    state_prefixes = ["symbol:", "watch:", _ABNORMAL_PREFILTER_PREFIX]
     if run_globals:
         state_prefixes.append("sector:")
         if params.key == "india":
@@ -3606,6 +3646,28 @@ def tick_snapshot_detectors(
             pattern_trigger_candidates, pattern_trigger_evaluated = [], 0
         candidates.extend(pattern_trigger_candidates)
 
+    # Tier-0 abnormal shortlist: own store namespace, no new upstream calls,
+    # and deliberately excluded from emit_candidates / breaker / dedupe.
+    abnormal_shortlist: list[dict] = []
+    try:
+        for cand in _abnormal_tier0_candidates(rows):
+            key = cand["dedupe_key"]
+            prev = store.get(key, now=now_ist)
+            if (
+                isinstance(prev, Mapping)
+                and _watch_finite(prev.get("change")) == cand["change"]
+            ):
+                continue
+            store.put(
+                key,
+                {"change": cand["change"], "seen_at": now_ist.isoformat()},
+                expires_at=expires,
+            )
+            abnormal_shortlist.append(cand)
+    except Exception:
+        logger.warning("notifier abnormal Tier-0 prefilter failed", exc_info=True)
+        abnormal_shortlist = []
+
     emit_candidates = watch_candidates + candidates
     # Watch emit/suppress accounting mirrors _emit_candidates' breaker walk
     # (watch-first order) so the summary can attribute both counts exactly.
@@ -3709,6 +3771,7 @@ def tick_snapshot_detectors(
             "watch_load_failed": watch_load_failed,
             "pattern_trigger_candidates": len(pattern_trigger_candidates),
             "pattern_trigger_evaluated": pattern_trigger_evaluated,
+            "abnormal_prefilter": abnormal_shortlist,
         }
     )
     return summary
