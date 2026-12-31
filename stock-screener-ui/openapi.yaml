@@ -9747,6 +9747,44 @@ paths:
       summary: Stream Watch
       tags:
       - chart-patterns
+  /api/chart/depth/{symbol}:
+    get:
+      operationId: get_chart_depth_api_chart_depth__symbol__get
+      parameters:
+      - in: path
+        name: symbol
+        required: true
+        schema:
+          title: Symbol
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Chart Depth Api Chart Depth  Symbol  Get
+                type: object
+          description: Successful Response
+        '400':
+          description: Invalid or non-NSE symbol.
+        '401':
+          description: Authentication required.
+        '404':
+          description: NSE_EQ instrument key unresolved.
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+        '503':
+          description: Upstream market data unavailable.
+      security:
+      - bearerAuth: []
+      summary: Live 5-level NSE order-book depth for a symbol
+      tags:
+      - chart
   /api/chart/preview/{symbol}:
     get:
       operationId: get_chart_preview_api_chart_preview__symbol__get
