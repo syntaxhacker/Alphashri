@@ -410,7 +410,7 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
           aria-hidden="true"
           class="flex h-[16px] shrink-0 items-center justify-end border-b border-fin-border bg-fin-surface px-2 text-ui-micro text-fin-text-muted"
         >
-          {atEnd() ? "← Older" : "Scroll →"}
+          {atEnd() ? (props.scrollHints?.end ?? "← Older") : (props.scrollHints?.start ?? "Scroll →")}
         </div>
       </Show>
       <Show when={props.error && props.data.length > 0}>

@@ -284,3 +284,87 @@ def test_retired_locked_variation_cleanup_list_keeps_only_ema_losers():
         "EMA 9/21 C04+ (1:2)",
         "EMA 9/21 LongHold 1D (1:2)",
     )
+
+
+def test_locked_52w_swing_variations_reference_swing_defaults():
+    from trading.week52.swing_defaults import HighSwingDefaults, LowOptionsSwingDefaults
+
+    strategies = _by_name(_module_list("STRATEGIES"))
+    high = HighSwingDefaults()
+    low = LowOptionsSwingDefaults()
+
+    assert high.lock_name in strategies and low.lock_name in strategies
+    high_row = strategies[high.lock_name]
+    low_row = strategies[low.lock_name]
+
+    assert high_row["strategy_type"] == "52W_CHASER"
+    assert json.loads(high_row["params_json"]) == high.lock_params()
+    high_params = json.loads(high_row["params_json"])
+    assert (high_params["days"], high_params["timeframe"]) == (2190, 1440)
+    assert high_params["enable_swing_gates"] is True
+    for token in ("RESEARCH-ONLY", "NOT DEPLOYABLE", "-0.145%", "8,234",
+                  "SL-first", "+0.790%", "-0.112%", "+0.801%", "9,729", "17.8%",
+                  "0.20pp", "+2.484%", "NOT implemented", "-0.6668%",
+                  "dist_low_pct>=100", "vol_ratio20>=1.5", "gap_pct>=0.5",
+                  "volume[t-20:t-1]", "turnover20>=10000000",
+                  "100*(open[t]-close[t-1])/close[t-1]", "NIFTY50"):
+        assert token in high_row["description"]
+    assert "within 0.5%" not in high_row["description"]
+    assert "+0.808%" not in high_row["description"]
+    assert high_params["overnight_gap_pct_min"] == 0.5
+    assert high_params["turnover20_min_inr"] == 10_000_000.0
+    assert "gap_pct_max" not in high_params
+    assert "EMA_CROSS" != high_row["strategy_type"]
+
+    assert low_row["strategy_type"] == "WEEK52_LOW_OPTIONS"
+    assert json.loads(low_row["params_json"]) == low.lock_params()
+    low_params = json.loads(low_row["params_json"])
+    assert (low_params["days"], low_params["timeframe"]) == (2190, 1440)
+    assert low_params["proxy"] is True and low_params["options_only"] is True
+    assert low_params["pe_continuation_rejected"] is True
+    desc = low_row["description"].lower()
+    assert "proxy, not a filled option backtest" in desc
+    assert "0 expired keys" in desc
+    assert "pe continuation rejected" in desc
+    for token in ("6,874", "46.94%", "55%", "2.463", "80 trades", "6,174", "7,063"):
+        assert token in low_row["description"]
+
+
+def test_locked_52w_swing_variations_seeded_in_db_and_absent_from_bot_allocations(tmp_path, monkeypatch):
+    from db.database import Base
+    from db.models import StrategyConfig
+    from scripts import seed_qa_data
+    from trading.week52.swing_defaults import HighSwingDefaults, LowOptionsSwingDefaults
+
+    engine = sa.create_engine(f"sqlite:///{tmp_path / 'swing_seed.db'}")
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(seed_qa_data, "SessionLocal", sessionmaker(bind=engine))
+    monkeypatch.setattr(seed_qa_data, "print_summary", lambda *args: None)
+    allocations = []
+
+    class DummyBot:
+        id = 1
+
+    def capture_bot(db, strategies, user_id, bot_name="Multi-Strategy QA Bot"):
+        allocations.append(set(strategies))
+        return DummyBot()
+
+    monkeypatch.setattr(seed_qa_data, "create_bot", capture_bot)
+    seed_qa_data.seed_qa_data()
+
+    db = seed_qa_data.SessionLocal()
+    try:
+        for defaults in (HighSwingDefaults(), LowOptionsSwingDefaults()):
+            row = db.query(StrategyConfig).filter_by(name=defaults.lock_name, is_template=False).one()
+            assert row.strategy_type == defaults.strategy_type
+            assert json.loads(row.params_json) == defaults.lock_params()
+            assert all(defaults.lock_name not in names for names in allocations)
+            assert db.query(StrategyConfig).filter_by(name=defaults.lock_name).count() == 1
+        # Re-seeding is idempotent and never resurrects retired losers.
+        seed_qa_data.seed_qa_data()
+        assert db.query(StrategyConfig).filter(
+            StrategyConfig.name.in_(RETIRED_VARIATION_NAMES)
+        ).count() == 0
+    finally:
+        db.close()
+        engine.dispose()

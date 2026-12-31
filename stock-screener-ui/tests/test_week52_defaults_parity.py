@@ -21,6 +21,7 @@ from trading.week52.defaults import (
     ChaserDefaults,
     TargetDefaults,
 )
+from trading.week52.swing_defaults import HighSwingDefaults
 from trading.week52_chaser_signals import Week52ChaserSignalGenerator
 from trading.week52_target_signals import Week52TargetSignalGenerator
 from backtest.adapters.week52_chaser import _resolve_params as resolve_chaser_params
@@ -175,8 +176,12 @@ class TestLiveGeneratorDefaults:
 class TestBacktestDefaults:
     def test_candle_adapter_defaults(self):
         assert (
-            _params_get_defaults(resolve_chaser_params, {"ChaserDefaults": ChaserDefaults})
+            _params_get_defaults(
+                resolve_chaser_params,
+                {"ChaserDefaults": ChaserDefaults, "HighSwingDefaults": HighSwingDefaults},
+            )
             == CHASER_BACKTEST_DEFAULTS
+            | {"enable_swing_gates": HighSwingDefaults.enable_swing_gates}
         )
         assert (
             _params_get_defaults(
