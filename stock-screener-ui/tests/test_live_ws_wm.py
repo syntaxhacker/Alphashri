@@ -948,7 +948,7 @@ def test_multi_tf_resample_and_5m_pre_alert(engine, workdir, monkeypatch):
         {"open": c5, "high": [25142.0] * 22, "low": [25138.0] * 22,
          "close": c5, "volume": [1000.0] * 22}, index=idx5,
     )
-    f5.iloc[4, f5.columns.get_loc("high")] = 25150.50
+    f5.iloc[10, f5.columns.get_loc("high")] = 25150.50
     f5.iloc[12, f5.columns.get_loc("low")] = 25132.90
     f5.iloc[16, f5.columns.get_loc("high")] = 25147.85
     f5.iloc[19, f5.columns.get_loc("low")] = 25134.00
@@ -975,8 +975,8 @@ def test_shape_from_rec_pins_caption_neckline_to_drawn_p():
     outer = "low" if rec.kind == "W" else "high"
     assert shape["b1_y"] == pytest.approx(float(frame[outer].iloc[rec.i1]))
     assert shape["b2_y"] == pytest.approx(float(frame[outer].iloc[rec.i2]))
-    # L leg stays compact: near B1 and at most 3x the W/M depth.
-    assert shape["l"] >= rec.i1 - 6
+    # L leg stays compact: <=15 real minutes before B1 and <=3x W/M depth.
+    assert (frame.index[rec.i1] - frame.index[shape["l"]]).total_seconds() <= 900
     assert abs(shape["l_y"] - shape["b1_y"]) <= 3.0 * float(rec.depth) + 1e-9
 
 

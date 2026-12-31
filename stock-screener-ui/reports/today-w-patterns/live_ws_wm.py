@@ -226,21 +226,18 @@ def _shape_from_rec(
     p_y = float(rec.neckline)
     tol = NECK_TOL_ATR * (_last_atr(frame) or 0.0)
     # L must be a NEARBY reversal extreme, not the start of a long rally:
-    # <=6 causal bars before B1 and a leg <=3x the W/M depth. Otherwise
-    # omit the L leg so the chart stays a simple compact W/M.
-    lead = min(6, max(3, i2 - i1))
-    start = max(0, i1 - lead)
-    prior = frame[prior_col].iloc[start:i1]
+    # <=15 real minutes before B1 (same geometry across 1m/5m/15m) and a
+    # leg <=3x the W/M depth. Otherwise omit L so the chart stays compact.
     l_idx, l_y = i1, b1_y
-    if not prior.empty:
-        seq = list(prior.items())[::-1]  # nearest bar to B1 first
-        for k, v in seq:
-            v = float(v)
-            beyond = (v > p_y + tol) if up else (v < p_y - tol)
-            short_leg = abs(v - b1_y) <= 3.0 * max(float(rec.depth), 1e-9)
-            if beyond and short_leg:
-                l_idx, l_y = int(frame.index.get_loc(k)), v
-                break
+    for k in range(i1 - 1, max(-1, i1 - 16), -1):
+        if (frame.index[i1] - frame.index[k]).total_seconds() > 900:
+            break
+        v = float(frame[prior_col].iloc[k])
+        beyond = (v > p_y + tol) if up else (v < p_y - tol)
+        short_leg = abs(v - b1_y) <= 3.0 * max(float(rec.depth), 1e-9)
+        if beyond and short_leg:
+            l_idx, l_y = k, v
+            break
     return {
         "l": l_idx, "b1": i1, "p": ip, "b2": i2, "r": int(decision_idx),
         "l_y": l_y, "b1_y": b1_y, "p_y": p_y, "b2_y": b2_y, "r_y": float(r_y),
@@ -356,12 +353,12 @@ def detect_pre_formation(
         middle = highs if kind == "W" else lows
         prior = highs if kind == "W" else lows
         for ai, (i1, v1) in enumerate(outer):
-            before = [(i, v) for i, v in prior if i < i1]
-            if not before:
-                continue
-            li, l0 = (max(before, key=lambda x: x[1]) if kind == "W"
-                      else min(before, key=lambda x: x[1]))
-            prior_leg = (l0 - v1) if kind == "W" else (v1 - l0)
+            near_prior = sorted(
+                [(i, v) for i, v in prior
+                 if i < i1
+                 and (window.index[i1] - window.index[i]).total_seconds() <= 900],
+                key=lambda x: -x[0],
+            )
             for i2, v2 in outer[ai + 1:]:
                 if i2 - i1 < 3:
                     continue
@@ -378,9 +375,14 @@ def detect_pre_formation(
                     # (M), and the incoming leg into B1 is at least the W/M
                     # depth. Otherwise P is a new trend extreme, not a neckline.
                     neck_tol = NECK_TOL_ATR * atr
-                    if ((l0 <= p + neck_tol) if kind == "W" else (l0 >= p - neck_tol)):
-                        continue
-                    if prior_leg < depth:
+                    li, l0 = None, None
+                    for i, v in near_prior:
+                        beyond = (v > p + neck_tol) if kind == "W" else (v < p - neck_tol)
+                        leg = (v - v1) if kind == "W" else (v1 - v)
+                        if beyond and leg >= depth and leg <= 3.0 * depth:
+                            li, l0 = i, v
+                            break
+                    if li is None:
                         continue
                     if abs(v1 - v2) > PRE_SIM_TOL * depth:
                         continue
