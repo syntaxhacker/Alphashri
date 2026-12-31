@@ -273,7 +273,7 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
     xs = np.arange(len(vis))
     o, h, l, c = (vis[k].to_numpy(float) for k in ('open', 'high', 'low', 'close'))
 
-    fig, ax = plt.subplots(figsize=(13.2, 5.2), dpi=125, facecolor=BG)
+    fig, ax = plt.subplots(figsize=(12.4, 5.4), dpi=125, facecolor=BG)
     ax.set_facecolor(PANEL)
     step = max(float(np.nanmax(h) - np.nanmin(l)) * 0.004, 1e-6)
     for i, x in enumerate(xs):
@@ -291,7 +291,6 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
             transform=ax.transAxes, color=MUTED, fontsize=7,
             va='top', ha='right', zorder=9)
 
-    pad = max(float(np.nanmax(h) - np.nanmin(l)) * 0.04, step * 4)
     label_box = dict(fc=PANEL, ec='none', alpha=0.92, pad=1.0)
     py: list[float] = []
     if shape is not None:
@@ -340,8 +339,12 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
         ax.scatter([len(vis) - 1], [val], s=22, marker='o', color=col,
                    edgecolors=BG, linewidths=0.5, zorder=6, clip_on=False)
 
-    y_vals = list(h) + list(l) + py + [v for _, v, _, _ in levels]
-    ylo, yhi = min(y_vals) - pad * 3.5, max(y_vals) + pad * 3.5
+    # Y-limits follow the candles + W/M polyline only: outcome markers in the
+    # right margin must not squash candle height. Tight 2% vertical padding.
+    y_vals = list(h) + list(l) + py
+    price_span = max(max(y_vals) - min(y_vals), step * 10)
+    pad = price_span * 0.02
+    ylo, yhi = min(y_vals) - pad, max(y_vals) + pad
     ax.set_ylim(ylo, yhi)
     ax.set_xlim(-0.8, len(vis) - 0.2)
 

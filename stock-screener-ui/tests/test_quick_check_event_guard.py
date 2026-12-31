@@ -299,7 +299,7 @@ def test_last_hours_and_telegram_charts_wiring_dedupe_and_v3_caption(monkeypatch
     assert len(calls) == 1
     assert calls[0][0] is row and calls[0][1] is frames["MNQ=F|1m"]
     caption = calls[0][2]
-    assert "*W · MNQ=F 1m · A+*" in caption and "`PLATINUM 92`" in caption
+    assert "*W · MNQ=F 1m · A+*" in caption and "`A+ 92`" in caption
     assert "────────────────────" in caption and "_Advisory · no orders_" in caption
     assert "REAL ₹" not in caption and "REAL PREMIUM UNAVAILABLE" not in caption
     for clutter in ("Δ", "IV", "OI", "S/R"):

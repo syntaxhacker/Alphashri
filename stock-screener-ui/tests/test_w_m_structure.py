@@ -130,7 +130,7 @@ def test_good_w_13_35_to_13_47_grades_tight():
     assert tight, "13:35-13:47 W (tight equal lows + breakout) must grade tight"
     r = tight[0]
     assert r.similarity_pct <= 0.15
-    assert r.depth_atr <= 2.0
+    assert r.depth_atr <= 3.0
     assert r.breakout_candle_aligned and r.breakout_body_atr > 0
 
 

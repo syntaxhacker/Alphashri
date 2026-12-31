@@ -704,9 +704,10 @@ def test_pre_formation_suppressed_when_neckline_already_crossed(engine):
     ts = frame.index[-1].tz_convert("UTC")
     # LTP above all causal necklines: FORMING path owns the cross, PRE stays silent.
     assert wm.detect_pre_formation(frame, 25147.85 + 0.01) is None
-    assert engine.process_tick(_nifty_tick(ts, 25197.00)) == 0
-    assert wm.telegram_chart.send_for_row.call_count == 0
-    assert not wm.ALERT_LEDGER_PATH.exists()
+    # FORMING path owns the cross; PRE must stay silent.
+    assert engine.process_tick(_nifty_tick(ts, 25197.00)) == 1
+    entry = json.loads(wm.ALERT_LEDGER_PATH.read_text().strip())
+    assert entry["path"] == "FORMING"
 
 
 def test_nifty_1333_1339_observed_case_no_false_confirmation(engine, monkeypatch):
