@@ -96,14 +96,24 @@ def _depth_levels(rows: Any) -> list[dict]:
     return levels
 
 
+_CIRCUIT_TOLERANCE_ABS = 0.01
+_CIRCUIT_TOLERANCE_REL = 1e-6
+_CIRCUIT_TOLERANCE_CAP = 0.02  # below half a ₹0.05 NSE cash tick
+
+
+def _circuit_tolerance(limit: float) -> float:
+    return min(_CIRCUIT_TOLERANCE_CAP, max(_CIRCUIT_TOLERANCE_ABS, limit * _CIRCUIT_TOLERANCE_REL))
+
+
 def _circuit_status(ltp: float, lower: float | None, upper: float | None) -> str:
     if lower is None and upper is None:
         return "unknown"
     # A single served limit can still confirm a lock (F&O often sends only one);
     # a 0.0 limit means "not applicable", not a lockable price.
-    if ltp > 0 and lower is not None and lower > 0 and ltp <= lower:
+    # Upstox sends float32-rounded limits, so allow sub-tick slack on both sides.
+    if ltp > 0 and lower is not None and lower > 0 and ltp <= lower + _circuit_tolerance(lower):
         return "lower"
-    if ltp > 0 and upper is not None and upper > 0 and ltp >= upper:
+    if ltp > 0 and upper is not None and upper > 0 and ltp >= upper - _circuit_tolerance(upper):
         return "upper"
     if lower is None or upper is None:
         return "unknown"
@@ -204,35 +214,50 @@ def batch_keys(keys: Iterable[str], size: int = MAX_BATCH_SIZE) -> list[list[str
 _UNSET = object()
 _rate_limiter: Any = _UNSET
 _rate_limiter_lock = threading.Lock()
+_consumer_rate_limiters: dict[str, Any] = {}
 
 
-def _get_rate_limiter() -> Any:
-    """Lazy shared limiter under the ``abnormal`` consumer slice."""
-    global _rate_limiter
-    if _rate_limiter is _UNSET:
-        with _rate_limiter_lock:
-            if _rate_limiter is _UNSET:
-                try:
-                    from upstox_trader.rate_limiter import UpstoxRateLimiter
-
-                    _rate_limiter = UpstoxRateLimiter(consumer=RATE_LIMIT_CONSUMER)
-                except Exception as exc:
-                    logger.debug("abnormal quote rate limiter unavailable (fail-open): %s", exc)
-                    _rate_limiter = None
-    return _rate_limiter
-
-
-def _acquire_rate_limit() -> None:
+def _make_rate_limiter(consumer: str) -> Any:
     try:
-        limiter = _get_rate_limiter()
+        from upstox_trader.rate_limiter import UpstoxRateLimiter
+
+        return UpstoxRateLimiter(consumer=consumer)
+    except Exception as exc:
+        logger.debug("%s quote rate limiter unavailable (fail-open): %s", consumer, exc)
+        return None
+
+
+def _get_rate_limiter(consumer: str = RATE_LIMIT_CONSUMER) -> Any:
+    """Lazy shared limiter for the caller's consumer slice."""
+    global _rate_limiter
+    if consumer == RATE_LIMIT_CONSUMER:
+        if _rate_limiter is _UNSET:
+            with _rate_limiter_lock:
+                if _rate_limiter is _UNSET:
+                    _rate_limiter = _make_rate_limiter(consumer)
+        return _rate_limiter
+    with _rate_limiter_lock:
+        limiter = _consumer_rate_limiters.get(consumer, _UNSET)
+        if limiter is _UNSET:
+            limiter = _make_rate_limiter(consumer)
+            _consumer_rate_limiters[consumer] = limiter
+        return limiter
+
+
+def _acquire_rate_limit(consumer: str = RATE_LIMIT_CONSUMER) -> None:
+    try:
+        limiter = _get_rate_limiter(consumer)
         if limiter is None:
             return
         if not limiter.acquire(1, RATE_ACQUIRE_TIMEOUT_SEC):
-            raise AbnormalQuoteFetchError("Upstox rate limiter denied abnormal quote request")
+            raise AbnormalQuoteFetchError(
+                f"Upstox rate limiter denied {consumer} quote request",
+                status_code=429,
+            )
     except AbnormalQuoteFetchError:
         raise
     except Exception as exc:
-        logger.debug("abnormal quote rate limiter failed (fail-open): %s", exc)
+        logger.debug("%s quote rate limiter failed (fail-open): %s", consumer, exc)
 
 
 _locks: dict[str, TrackedLock] = {}
@@ -251,9 +276,11 @@ _cache = BoundedTTLCache(
 )
 
 
-def _cache_key(sorted_keys: list[str], market_open: bool) -> str:
+def _cache_key(
+    sorted_keys: list[str], market_open: bool, consumer: str = RATE_LIMIT_CONSUMER
+) -> str:
     state = "open" if market_open else "closed"
-    return f"abnormal-quotes:{state}:" + ",".join(sorted_keys)
+    return f"abnormal-quotes:{state}:{consumer}:" + ",".join(sorted_keys)
 
 
 def clear_quote_cache() -> None:
@@ -302,12 +329,13 @@ def _normalize_batch(
 
 
 def _fetch_chunks(
-    chunks: list[list[str]], token: str, *, delayed: bool
+    chunks: list[list[str]], token: str, *, delayed: bool,
+    consumer: str = RATE_LIMIT_CONSUMER,
 ) -> dict[str, dict]:
     snapshots: dict[str, dict] = {}
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
     for chunk in chunks:
-        _acquire_rate_limit()
+        _acquire_rate_limit(consumer)
         try:
             response = requests.get(
                 QUOTES_URL,
@@ -346,22 +374,25 @@ def _fetch_chunks(
 
 
 def fetch_quote_snapshots(
-    instrument_keys: list[str], *, token: str | None = None
+    instrument_keys: list[str], *, token: str | None = None,
+    consumer: str = RATE_LIMIT_CONSUMER,
 ) -> dict[str, dict]:
     """Fetch and normalize V3 quotes for ``instrument_keys`` in <=50-key batches.
 
     Single-flight, short-TTL cache (5s while the market is open, 60s closed)
-    keyed on sorted instrument keys + session state. Upstream failures raise
-    :class:`AbnormalQuoteFetchError` and are never cached or turned into ``{}``.
+    keyed on sorted instrument keys + session state + rate-limit consumer.
+    Upstream failures raise :class:`AbnormalQuoteFetchError` and are never
+    cached or turned into ``{}``.
     """
     chunks = batch_keys(instrument_keys)
     if not chunks:
         return {}
+    consumer = str(consumer or RATE_LIMIT_CONSUMER).strip().lower() or RATE_LIMIT_CONSUMER
     market_open = bool(trading_utils.is_market_open())
     delayed = not market_open
     ttl = CACHE_TTL_OPEN_SEC if market_open else CACHE_TTL_CLOSED_SEC
     keys = [key for chunk in chunks for key in chunk]
-    cache_key = _cache_key(sorted(keys), market_open)
+    cache_key = _cache_key(sorted(keys), market_open, consumer)
 
     lock = _locks.setdefault(cache_key, TrackedLock())
     prune_locks(_locks, _CACHE_MAX, keep=(cache_key,))
@@ -370,6 +401,6 @@ def fetch_quote_snapshots(
         if entry is not None and time.monotonic() - entry["ts"] < entry["ttl"]:
             return dict(entry["data"])
         resolved_token = token if token is not None else get_upstox_token()
-        snapshots = _fetch_chunks(chunks, resolved_token, delayed=delayed)
+        snapshots = _fetch_chunks(chunks, resolved_token, delayed=delayed, consumer=consumer)
         _cache[cache_key] = {"ts": time.monotonic(), "ttl": ttl, "data": snapshots}
         return dict(snapshots)

@@ -4585,6 +4585,7 @@ _include_api("api.agri.router", "router", "agri", msg="✅ Agri API loaded at /a
 _include_api("api.backtest_routes", "router", "backtest", msg="✅ Backtest API loaded at /api/backtest", defer=True)
 
 _include_api("api.chart", "router", "chart", msg="✅ Chart API loaded at /api/chart")
+_include_api("api.chart_depth", "router", "chart depth", msg="✅ Chart depth API loaded at /api/chart/depth")
 
 _include_api("api.chart_patterns", "router", "chart patterns", msg="✅ Chart Patterns API loaded at /api/chart-patterns", defer=True)
 

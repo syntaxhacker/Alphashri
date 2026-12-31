@@ -1,7 +1,7 @@
 {
   "feature": "range52-lab",
   "route": "/screener?view=vis&vis=range52",
-  "head": "26a6069be34e2dab549ec5cb587cc5ab67aefc96",
+  "head": "75a64c62de4e59886d69dfe3d15a6769ff71f047",
   "viewports": [
     1600,
     390
