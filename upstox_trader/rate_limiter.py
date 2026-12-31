@@ -122,6 +122,12 @@ DEFAULT_CONSUMER_30MIN_CAPS = {
     "orderflow": 200,
 }
 
+# Abnormal-radar depth bursts get their own small slice outside the four
+# slices above (which sum to the global caps): a burst of depth polls must not
+# starve NIFTY's `api` reads or on-demand `options` reports.
+ABNORMAL_CONSUMER_MINUTE_CAP = 5
+ABNORMAL_CONSUMER_30MIN_CAP = 100  # override with UPSTOX_RL_CAP30_ABNORMAL
+
 # Entry-point markers for process-role autodetect (basename of sys.argv[0]).
 _ROLE_MARKERS = (
     ("runner_cli", "bot"),
@@ -185,6 +191,8 @@ def resolve_consumer_cap(consumer) -> int:
             return value
     except (TypeError, ValueError):
         pass
+    if name == "abnormal":
+        return ABNORMAL_CONSUMER_MINUTE_CAP
     return DEFAULT_CONSUMER_CAPS.get(name, GLOBAL_PER_MINUTE)
 
 
@@ -253,7 +261,10 @@ def resolve_consumer_30min_cap(consumer) -> int:
                     "default 30-min cap for consumer %r",
                     CONSUMER_30MIN_CAP_ENV_PREFIX, name.upper(), raw, name)
     if candidate is None:
-        candidate = DEFAULT_CONSUMER_30MIN_CAPS.get(name, global_cap)
+        if name == "abnormal":
+            candidate = ABNORMAL_CONSUMER_30MIN_CAP
+        else:
+            candidate = DEFAULT_CONSUMER_30MIN_CAPS.get(name, global_cap)
     if candidate > global_cap:
         logger.warning(
             "30-min cap for consumer %r (%s) exceeds global cap (%s); "

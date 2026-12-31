@@ -1,0 +1,133 @@
+{
+  "captured_at_ist": "2026-12-30T13:51:42.707+05:30",
+  "symbol": "CUPID",
+  "session_date": "2026-12-30",
+  "quote": {
+    "instrument_key": "NSE_EQ|INE509F01029",
+    "symbol": "CUPID",
+    "ltp": 273.0,
+    "prev_close": 379.3,
+    "open": 379.8,
+    "high": 381.85,
+    "low": 273.0,
+    "close": 273.0,
+    "volume": 29512317,
+    "vwap": 336.93,
+    "net_change": -106.3,
+    "change_pct": -28.03,
+    "lower_circuit_limit": 273.0,
+    "upper_circuit_limit": 349.05,
+    "circuit_status": "lower",
+    "total_buy_quantity": 0.0,
+    "total_sell_quantity": 12582329.0,
+    "buy_levels": [
+      {"price": 0.0, "quantity": 0, "orders": 0},
+      {"price": 0.0, "quantity": 0, "orders": 0},
+      {"price": 0.0, "quantity": 0, "orders": 0},
+      {"price": 0.0, "quantity": 0, "orders": 0},
+      {"price": 0.0, "quantity": 0, "orders": 0}
+    ],
+    "sell_levels": [
+      {"price": 273.0, "quantity": 8543377, "orders": 9657},
+      {"price": 273.05, "quantity": 1500000, "orders": 412},
+      {"price": 273.1, "quantity": 1000000, "orders": 288},
+      {"price": 273.15, "quantity": 800000, "orders": 231},
+      {"price": 273.2, "quantity": 738952, "orders": 205}
+    ],
+    "best_bid_qty": 0,
+    "best_ask_qty": 8543377,
+    "oi": 0.0,
+    "previous_oi": 0.0,
+    "year_high": 475.0,
+    "year_low": 67.42,
+    "cas_eligible": true,
+    "indicative_imbalance_quantity_total": -12582329.0,
+    "as_of": "2026-12-30T13:51:42.707+05:30",
+    "source": "upstox_v3_quotes",
+    "latency_seconds": null,
+    "delayed": false
+  },
+  "futures": {
+    "instrument_key": "NSE_FO|59222",
+    "symbol": "CUPID",
+    "ltp": 274.5,
+    "prev_close": 381.35,
+    "open": null,
+    "high": null,
+    "low": null,
+    "close": 274.5,
+    "volume": 7174800,
+    "vwap": null,
+    "net_change": -106.85,
+    "change_pct": -28.02,
+    "lower_circuit_limit": 274.5,
+    "upper_circuit_limit": null,
+    "circuit_status": "lower",
+    "total_buy_quantity": 0.0,
+    "total_sell_quantity": 2970000.0,
+    "buy_levels": [],
+    "sell_levels": [],
+    "best_bid_qty": 0,
+    "best_ask_qty": 2970000.0,
+    "oi": 4647600.0,
+    "previous_oi": 0.0,
+    "year_high": null,
+    "year_low": null,
+    "cas_eligible": false,
+    "indicative_imbalance_quantity_total": -2970000.0,
+    "as_of": "2026-12-30T13:51:42.707+05:30",
+    "source": "upstox_v3_quotes",
+    "latency_seconds": null,
+    "delayed": false
+  },
+  "candles_1m": [
+    ["2026-12-30T09:15:00+05:30", 379.8, 381.85, 368.75, 371.65, 1109508, 0],
+    ["2026-12-30T09:58:00+05:30", 345.55, 345.75, 341.4, 341.4, 681523, 0],
+    ["2026-12-30T10:11:00+05:30", 322.4, 322.4, 322.4, 322.4, 344080, 0],
+    ["2026-12-30T10:33:00+05:30", 303.4, 303.4, 303.4, 303.4, 192672, 0],
+    ["2026-12-30T11:14:00+05:30", 292.0, 292.0, 292.0, 292.0, 704351, 0],
+    ["2026-12-30T12:00:00+05:30", 280.6, 280.6, 280.6, 280.6, 33965, 0],
+    ["2026-12-30T12:48:00+05:30", 280.6, 280.6, 273.0, 273.0, 40938, 0],
+    ["2026-12-30T12:49:00+05:30", 273.0, 273.0, 273.0, 273.0, 18522, 0],
+    ["2026-12-30T12:50:00+05:30", 273.0, 273.0, 273.0, 273.0, 12480, 0],
+    ["2026-12-30T12:51:00+05:30", 273.0, 273.0, 273.0, 273.0, 9634, 0],
+    ["2026-12-30T12:52:00+05:30", 273.0, 273.0, 273.0, 273.0, 21040, 0],
+    ["2026-12-30T12:53:00+05:30", 273.0, 273.0, 273.0, 273.0, 7420, 0],
+    ["2026-12-30T12:54:00+05:30", 273.0, 273.0, 273.0, 273.0, 15320, 0],
+    ["2026-12-30T12:55:00+05:30", 273.0, 273.0, 273.0, 273.0, 11200, 0],
+    ["2026-12-30T12:56:00+05:30", 273.0, 273.0, 273.0, 273.0, 8890, 0],
+    ["2026-12-30T12:57:00+05:30", 273.0, 273.0, 273.0, 273.0, 6040, 0],
+    ["2026-12-30T12:58:00+05:30", 273.0, 273.0, 273.0, 273.0, 13750, 0]
+  ],
+  "chain_expiry": "2027-01-25",
+  "chain_rows": [
+    {
+      "strike": 320.0,
+      "ce": {"ltp": 12.65, "close_price": 66.35, "oi": 2037600, "volume": 5838000, "bid_qty": 4800, "ask_qty": 1200, "bid_price": 12.6, "ask_price": 12.7},
+      "pe": {"ltp": 88.7, "close_price": 5.35, "oi": 1317600, "volume": 8647200, "bid_qty": 232800, "ask_qty": 0, "bid_price": 88.7, "ask_price": 0.0}
+    },
+    {
+      "strike": 340.0,
+      "ce": {"oi": 964800},
+      "pe": {"ltp": 95.4, "close_price": 10.05, "oi": 1563600, "bid_qty": 265200, "ask_qty": 0, "bid_price": 95.4, "ask_price": 0.0}
+    },
+    {
+      "strike": 350.0,
+      "ce": {"oi": 1783200},
+      "pe": {"ltp": 102.85, "close_price": 10.0, "oi": 1244400, "bid_qty": 290400, "ask_qty": 0, "bid_price": 102.85, "ask_price": 0.0}
+    },
+    {
+      "strike": 400.0,
+      "ce": {"ltp": 3.35, "close_price": 55.0, "oi": 2372400, "volume": 8504400, "bid_qty": 9600, "ask_qty": 4800, "bid_price": 3.3, "ask_price": 3.35},
+      "pe": {"oi": 36000, "bid_qty": 57600, "ask_qty": 0, "bid_price": 0.05, "ask_price": 0.0}
+    }
+  ],
+  "positioning": {
+    "verdict": "bearish",
+    "initiated_cr": -147.36,
+    "lean_pct": 100.0,
+    "biggest_move": {"strike": 340.0, "side": "PE"}
+  },
+  "benchmark_change_pct": 0.64,
+  "benchmark_label": "NIFTY 50 (+161 pts / 25,436)"
+}

@@ -14,7 +14,7 @@ reuse the same geometry instead of copying it:
 * the enrichment stage (``enrich``) picks the local outer anchor L (nearest
   neckline close-crossing bar, else the last bar beyond the neckline), the
   right extreme R, and computes the leg envelope, compactness and Inverse-W
-  outer M-symmetry gates plus the geometry-only quality grade. The
+  outer M-symmetry gates plus the geometry-only quality grade/tier. The
   post-confirmation hold is reported as a causal quality flag (breakout
   clearance at the confirmation close), never as a gate: the bar after
   confirmation is not known when the record is emitted.
@@ -37,9 +37,37 @@ from . import features as F
 from .detectors.common import get_swings
 from .detectors.reversal import _min_depth_floor
 
-__all__ = ["scan_local_wm", "_quality_key"]
+__all__ = ["scan_local_wm", "_quality_key", "QUALITY_TIERS", "quality_tier_for"]
 
 IST = ZoneInfo("Asia/Kolkata")
+
+# Single-source registry for the geometry-only quality classification.
+# ``quality_grade`` is kept for pinned tests/API/DB consumers; ``quality_tier``
+# names what the score actually measures and ``quality_label`` explains it.
+QUALITY_TIERS = {
+    "A+": {"tier": "PLATINUM", "meaning": "tight, symmetric, clean-wick", "min_score": 90},
+    "A": {"tier": "GOLD", "meaning": "strong geometry", "min_score": 80},
+    "B": {"tier": "STANDARD", "meaning": "clean tradable structure", "min_score": 65},
+    "C": {"tier": "WEAK", "meaning": "loose/marginal", "min_score": 50},
+    "D": {"tier": "REJECT", "meaning": "wick-dominated or poor geometry", "min_score": 0},
+}
+
+
+def quality_tier_for(score: int, wick_dominated: bool = False) -> dict:
+    """Map a geometry score and wick override to the grade/tier fields."""
+    q_score = min(int(score), 49) if wick_dominated else int(score)
+    grade = "D" if wick_dominated else next(
+        (g for g, spec in QUALITY_TIERS.items() if q_score >= spec["min_score"]), "D"
+    )
+    spec = QUALITY_TIERS[grade]
+    return {
+        "quality_score": q_score,
+        "quality_grade": grade,
+        "quality_tier": spec["tier"],
+        "quality_label": spec["meaning"],
+        "quality_badge": f"{spec['tier']} · {q_score}/100 ({grade})",
+    }
+
 
 # Scanner constants, mirrored from the report scanner (which mirrors
 # chart_patterns.detectors.reversal).
@@ -946,13 +974,7 @@ def _enrich_one(
                     + 0.15 * _wick_sc)
     _q_raw_score = int(round(max(0.0, min(100.0, _q_raw))))
     _wick_dom = bool(_avg_wick >= 0.40 and _max_wick >= 0.65)
-    if _wick_dom:
-        _q_score = min(_q_raw_score, 49)
-        _q_grade = "D"
-    else:
-        _q_score = _q_raw_score
-        _q_grade = ("A+" if _q_score >= 90 else "A" if _q_score >= 80
-                    else "B" if _q_score >= 65 else "C" if _q_score >= 50 else "D")
+    _qt = quality_tier_for(_q_raw_score, _wick_dom)
 
     idx = df.index
     return {
@@ -1001,8 +1023,10 @@ def _enrich_one(
         "post_hold_pass": bool(_post_hold),
         "envelope_pass": bool(_envelope_pass),
         "chart_gate_pass": bool(_chart_gate_pass),
-        "quality_score": int(_q_score),
-        "quality_grade": _q_grade,
+        "quality_score": int(_qt["quality_score"]),
+        "quality_grade": _qt["quality_grade"],
+        "quality_tier": _qt["quality_tier"],
+        "quality_label": _qt["quality_label"],
         "quality_raw_score": int(_q_raw_score),
         "avg_wick": round(float(_avg_wick), 3),
         "max_wick": round(float(_max_wick), 3),

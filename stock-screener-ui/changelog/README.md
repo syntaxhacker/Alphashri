@@ -4,7 +4,9 @@ One file per day: `changelog/YYYY-MM-DD.md`. Newest day first.
 
 ## Index
 
-- [2026-12-29](./2026-12-29.md) — USA charts use yfinance instead of Upstox (US theme clicks + paper chart endpoint)
+- [2026-12-31](./2026-12-31.md) — Chart Dock Order Book mode, `/api/chart/depth/{symbol}`, circuit-limit rounding and visual fixes
+- [2026-12-30](./2026-12-30.md) — Abnormal Radar tab, V3 batch quote fetcher, persistence/API/notifier, Tier-0 recall and expiry fixes; causal W/M live advisory, real order-book premiums, Telegram alerts and OOS research
+- [2026-12-29](./2026-12-29.md) — always-on India theme seeding + US theme taxonomy verification in setup; USA themes live on the Theme board; USA charts use yfinance instead of Upstox (US theme clicks + paper chart endpoint)
 - [2026-12-25](./2026-12-25.md) — causal portfolio backtest engine, 6Y horizon default, locked 6Y alpha variations, PR #873 CI fixes
 - [2026-12-23](./2026-12-23.md) — patterns DB indexes for deduped pages and live-storage reads
 - [2026-12-20](./2026-12-20.md) — backtest/right-rail UX pass, client-readable API errors, CI/test fixes: EOD movers-band tests, broker-token patch seam, paper breakeven SQL case, MAX_SYMBOLS path, shallow-checkout base fetch, tier markers; later: pattern-stack audits/fixes, rail densification, app-wide slop sweep, unified chart inks, readable backend/UI errors

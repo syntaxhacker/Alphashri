@@ -57,6 +57,7 @@ import yfinance as yf
 from chart_patterns import features as F
 from chart_patterns.detectors.common import get_swings, mean_price, window_slice
 from chart_patterns.detectors.reversal import _min_depth_floor
+from chart_patterns.local_wm import QUALITY_TIERS, quality_tier_for
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
@@ -76,6 +77,17 @@ BG, FG, DIM = "#0D1117", "#E6EDF3", "#8B949E"
 UP, DN = "#3FB950", "#F85149"
 YEL, BLUE, TEAL = "#D29922", "#58A6FF", "#39D2C0"
 GRID = "#21262D"
+
+# Colours and display text derive from the shared quality tier registry.
+QUALITY_COLORS = dict(zip(QUALITY_TIERS, (TEAL, UP, BLUE, YEL, DN)))
+
+
+def _quality_display(e: dict) -> tuple[str, str]:
+    """Return the badge text and colour for a report event."""
+    grade = e.get("quality_grade", "C")
+    tier = e.get("quality_tier") or QUALITY_TIERS.get(grade, QUALITY_TIERS["C"])["tier"]
+    score = int(e.get("quality_score", 0))
+    return f"{tier} · {score}/100 ({grade})", QUALITY_COLORS.get(grade, YEL)
 
 plt.rcParams.update({
     "figure.facecolor": BG, "axes.facecolor": BG, "savefig.facecolor": BG,
@@ -629,13 +641,7 @@ def enrich(df: pd.DataFrame, tf: str, raw: list[dict], pivots) -> list[dict]:
                         + 0.15 * _wick_sc)
         _q_raw_score = int(round(max(0.0, min(100.0, _q_raw))))
         _wick_dom = bool(_avg_wick >= 0.40 and _max_wick >= 0.65)
-        if _wick_dom:
-            _q_score = min(_q_raw_score, 49)
-            _q_grade = "D"
-        else:
-            _q_score = _q_raw_score
-            _q_grade = ("A+" if _q_score >= 90 else "A" if _q_score >= 80
-                        else "B" if _q_score >= 65 else "C" if _q_score >= 50 else "D")
+        _qt = quality_tier_for(_q_raw_score, _wick_dom)
         rec = {
             **r,
             "conf_time": str(conf_time),
@@ -666,8 +672,10 @@ def enrich(df: pd.DataFrame, tf: str, raw: list[dict], pivots) -> list[dict]:
             "compact_gate_pass": bool(_compact),
             "max_gap_hours": round(float(_max_gap_h), 3),
             "span_bars": int(_span_bars),
-            "quality_score": int(_q_score),
-            "quality_grade": _q_grade,
+            "quality_score": int(_qt["quality_score"]),
+            "quality_grade": _qt["quality_grade"],
+            "quality_tier": _qt["quality_tier"],
+            "quality_label": _qt["quality_label"],
             "quality_raw_score": int(_q_raw_score),
             "avg_wick": round(float(_avg_wick), 3),
             "max_wick": round(float(_max_wick), 3),
@@ -1060,9 +1068,8 @@ def plot_pattern(day: str, e: dict, df: pd.DataFrame) -> str:
     )
     # Quality badge in the title strip, top-right (clear of the left-aligned
     # title text and of the legend row below it).
-    _q_grade = e.get("quality_grade", "C")
-    _q_color = {"A+": TEAL, "A": UP, "B": BLUE, "C": YEL, "D": DN}.get(_q_grade, YEL)
-    ax.text(0.995, 1.17, f"Quality {_q_grade} · {int(e.get('quality_score', 0))}/100",
+    _q_badge, _q_color = _quality_display(e)
+    ax.text(0.995, 1.17, f"Quality {_q_badge}",
             transform=ax.transAxes, ha="right", va="center", fontsize=8.5,
             fontweight="bold", color=BG, zorder=20,
             bbox=dict(boxstyle="round,pad=0.35", fc=_q_color, ec="none", alpha=1.0))
@@ -1314,11 +1321,13 @@ def main():
             r_txt, r_cls_ = fmt_r(e["outcome_r"]), r_cls(e["outcome_r"])
             def cell(time_v, price_v):
                 return f'<span class="dim">{fmt_time(time_v)}</span><br>{fmt_price(price_v)}'
+            q_badge, _ = _quality_display(e)
+            q_cls = "q" + str(e.get("quality_grade", "C")).replace("+", "plus")
             rows.append(
                 "<tr>"
                 f"<td>#{e['num']}</td><td>{e['tf']}</td>"
                 f"<td class=\"{pat_cls}\">{e['variant']}</td>"
-                f"<td><span class=\"q{str(e.get('quality_grade', 'C')).replace('+', 'plus')}\">{e.get('quality_grade', 'C')} · {int(e.get('quality_score', 0))}</span></td>"
+                f"<td><span class=\"{q_cls}\">{q_badge}</span></td>"
                 f"<td>{float(e.get('avg_wick', 0)):.2f} / {float(e.get('max_wick', 0)):.2f}</td>"
                 f"<td class=\"{'pos' if e.get('hold3_pass') is True else ('neg' if e.get('hold3_pass') is False else 'dim')}\">"
                 f"{'✓' if e.get('hold3_pass') is True else ('✗' if e.get('hold3_pass') is False else '–')}</td>"
@@ -1344,7 +1353,7 @@ def main():
             figures.append(
                 f'<figure><img loading="lazy" src="figures/{e["chart"]}" '
                 f'alt="MNQ {d} #{e["num"]} {e["tf"]} {e["variant"]} full pattern chart"/>'
-                f'<figcaption>Quality {e.get("quality_grade", "C")} ({int(e.get("quality_score", 0))}/100) · #{e["num"]} · {e["tf"]} · {e["variant"]} · full 5-point '
+                f'<figcaption>Quality {q_badge} · #{e["num"]} · {e["tf"]} · {e["variant"]} · full 5-point '
                 f'{"L → B1 → P → B2 → R" if is_w else "L → T1 → P → T2 → R"} · '
                 f'B1/T1 {fmt_time(e["b1_time"])} → P {fmt_time(e["p_time"])} → B2/T2 {fmt_time(e["b2_time"])} → '
                 f'entry {fmt_time(e["conf_time"])} @ {fmt_price(e["conf_close"])} · '
@@ -1378,7 +1387,7 @@ def main():
 • <b>Fixed 1:2 bracket plan (paper geometry only):</b> entry = confirmation close; stop = B2/T2 pivot; risk = |entry − stop|; target = entry + 2×risk for W / entry − 2×risk for Inverse W. Bars after confirmation (conf+1) through the end of that same IST calendar day are scanned for a stop touch (W low ≤ stop / Inverse W high ≥ stop) and a target touch (W high ≥ target / Inverse W low ≤ target). If both are touched on one bar the stop is assumed first (conservative). Target only = +2R, stop only = −1R, neither = open 0R. This is not realised P&amp;L and not a trade recommendation.<br>
 • <b>Charts</b> draw exactly L → B1/T1 → P → B2/T2 → R (solid zigzag); dashed = neckline, dotted yellow = 1:2 target (+2R), dashed red = B2/T2 stop (−1R), triangle = entry, X = actual exit (yellow TP, red SL; no X when open). Chart height grows dynamically with the number of plotted bars (4.7in up to 50 bars, +0.05in per extra bar, capped at 10.5in) so longer time spans are not vertically squeezed.<br>
 • <b>Display rule:</b> only compact, local structures are charted — L is the nearest neckline close-crossing bar before B1/T1 (W: first close back below P; Inverse W: first close back above P; if that bar fails the leg-envelope/compact checks, the last bar beyond P is tried instead), and for both W and Inverse W the outer leg (L to first pivot) is at most 24 bars, the first-to-second pivot span is 4–20 bars (2-bar inner legs each are the minimum), confirmation within max(12, that span)+2 bars (two-bar grace: B2/T2 needs two right bars and the scanner's confirmation horizon is max(25, 3×span)), and the whole pattern at most 48 bars from L to breakout (bar counts on that chart's timeframe, so no multi-day stretched shapes), with no gap over 4 hours between consecutive bars inside the pattern (no weekend/holiday-session breaks), and the breakout must hold on the very next bar (its close must stay within a small tolerance of the neckline — an immediate crossback back through the neckline is a failed breakout and is not charted). Inverse Ws must additionally have outer shoulders at similar price levels (within 0.35% of each other, each 2–100% of pattern depth beyond the neckline) so the drawn M is symmetric; the old 0.20% cut had no natural gap in the audited distribution, while 0.35% covers the clean cluster and still rejects clearly lopsided Ms at ≥0.418%. Every raw confirmed signal — charted or not — is in <code>events.csv</code> / <code>events.json</code> (see <code>chart_gate_pass</code>/<code>charted</code>).<br>
-• <b>Quality badge (on each chart and in the table):</b> a geometry-only score 0–100 = 100×(0.35·side_score + 0.30·tight_score + 0.10·compact_score + 0.10·outer_score + 0.15·wick_score), where side_score = min(1, min_side_frac/0.80) (paired bottom/top balance, full credit at ≥80%), tight_score = 1−min(sim%,1) (paired price tightness), compact_score = 1−span_bars/60, outer_score = 1 for W (outer-peak price symmetry is not a W requirement) or 1−min(1, outer_pct/0.5) for Inverse W (outer-trough symmetry matters for the M shape), and wick_score = 1−min(1, avg_wick/0.50) (avg pivot wick fraction 0→1, ≥0.50→0). Grades: <b>A+</b> ≥90, <b>A</b> ≥80, <b>B</b> ≥65, <b>C</b> ≥50, else <b>D</b>. Wick override: for each of the five pivot bars the extreme wick beyond the candle body is measured as a fraction of the bar range (upper wick for high pivots, lower wick for low pivots); if the average wick fraction is ≥0.40 and the maximum is ≥0.65 the pattern is wick-dominated (the pivots are mostly wick, not body) and its grade is forced to <b>D</b> with the displayed score capped at 49, regardless of the formula score (see avg_wick/max_wick/wick_dominated in events.csv). This grades only how clean the drawn shape is (similar inner pivots, compact span, bodies rather than wicks at the pivots; balanced outer shoulders for Inverse W) — it is <b>not</b> a probability of profit and not a trade recommendation.</div>"""
+• <b>Quality badge (on each chart and in the table):</b> a geometry-only score 0–100 = 100×(0.35·side_score + 0.30·tight_score + 0.10·compact_score + 0.10·outer_score + 0.15·wick_score), where side_score = min(1, min_side_frac/0.80) (paired bottom/top balance, full credit at ≥80%), tight_score = 1−min(sim%,1) (paired price tightness), compact_score = 1−span_bars/60, outer_score = 1 for W (outer-peak price symmetry is not a W requirement) or 1−min(1, outer_pct/0.5) for Inverse W (outer-trough symmetry matters for the M shape), and wick_score = 1−min(1, avg_wick/0.50) (avg pivot wick fraction 0→1, ≥0.50→0). Tiers (legacy grade → descriptive tier + meaning): <b>A+</b> ≥90 → <b>PLATINUM</b> (tight, symmetric, clean-wick), <b>A</b> ≥80 → <b>GOLD</b> (strong geometry), <b>B</b> ≥65 → <b>STANDARD</b> (clean tradable structure), <b>C</b> ≥50 → <b>WEAK</b> (loose/marginal), else <b>D</b> → <b>REJECT</b> (wick-dominated or poor geometry). Wick override: for each of the five pivot bars the extreme wick beyond the candle body is measured as a fraction of the bar range (upper wick for high pivots, lower wick for low pivots); if the average wick fraction is ≥0.40 and the maximum is ≥0.65 the pattern is wick-dominated (the pivots are mostly wick, not body) and its grade/tier is forced to <b>D / REJECT</b> with the displayed score capped at 49, regardless of the formula score (see avg_wick/max_wick/wick_dominated in events.csv). This grades only how clean the drawn shape is (similar inner pivots, compact span, bodies rather than wicks at the pivots; balanced outer shoulders for Inverse W) — it is <b>not</b> a probability of profit and not a trade recommendation.</div>"""
 
     # Worked example: the Dec 2 15m Inverse W confirming 07:30 IST (L 00:00).
     _ex_cands = [e for e in selected if e["day"] == "2026-12-02" and e["tf"] == "15m"
@@ -1423,7 +1432,8 @@ def main():
             "risk_points": e["risk_points"], "target_2r": e["target"],
             "exit_kind": e["exit_kind"], "exit_time": e["exit_time"],
             "exit_price": e["exit_price"], "outcome_r": e["outcome_r"],
-            "quality_grade": e.get("quality_grade"), "quality_score": e.get("quality_score"),
+            "quality_grade": e.get("quality_grade"), "quality_tier": e.get("quality_tier"),
+            "quality_score": e.get("quality_score"),
         })
         _charted_by_day.setdefault(e["day"], []).append(e)
     _raw_by_day: dict[str, int] = {}
@@ -1560,7 +1570,7 @@ Latest 5m bar: {latest.strftime('%Y-%m-%d %H:%M IST')} ({latest.strftime('%b %d'
 <div class="warn"><b>Complete five-point pattern shown on every chart:</b><br>
 <b>W (green):</b> L left outer peak → B1 first bottom low → P middle peak/neckline → B2 second bottom low → R right/breakout peak. The middle peak P is lower than both outer peaks L and R, B1/B2 are similar lows, and confirmation is the first close above P after B2.<br>
 <b>Inverse W (red):</b> L left outer trough → T1 first top high → P middle trough/neckline → T2 second top high → R right/breakdown trough. The middle trough P is higher than both outer troughs L and R, T1/T2 are similar tops, and confirmation is the first close below P after T2.<br>
-Only patterns with both outer peaks/troughs and complete geometry are shown. Depth must clear max(0.5×ATR, 0.2% of price) intraday; pivot confirmation is causal (B2/T2 known after two right bars); W ends upward / Inverse W ends downward. Geometry guard: the higher bottom / lower top must sit at least 55% of the pattern depth from the neckline (pair difference ≤45% of depth), and after B2/T2 price must not make a new low below B2 / high above T2 (beyond a small tolerance) before breakout. Neckline = the central pivot P (W: its high; Inverse W: its low); any other high/low inside [B1..B2]/[T1..T2] may overshoot it only by max(0.05% of mean price, 0.1×ATR), so a small wick cannot kill a valid pattern but a true spike still fails. The scanner evaluates all ordered pivot pairs, not just adjacent ones. Local outer leg: displayed L is the nearest neckline close-crossing bar before B1/T1 within the outer window (W: close back below P with high above P; Inverse W: close back above P with low below P), falling back to the last bar beyond the neckline when no crossing exists there or when the crossing bar fails the envelope/compact checks — the adjacent local outer shoulder, not a distant pivot — and no bar between L and B1/T1 may undercut B1 / exceed T1 (beyond the same small tolerance), otherwise the event is not charted (no older-pivot fallback). Confirmation horizon: the first close beyond the neckline must arrive within max(25, 3× paired span) bars after B2/T2; a later breakout is expired and does not confirm the pattern. Charting rule: both W and Inverse W must be compact local structures — outer leg ≤24 bars, first-to-second pivot span 4–20 bars (2-bar inner legs each are the minimum), confirmation ≤max(12, that span)+2 bars after the second pivot (two-bar grace: B2/T2 needs two right bars and the scanner's confirmation horizon is max(25, 3×span)), total L-to-breakout span ≤48 bars (bar counts on the chart's timeframe; see compact_gate_pass/span_bars in events.csv), and no gap over 4 hours between consecutive bars from L to confirmation (session continuity — no weekend/holiday breaks inside a charted pattern; see max_gap_hours); and the breakout must hold on the next bar (post_hold_pass: next close must stay within max(0.05% of neckline, 0.1×ATR) of the neckline on the breakout side — immediate crossbacks are failed breakouts and remain raw-only); hold3_pass additionally exports whether all of the next three closes hold the same tolerance (not a chart gate). Every deduped confirmed W passing the compact gate is charted individually (W validity rests on its inner structure — similar bottoms, middle peak P below both outer peaks, confirmed breakout). Inverse Ws additionally must pass the outer-shoulder M-symmetry gate: outer troughs at similar price levels — within 0.35% of each other (outer_pct in events.csv; the audited distribution has no natural gap at 0.20%, and 0.35% covers the clean cluster while clearly lopsided Ms at ≥0.418% are still rejected) — each 2–100% of pattern depth beyond the neckline P; raw events failing these charting gates (long/stretched structures, lopsided Inverse Ws, or a local shoulder whose leg undercuts/exceeds the first pivot) remain listed in events.csv/events.json (chart_gate_pass=false) but are not charted. Quality label: each chart/table row shows a geometry-only quality score/grade (A+ ≥90, A ≥80, B ≥65, C ≥50, else D) computed solely from min_side_frac (scaled to 0.80), sim_pct, span_bars, avg pivot wick and — for Inverse W only — outer_pct (weights and formula in “How to read this report”); patterns whose five pivot bars are wick-dominated (avg wick ≥0.40 of range and max wick ≥0.65) are forced to grade D with the displayed score capped at 49 regardless of formula score; it is not a probability of profit or a trade recommendation.</div>
+Only patterns with both outer peaks/troughs and complete geometry are shown. Depth must clear max(0.5×ATR, 0.2% of price) intraday; pivot confirmation is causal (B2/T2 known after two right bars); W ends upward / Inverse W ends downward. Geometry guard: the higher bottom / lower top must sit at least 55% of the pattern depth from the neckline (pair difference ≤45% of depth), and after B2/T2 price must not make a new low below B2 / high above T2 (beyond a small tolerance) before breakout. Neckline = the central pivot P (W: its high; Inverse W: its low); any other high/low inside [B1..B2]/[T1..T2] may overshoot it only by max(0.05% of mean price, 0.1×ATR), so a small wick cannot kill a valid pattern but a true spike still fails. The scanner evaluates all ordered pivot pairs, not just adjacent ones. Local outer leg: displayed L is the nearest neckline close-crossing bar before B1/T1 within the outer window (W: close back below P with high above P; Inverse W: close back above P with low below P), falling back to the last bar beyond the neckline when no crossing exists there or when the crossing bar fails the envelope/compact checks — the adjacent local outer shoulder, not a distant pivot — and no bar between L and B1/T1 may undercut B1 / exceed T1 (beyond the same small tolerance), otherwise the event is not charted (no older-pivot fallback). Confirmation horizon: the first close beyond the neckline must arrive within max(25, 3× paired span) bars after B2/T2; a later breakout is expired and does not confirm the pattern. Charting rule: both W and Inverse W must be compact local structures — outer leg ≤24 bars, first-to-second pivot span 4–20 bars (2-bar inner legs each are the minimum), confirmation ≤max(12, that span)+2 bars after the second pivot (two-bar grace: B2/T2 needs two right bars and the scanner's confirmation horizon is max(25, 3×span)), total L-to-breakout span ≤48 bars (bar counts on the chart's timeframe; see compact_gate_pass/span_bars in events.csv), and no gap over 4 hours between consecutive bars from L to confirmation (session continuity — no weekend/holiday breaks inside a charted pattern; see max_gap_hours); and the breakout must hold on the next bar (post_hold_pass: next close must stay within max(0.05% of neckline, 0.1×ATR) of the neckline on the breakout side — immediate crossbacks are failed breakouts and remain raw-only); hold3_pass additionally exports whether all of the next three closes hold the same tolerance (not a chart gate). Every deduped confirmed W passing the compact gate is charted individually (W validity rests on its inner structure — similar bottoms, middle peak P below both outer peaks, confirmed breakout). Inverse Ws additionally must pass the outer-shoulder M-symmetry gate: outer troughs at similar price levels — within 0.35% of each other (outer_pct in events.csv; the audited distribution has no natural gap at 0.20%, and 0.35% covers the clean cluster while clearly lopsided Ms at ≥0.418% are still rejected) — each 2–100% of pattern depth beyond the neckline P; raw events failing these charting gates (long/stretched structures, lopsided Inverse Ws, or a local shoulder whose leg undercuts/exceeds the first pivot) remain listed in events.csv/events.json (chart_gate_pass=false) but are not charted. Quality label: each chart/table row shows a geometry-only quality score/tier (PLATINUM/A+ ≥90, GOLD/A ≥80, STANDARD/B ≥65, WEAK/C ≥50, else REJECT/D) computed solely from min_side_frac (scaled to 0.80), sim_pct, span_bars, avg pivot wick and — for Inverse W only — outer_pct (weights and formula in “How to read this report”); patterns whose five pivot bars are wick-dominated (avg wick ≥0.40 of range and max wick ≥0.65) are forced to grade D with the displayed score capped at 49 regardless of formula score; it is not a probability of profit or a trade recommendation.</div>
 <div class="warn"><b>Gallery scope:</b> {len(selected)} charted full setups shown — every compact deduped confirmed W charted individually, plus every compact Inverse W passing the outer-shoulder M-symmetry gate (compact = outer leg ≤24 bars, paired span 4–20 bars, confirmation ≤max(12, span)+2 bars, total ≤48 bars, no >4h bar gap inside the pattern; a 10-bar cooldown per timeframe/direction in the scanner prefers better geometry over depth) — out of {len(all_events)} raw confirmed signals (all raw signals are in <code>events.csv</code> / <code>events.json</code>; uncharted events are flagged <code>chart_gate_pass=false</code> there). Each chart shows its own full pattern with enough left context before L and right follow-through (~4 hours) after breakout, and no other pattern lines are overlaid. “Signed +5 bars*” is the move 5 bars after breakout close in the pattern direction (+ = pump for W / dump for Inverse W); * = partial (fewer than 5 bars available). The fixed 1:2 plan uses entry = confirmation close, stop = B2/T2, target = entry ± 2×risk, scans bars after confirmation through the end of that same IST day, assumes the stop first when one bar touches both, and scores TP +2R / SL −1R / open 0R; MFE/MAE are over the next 20 bars after breakout (the coded window).</div>
 <div class="warn"><b>Research context:</b> Across the {len(selected)} displayed charted signals, +5-bar directional win rates are mixed by timeframe: W — {w_desc}; Inverse W — {iw_desc}. This gallery documents where the complete W / Inverse W geometry occurred; it is not a guarantee that every W pumps or every Inverse W dumps.</div>
 {howto_html}
@@ -1603,6 +1613,7 @@ Only patterns with both outer peaks/troughs and complete geometry are shown. Dep
             "outer_gate_pass": e.get("outer_gate_pass"),
             "compact_gate_pass": e.get("compact_gate_pass"), "span_bars": e.get("span_bars"),
             "quality_score": e.get("quality_score"), "quality_grade": e.get("quality_grade"),
+            "quality_tier": e.get("quality_tier"), "quality_label": e.get("quality_label"),
             "quality_raw_score": e.get("quality_raw_score"), "avg_wick": e.get("avg_wick"),
             "max_wick": e.get("max_wick"), "wick_dominated": e.get("wick_dominated"),
             "max_gap_hours": e.get("max_gap_hours"),

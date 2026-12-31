@@ -1,0 +1,27 @@
+{
+  "feature": "nifty-sensex-dashboard",
+  "route": "/today-w-patterns/nifty-sensex-tomorrow.html",
+  "head": "44efe24c221ede377c0b3aeb86c0e12494b15f87",
+  "theme": "night",
+  "viewports": [
+    1600
+  ],
+  "dimensions": {
+    "dashboard-1600.png": [
+      1600,
+      1000
+    ]
+  },
+  "sha256": {
+    "dashboard-1600.png": "6a2b5813e4d7aa4f72ad24882bc945cd164db26958b026e4d080b70b836ef908"
+  },
+  "states": [
+    {
+      "id": "default",
+      "files": {
+        "1600": "dashboard-1600.png"
+      },
+      "covers": "1600x1000 night-theme Dhan-like dense trading terminal: candle pane + 41-row CLOSED trade ledger with real premium status."
+    }
+  ]
+}
