@@ -9,6 +9,7 @@ import tempfile
 from collections import deque
 from pathlib import Path
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 from unittest.mock import MagicMock
 
 import pandas as pd
@@ -57,15 +58,19 @@ def synchronous_pool(monkeypatch):
 
 @pytest.fixture
 def sample_frame():
+    import math
     idx = pd.date_range('2026-12-30 09:15', periods=130, freq='1min', tz=tc.IST)
-    # Causal W shape: down to B1, up to P, down to B2, breakout above neck.
-    price = [25000.0 - 0.6 * i for i in range(25)]
-    price += [24984.0 + 0.8 * i for i in range(20)]
-    price += [25000.0 - 0.7 * i for i in range(20)]
-    price += [24986.0 + 0.9 * i for i in range(65)]
+    # Compact causal W in bars 80..105: L=80, B1=84, P=89, B2=94, R=105 breakout.
+    price = [25000.0 + 0.1 * math.sin(i) for i in range(80)]
+    price += [25002.0, 24996.0, 24990.0, 24986.0, 24984.0,
+              24988.0, 24992.0, 24996.0, 24999.0, 25001.0,
+              24998.0, 24994.0, 24990.0, 24986.0, 24984.0,
+              24987.0, 24990.0, 24993.0, 24996.0, 24999.0,
+              25002.0, 25004.0, 25005.0, 25004.0, 25006.0, 25008.0]
+    price += [25009.0 + 0.5 * i for i in range(len(idx) - len(price))]
     close = pd.Series(price[:len(idx)], index=idx, dtype=float)
-    return pd.DataFrame({'open': close - 0.2, 'high': close + 1.2,
-                         'low': close - 1.2, 'close': close, 'volume': 1000}, index=idx)
+    return pd.DataFrame({'open': close - 0.1, 'high': close + 0.8,
+                         'low': close - 0.8, 'close': close, 'volume': 1000}, index=idx)
 
 
 @pytest.fixture
@@ -75,10 +80,10 @@ def sample_row(sample_frame):
         'symbol': 'NIFTY', 'tf': '5m', 'universe': 'india', 'zone': 'IST',
         'kind': 'W', 'time': '30 Dec 2026, 11:00 AM IST / 12:30 AM ET',
         'decision_idx': dec, 'decision_ts': sample_frame.index[dec].isoformat(),
-        'quality': {'neck': 25000.0, 'conf_close': float(sample_frame['close'].iloc[dec]),
+        'quality': {'neck': 25001.0, 'conf_close': float(sample_frame['close'].iloc[dec]),
                     'score': 92, 'tier': 'A+', 'grade': 'PLATINUM'},
-        'structural': {'grade': 'EDGE', 'base': 24984.0, 'neckline': 25000.0,
-                       'depth': 16.0, 't1': 25016.0, 't2': 25024.0,
+        'structural': {'grade': 'EDGE', 'base': 24984.0, 'neckline': 25001.0,
+                       'depth': 17.0, 't1': 25018.0, 't2': 25026.0,
                        't_breakout': sample_frame.index[dec].isoformat()},
         'outcomes': {'50%@0.5R + 50%@1.5R': {
             'entry': 25000.0, 'stop': 24992.0, 'target': 25024.0,
@@ -220,26 +225,98 @@ def test_forming_vs_confirmed_badges_and_causal_pivots(sample_row, sample_frame,
     monkeypatch.setattr(matplotlib.axes.Axes, 'text', spy_text)
     monkeypatch.setattr(matplotlib.axes.Axes, 'annotate', spy_annotate)
     dec = sample_row['decision_idx']
-    piv = tc._derive_pivots(sample_row, sample_frame, dec, 'W', 25000.0)
-    l, b1, p, b2, l_y, b1_y, p_y, b2_y, r, r_y = piv
-    assert 0 <= l <= b1 < p < b2 < r == dec
+    shape = tc._compact_shape(sample_row, sample_frame, dec, 'W', 25001.0)
+    assert shape is not None
+    assert shape['l'] < shape['b1'] < shape['p'] < shape['b2'] < shape['r'] == dec
+    assert shape['span_bars'] <= tc.COMPACT_MAX_SPAN
+    assert shape['sim_pct'] <= tc.COMPACT_SIM_TOL
     assert len(sample_frame) - dec > 6  # small forward context available
 
     confirmed_png = tc.render_chart(sample_row, sample_frame, out_dir / 'confirmed.png')
     assert confirmed_png.exists()
     assert any('CONFIRMED' in t for t in texts)
     assert not any('FORMING' in t for t in texts)
-    assert any('NECKLINE' in t for t in texts)
+    assert any('P · NECK' in t for t in texts)
     assert any('B1' in t for t in texts) and any('B2' in t for t in texts)
     assert all(not re.search(r'\d{4}-\d{2}-\d{2}T', t) for t in texts)
 
     texts.clear()
-    forming = dict(sample_row, quality={'neck': 25000.0, 'conf_close': None, 'score': 71,
+    forming = dict(sample_row, quality={'neck': 25001.0, 'conf_close': None, 'score': 71,
                                         'tier': 'B', 'grade': 'GOLD'}, rejection='neckline FAIL')
     forming_png = tc.render_chart(forming, sample_frame, out_dir / 'forming.png')
     assert forming_png.exists()
     assert any('FORMING' in t for t in texts)
     assert not any('CONFIRMED' in t for t in texts)
+
+
+def _stretched_m_frame():
+    """Two far-apart, unsimilar swing highs (the defect seen on MNQ 30m / NIFTY 5m)."""
+    idx = pd.date_range('2026-12-23 09:30', periods=230, freq='30min', tz=ZoneInfo('UTC'))
+    base = [28250.0 - 0.4 * i for i in range(28)]
+    base += [28238.0 - 0.35 * i for i in range(170)]
+    base += [27880.0 + 0.5 * i for i in range(32)]
+    close = pd.Series(base[:len(idx)], index=idx, dtype=float)
+    return pd.DataFrame({'open': close - 0.2, 'high': close + 2.0,
+                         'low': close - 2.0, 'close': close, 'volume': 100}, index=idx)
+
+
+def test_compact_shape_rejects_stretched_pair_and_uses_non_compact_badge(monkeypatch, out_dir):
+    import matplotlib.axes
+    frame = _stretched_m_frame()
+    row = {
+        'symbol': 'MNQ=F', 'tf': '30m', 'universe': 'us', 'zone': 'ET', 'kind': 'M',
+        'time': '31 Dec 2026, 10:30 AM IST / 12:00 AM ET',
+        'decision_idx': 225, 'decision_ts': frame.index[225].isoformat(),
+        'quality': {'neck': 27781.25, 'conf_close': None, 'score': 40,
+                    'tier': 'C', 'grade': 'STANDARD'},
+        'structural': {'grade': 'STANDARD', 'neckline': 27781.25},
+        'outcomes': {'50%@0.5R + 50%@1.5R': {
+            'entry': 27776.75, 'stop': 27807.62, 'target': 27684.12, 'partial_target': 27745.88}},
+        'rejection': 'non-compact',
+    }
+    assert tc._compact_shape(row, frame, 225, 'M', 27781.25) is None
+
+    texts = []
+    plotted = []
+    original_text = matplotlib.axes.Axes.text
+    original_annotate = matplotlib.axes.Axes.annotate
+    original_plot = matplotlib.axes.Axes.plot
+
+    def spy_text(self, x, y, s, *args, **kwargs):
+        texts.append(str(s))
+        return original_text(self, x, y, s, *args, **kwargs)
+
+    def spy_annotate(self, s, xy, *args, **kwargs):
+        texts.append(str(s))
+        return original_annotate(self, s, xy, *args, **kwargs)
+
+    def spy_plot(self, *args, **kwargs):
+        plotted.append(kwargs.get('color'))
+        return original_plot(self, *args, **kwargs)
+
+    monkeypatch.setattr(matplotlib.axes.Axes, 'text', spy_text)
+    monkeypatch.setattr(matplotlib.axes.Axes, 'annotate', spy_annotate)
+    monkeypatch.setattr(matplotlib.axes.Axes, 'plot', spy_plot)
+    png = tc.render_chart(row, frame, out_dir / 'stretched.png')
+
+    assert png.exists()
+    assert any('SWING STRUCTURE (non-compact)' in t for t in texts)
+    assert not any('FORMING' in t or 'CONFIRMED' in t for t in texts)
+    assert not any('B1' in t or 'B2' in t or 'P · NECK' in t for t in texts)
+    assert any('SH' in t or 'SL' in t for t in texts)
+    assert tc.LINE not in plotted  # no misleading yellow W/M polyline
+
+
+def test_compact_shape_rejects_unsimilar_local_tops():
+    idx = pd.date_range('2026-12-30 09:15', periods=60, freq='1min', tz=tc.IST)
+    price = [25200.0 - 0.2 * i for i in range(18)]       # B1 ~25200
+    price += [25160.0 - 0.2 * i for i in range(8)]        # P ~25145
+    price += [25140.0 + 1.0 * i for i in range(14)]       # B2 ~25150 (far from B1)
+    price += [25150.0 for _ in range(20)]
+    close = pd.Series(price[:len(idx)], index=idx, dtype=float)
+    frame = pd.DataFrame({'open': close, 'high': close + 1.0,
+                          'low': close - 1.0, 'close': close}, index=idx)
+    assert tc._compact_shape({}, frame, 45, 'M', 25145.0) is None
 
 
 def test_human_readable_axis_and_title_time(sample_row, sample_frame):
@@ -283,3 +360,49 @@ def test_chart_ticks_and_title_always_show_ist(sample_row, sample_frame, monkeyp
     assert any('IST' in t and universe.upper() in t for t in title_texts)
     assert any(t.startswith('30 Dec 2026, 11:00 AM IST') for t in title_texts)
     assert all(not re.search(r'\d{4}-\d{2}-\d{2}T', t) for t in title_texts + tick_labels)
+
+
+def test_pivot_labels_do_not_overlap_each_other_or_level_column(sample_row, sample_frame,
+                                                                 monkeypatch, out_dir):
+    import matplotlib.axes
+    pivots = []
+    levels = []
+    renderers = []
+    original_annotate = matplotlib.axes.Axes.annotate
+    original_text = matplotlib.axes.Axes.text
+
+    def spy_annotate(self, s, xy, *args, **kwargs):
+        artist = original_annotate(self, s, xy, *args, **kwargs)
+        pivots.append((str(s), artist, self))
+        if not renderers:
+            renderers.append(self.figure.canvas.get_renderer())
+        return artist
+
+    def spy_text(self, x, y, s, *args, **kwargs):
+        artist = original_text(self, x, y, s, *args, **kwargs)
+        if kwargs.get('clip_on') is False:
+            levels.append((str(s).strip(), artist, self))
+        return artist
+
+    monkeypatch.setattr(matplotlib.axes.Axes, 'annotate', spy_annotate)
+    monkeypatch.setattr(matplotlib.axes.Axes, 'text', spy_text)
+    png = tc.render_chart(sample_row, sample_frame, out_dir / 'labels.png')
+    assert png.exists()
+    assert len(pivots) == 5 and len(levels) >= 4
+
+    ax = pivots[0][2]
+    renderer = renderers[0]
+    axes_box = ax.get_window_extent(renderer)
+    pivot_boxes = [(name, a.get_window_extent(renderer)) for name, a, _ in pivots]
+    level_boxes = [(name, a.get_window_extent(renderer)) for name, a, _ in levels]
+
+    def intersects(a, b):
+        return a.x0 < b.x1 and b.x0 < a.x1 and a.y0 < b.y1 and b.y0 < a.y1
+
+    for i, (n1, b1) in enumerate(pivot_boxes):
+        for n2, b2 in pivot_boxes[i + 1:]:
+            assert not intersects(b1, b2), f'pivot labels overlap: {n1} / {n2}'
+        for n2, b2 in level_boxes:
+            assert not intersects(b1, b2), f'pivot/level overlap: {n1} / {n2}'
+    assert pivot_boxes[0][1].x0 >= axes_box.x0 - 1  # L not clipped at left edge
+    assert all(b.x1 <= axes_box.x1 + 1 for _, b in pivot_boxes)  # inside plot, left of level column

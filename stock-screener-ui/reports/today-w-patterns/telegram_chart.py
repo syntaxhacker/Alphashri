@@ -28,7 +28,11 @@ LINE = '#facc15'
 TEXT = '#e8e8e8'
 MUTED = '#9ba3af'
 FORWARD_CONTEXT = 6
-LOOKBACK_BARS = 180
+COMPACT_LOOKBACK = 40
+COMPACT_MAX_SPAN = 24
+COMPACT_SIM_TOL = 0.30
+SWING_RADIUS = 2
+MIN_PIVOT_GAP = 3
 IST = ZoneInfo('Asia/Kolkata')
 ET = ZoneInfo('America/New_York')
 OUTCOME_ORDER = ('50%@0.5R + 50%@1.5R', '0.5R/1.5R (full size)', '1:4')
@@ -125,77 +129,95 @@ def _outcome_levels(row: dict) -> list[tuple[str, float, str, str]]:
             if (val := _num(selected.get(key))) is not None]
 
 
-def _derive_pivots(
+def _local_extrema(vals: np.ndarray, *, maxima: bool,
+                   radius: int = SWING_RADIUS) -> list[int]:
+    """Causal local swing indices with a minimum separation."""
+    out: list[int] = []
+    for i in range(radius, len(vals) - radius):
+        seg = vals[i - radius:i + radius + 1]
+        hit = vals[i] >= seg.max() if maxima else vals[i] <= seg.min()
+        if hit and (not out or i - out[-1] >= MIN_PIVOT_GAP):
+            out.append(i)
+    return out
+
+
+def _compact_shape(
     row: dict, frame: pd.DataFrame, dec_idx: int, kind: str, neck: float | None
-) -> tuple:
-    """Derive causal L, B1, P, B2, R from bars <= decision_idx."""
-    start = max(0, dec_idx - LOOKBACK_BARS)
-    hi = min(max(start + 8, dec_idx), len(frame) - 1)
-    f = frame.iloc[start:hi + 1]
-    lows = f['low'].to_numpy(float)
+) -> dict | None:
+    """Most recent compact double-top (M) / double-bottom (W) within 40 causal bars.
+
+    Returns None when no two similar outer pivots exist; callers must then avoid
+    drawing a W/M polyline rather than stretching a multi-day sloping line.
+    """
+    start = max(0, dec_idx - COMPACT_LOOKBACK + 1)
+    f = frame.iloc[start:dec_idx + 1]
+    n = len(f)
+    if n < 10:
+        return None
     highs = f['high'].to_numpy(float)
+    lows = f['low'].to_numpy(float)
     closes = f['close'].to_numpy(float)
-    n = len(lows)
-    side = 1 if kind == 'W' else -1
-    ext = lows if side == 1 else -highs
-    span = max(float(np.nanmax(ext) - np.nanmin(ext)), 1e-9)
-    min_gap = max(3, min(8, n // 10))
-    window = 2
-    candidates = [i for i in range(1, n - 1)
-                  if ext[i] <= ext[max(0, i - window):min(n, i + window + 1)].min()]
-    if len(candidates) < 2:
-        candidates = list(range(1, n - 1))
-    if neck is not None:
-        on_side = (lows < neck) if side == 1 else (highs > neck)
-        penalty = np.where(on_side, 0.0, span * 10.0 + 1.0)
-    else:
-        penalty = np.zeros(n)
-
+    max_span = min(COMPACT_MAX_SPAN, n - 4)
+    outer = _local_extrema(highs, maxima=True) if kind == 'M' else _local_extrema(lows, maxima=False)
+    middle = _local_extrema(lows, maxima=False) if kind == 'M' else _local_extrema(highs, maxima=True)
     best = None
-    for j, b2 in enumerate(candidates):
-        if b2 > n - 2 or b2 < min_gap + 1:
+    for j, b2 in enumerate(outer):
+        if b2 > n - 2:
             continue
-        for b1 in candidates[:j]:
-            if b1 < 1 or b2 - b1 < min_gap:
+        for b1 in outer[:j]:
+            span = b2 - b1
+            if span < MIN_PIVOT_GAP or span > max_span:
                 continue
-            p_lo = b1 + 1
-            if side == 1:
-                p = p_lo + int(np.argmax(highs[p_lo:b2]))
-                p_val = float(highs[p])
-                crosses = neck is None or p_val >= neck
-            else:
-                p = p_lo + int(np.argmin(lows[p_lo:b2]))
-                p_val = float(lows[p])
-                crosses = neck is None or p_val <= neck
-            cost = (ext[b1] + ext[b2] + penalty[b1] + penalty[b2]
-                    + (0.0 if crosses else span * 6.0)
-                    - 0.02 * span * (b2 - b1))
-            if best is None or cost < best[0]:
-                best = (cost, b1, p, b2, p_val)
-
+            between = [p for p in middle if b1 < p < b2]
+            if not between:
+                continue
+            p = min(between, key=lambda i: lows[i]) if kind == 'M' else max(between, key=lambda i: highs[i])
+            b1_v = float(highs[b1] if kind == 'M' else lows[b1])
+            b2_v = float(highs[b2] if kind == 'M' else lows[b2])
+            p_v = float(lows[p] if kind == 'M' else highs[p])
+            depth = (max(b1_v, b2_v) - p_v) if kind == 'M' else (p_v - min(b1_v, b2_v))
+            if depth <= 0 or abs(b1_v - b2_v) > COMPACT_SIM_TOL * depth:
+                continue
+            mid_ok = (min(b1_v, b2_v) - p_v >= 0.45 * depth if kind == 'M'
+                      else p_v - max(b1_v, b2_v) >= 0.45 * depth)
+            if not mid_ok:
+                continue
+            score = (b2, -abs(b1_v - b2_v) / depth, -span)
+            if best is None or score > best[0]:
+                best = (score, b1, p, b2, b1_v, p_v, b2_v, depth)
     if best is None:
-        b1 = max(1, n // 4)
-        b2 = max(b1 + min_gap, n - 2)
-        p = (b1 + b2) // 2
-        p_val = float(highs[p] if side == 1 else lows[p])
-    else:
-        _, b1, p, b2, p_val = best
+        return None
 
-    if side == 1:
-        l = int(np.argmax(highs[:b1]))
-        l_y, b1_y, b2_y = float(highs[l]), float(lows[b1]), float(lows[b2])
-        p_y = neck if neck is not None else p_val
+    _, b1, p, b2, b1_v, p_v, b2_v, depth = best
+    lead = [i for i in middle if max(0, b1 - 8) <= i < b1]
+    if lead:
+        l = min(lead, key=lambda i: lows[i]) if kind == 'M' else max(lead, key=lambda i: highs[i])
     else:
-        l = int(np.argmin(lows[:b1]))
-        l_y, b1_y, b2_y = float(lows[l]), float(highs[b1]), float(highs[b2])
-        p_y = neck if neck is not None else p_val
-
+        l = max(0, b1 - 3)
+    l_v = float(lows[l] if kind == 'M' else highs[l])
     q = row.get('quality') if isinstance(row.get('quality'), dict) else {}
-    r_y = _num(q.get('conf_close'))
-    if r_y is None:
-        r_y = float(closes[-1])
-    return (start + l, start + b1, start + p, start + b2,
-            l_y, b1_y, p_y, b2_y, start + n - 1, r_y)
+    r_v = _num(q.get('conf_close'))
+    if r_v is None:
+        r_v = float(closes[-1])
+    return {
+        'l': start + l, 'b1': start + b1, 'p': start + p,
+        'b2': start + b2, 'r': dec_idx,
+        'l_y': l_v, 'b1_y': b1_v, 'p_y': p_v, 'b2_y': b2_v, 'r_y': r_v,
+        'depth': depth, 'sim_pct': abs(b1_v - b2_v) / depth,
+        'span_bars': b2 - b1,
+    }
+
+
+def _swing_reference_levels(frame: pd.DataFrame, dec_idx: int) -> list[tuple[str, float, str, str]]:
+    """Subtle recent swing high/low levels used when no compact W/M exists."""
+    start = max(0, dec_idx - COMPACT_LOOKBACK + 1)
+    f = frame.iloc[start:dec_idx + 1]
+    highs = f['high'].to_numpy(float)
+    lows = f['low'].to_numpy(float)
+    tops = sorted(_local_extrema(highs, maxima=True), key=lambda i: highs[i], reverse=True)[:2]
+    bottoms = sorted(_local_extrema(lows, maxima=False), key=lambda i: lows[i])[:2]
+    return ([('SH', float(highs[i]), MUTED, ':') for i in tops]
+            + [('SL', float(lows[i]), MUTED, ':') for i in bottoms])
 
 
 def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
@@ -211,13 +233,15 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
     st = row.get('structural') if isinstance(row.get('structural'), dict) else {}
     neck = _neck_level(row)
     close_dec = _num(frame['close'].iloc[dec_idx])
-    confirmed = _is_confirmed(row, close_dec, kind, neck)
-    badge = 'CONFIRMED' if confirmed else 'FORMING'
-    badge_color = UP if confirmed else '#f59e0b'
+    shape = _compact_shape(row, frame, dec_idx, kind, neck)
+    confirmed = bool(shape) and _is_confirmed(row, close_dec, kind,
+                                              shape['p_y'] if shape else neck)
+    badge = (('CONFIRMED' if confirmed else 'FORMING') if shape
+             else 'SWING STRUCTURE (non-compact)')
+    badge_color = UP if (shape and confirmed) else '#f59e0b'
 
-    piv = _derive_pivots(row, frame, dec_idx, kind, neck)
-    l_idx, b1, p_idx, b2, l_y, b1_y, p_y, b2_y, r_idx, r_y = piv
-    vis_lo = max(0, l_idx - 4, dec_idx - LOOKBACK_BARS)
+    vis_lo = max(0, dec_idx - COMPACT_LOOKBACK - 8,
+                 (shape['l'] if shape else dec_idx - COMPACT_LOOKBACK) - 5)
     vis_hi = min(len(frame) - 1, dec_idx + FORWARD_CONTEXT)
     vis = frame.iloc[vis_lo:vis_hi + 1]
     xs = np.arange(len(vis))
@@ -241,31 +265,38 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
             transform=ax.transAxes, color=MUTED, fontsize=7,
             va='top', ha='right', zorder=9)
 
-    px = [l_idx - vis_lo, b1 - vis_lo, p_idx - vis_lo, b2 - vis_lo, r_idx - vis_lo]
-    py = [l_y, b1_y, p_y, b2_y, r_y]
-    ax.plot(px, py, color=LINE, lw=2.3, zorder=7)
-    ax.scatter(px[1:4], py[1:4], s=55, color=['#38bdf8', '#c084fc', '#fb923c'],
-               edgecolors=BG, linewidths=0.7, zorder=8)
-    ax.scatter([px[4]], [py[4]], s=95, marker='*', color=badge_color,
-               edgecolors=BG, linewidths=0.7, zorder=8)
-
     pad = max(float(np.nanmax(h) - np.nanmin(l)) * 0.04, step * 4)
-    label_box = dict(fc=PANEL, ec='none', alpha=0.85, pad=0.8)
-    for text, x, y, dy, col in (
-        ('L', px[0], py[0], pad if kind == 'W' else -pad, MUTED),
-        ('B1', px[1], py[1], -pad * 2.0 if kind == 'W' else pad * 2.0, '#38bdf8'),
-        (f'P · NECK {p_y:.2f}', px[2], py[2], pad * 1.6 if kind == 'W' else -pad * 1.6, '#c084fc'),
-        ('B2', px[3], py[3], -pad * 2.0 if kind == 'W' else pad * 2.0, '#fb923c'),
-        ('R', px[4], py[4], pad if kind == 'W' else -pad, badge_color),
-    ):
-        ax.annotate(text, (x, y), xytext=(0, 8 if dy > 0 else -12),
-                    textcoords='offset points', ha='center',
-                    va='bottom' if dy > 0 else 'top', color=col,
-                    fontsize=8.0, weight='bold', bbox=label_box, zorder=9)
+    label_box = dict(fc=PANEL, ec='none', alpha=0.92, pad=1.0)
+    py: list[float] = []
+    if shape is not None:
+        px = [shape['l'] - vis_lo, shape['b1'] - vis_lo, shape['p'] - vis_lo,
+              shape['b2'] - vis_lo, shape['r'] - vis_lo]
+        py = [shape['l_y'], shape['b1_y'], shape['p_y'], shape['b2_y'], shape['r_y']]
+        ax.plot(px, py, color=LINE, lw=2.3, zorder=7)
+        ax.axhline(shape['p_y'], color='#c084fc', ls='--', lw=1.0, alpha=0.8, zorder=5)
+        ax.scatter(px[1:4], py[1:4], s=60, color=['#38bdf8', '#c084fc', '#fb923c'],
+                   edgecolors=BG, linewidths=0.7, zorder=8)
+        ax.scatter([px[4]], [py[4]], s=95, marker='*', color=badge_color,
+                   edgecolors=BG, linewidths=0.7, zorder=8)
+        up = kind == 'W'
+        # Offsets keep B1/P/B2/L/R apart and entirely left of the right-hand level column.
+        for text, x, y, xytext, ha, col in (
+            ('L', px[0], py[0], (6, 10 if up else -14), 'left', MUTED),
+            ('B1', px[1], py[1], (-6, -14 if up else 10), 'right', '#38bdf8'),
+            (f'P · NECK {shape["p_y"]:.2f}', px[2], py[2], (0, 12 if up else -14), 'center', '#c084fc'),
+            ('B2', px[3], py[3], (6, -14 if up else 10), 'left', '#fb923c'),
+            ('R', min(px[4], dec_x), py[4], (-6, 10 if up else -14), 'right', badge_color),
+        ):
+            ax.annotate(text, (x, y), xytext=xytext, textcoords='offset points',
+                        ha=ha, va='bottom' if xytext[1] > 0 else 'top', color=col,
+                        fontsize=8.8, weight='bold', bbox=label_box, zorder=9)
 
     levels = _outcome_levels(row)
-    if neck is not None:
-        ax.axhline(neck, color='#c084fc', ls='--', lw=1.1, alpha=0.9, zorder=5)
+    if shape is None:
+        levels = levels + _swing_reference_levels(frame, dec_idx)
+        if neck is not None:
+            levels = [('NECKLINE', neck, '#c084fc', '--')] + levels
+    elif neck is not None and abs(neck - shape['p_y']) > 0.1 * max(shape['depth'], 1e-9):
         levels = [('NECKLINE', neck, '#c084fc', '--')] + levels
     for label, val, col, ls in levels:
         ax.axhline(val, color=col, ls=ls, lw=1.0, alpha=0.85, zorder=4)
