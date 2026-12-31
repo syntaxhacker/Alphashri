@@ -13,11 +13,13 @@ second quality scorer).
 Usage:
     .venv/bin/python reports/today-w-patterns/quick_check.py \\
         [--universe {us,india,all}] [SYMBOL ...] \\
-        [--tfs 1m,5m,15m,30m,1h,4h,1D] [--lookback 12] [--sr] [--json-out PATH] \\
+        [--tfs 1m,5m,15m,30m,1h,4h,1D] [--lookback 12] [--last-hours N] [--sr] [--json-out PATH] \\
         [--as-of "30 Dec 2026, 1:20 PM ET"] [--event-guard-minutes 60] \\
-        [--telegram] [--loop SECONDS] [--until "30 Dec 2026, 11:00 PM IST"]
+        [--telegram] [--telegram-charts] [--loop SECONDS] [--until "30 Dec 2026, 11:00 PM IST"]
 
 GET-only market data. No orders, no DB writes, no secrets printed.
+M6E1 has no causal OHLC in this environment: it emits a QUOTE ONLY — NO CANDLE FEED row
+and never fabricates candles or W/M patterns.
 """
 
 from __future__ import annotations
@@ -81,7 +83,7 @@ ET = ZoneInfo("America/New_York")
 UTC = ZoneInfo("UTC")
 
 UNIVERSE_SYMBOLS = {
-    "us": ["MNQ=F", "MGC=F", "CL=F", "MES=F"],
+    "us": ["MNQ=F", "MGC=F", "CL=F", "MES=F", "M6E1"],
     "india": ["NIFTY", "SENSEX"],
 }
 DEFAULT_TFS = "1m,5m,15m,30m,1h,4h,1D"
@@ -110,7 +112,44 @@ FUTURES_SPECS = {
     "MGC=F": (1.0, 6.0),
     "GC=F": (100.0, 6.0),
     "CL=F": (1000.0, 12.0),
+    # Micro EUR/USD (CME_MINI:M6E1!): EUR 12,500 contract -> $12,500 per 1.0000 move.
+    "M6E1": (12500.0, 2.40),
 }
+FUTURES_FEE_ESTIMATED = {"M6E1"}
+
+# Proven quote-only facts: TradingView CME_MINI:M6E1! = Micro EUR/USD Futures.
+# Live quote is fetched GET-only from the TV futures scanner using gitignored .env
+# cookies; 1.0622 (30 Dec 2026) is only the static fallback snapshot. No causal
+# OHLC exists for M6E=F, 6E=F, EUR=F or M6E1 in yfinance; never synthesize candles.
+M6E1_TV_SYMBOL = "CME_MINI:M6E1!"
+M6E1_QUOTE = 1.0622
+M6E1_QUOTE_DATE = "30 Dec 2026"
+M6E1_TICK = 0.00005
+M6E1_TICK_USD = 0.625
+M6E1_STATIC_DELAY_LABEL = (
+    "TradingView streaming (delayed/streaming as reported) fallback: "
+    "static observed snapshot 1.0622 (30 Dec 2026), not a live tick"
+)
+M6E1_DELAY_LABEL = M6E1_STATIC_DELAY_LABEL
+M6E1_NO_OHLC_NOTE = (
+    "no causal OHLC: yfinance has no candles for M6E=F / 6E=F / EUR=F / M6E1; "
+    "no candles or W/M patterns fabricated"
+)
+QUOTE_ONLY_SYMBOLS = {
+    "M6E1": {
+        "tv_symbol": M6E1_TV_SYMBOL, "quote": M6E1_QUOTE, "quote_date": M6E1_QUOTE_DATE,
+        "update_mode": "unavailable", "live": False,
+        "description": "Micro EUR/USD Futures", "change": None, "volume": None,
+        "mult": FUTURES_SPECS["M6E1"][0], "fee": FUTURES_SPECS["M6E1"][1],
+        "contract_size": "EUR 12,500", "tick": M6E1_TICK, "tick_usd": M6E1_TICK_USD,
+        "provider": "TradingView quote only", "delay_label": M6E1_STATIC_DELAY_LABEL,
+        "note": M6E1_NO_OHLC_NOTE,
+    }
+}
+
+
+class NoCandleFeed(RuntimeError):
+    """Raised for a verified quote-only symbol with no causal OHLC feed."""
 
 YF_PLAN = {
     "1m": ("1m", "7d"),
@@ -151,8 +190,12 @@ YF_US_LABEL = "yfinance (Yahoo delayed ~10 min, non-real-time; CME futures)"
 TELEGRAM_STATE = Path(
     "/workspaces/test-rag/.agent-artifacts/w-m-research/quick_check_telegram_seen.json"
 )
+CHART_TELEGRAM_STATE = Path(
+    "/workspaces/test-rag/.agent-artifacts/w-m-research/quick_check_chart_seen.json"
+)
 QUALIFYING_QUALITY_TIERS = {"PLATINUM", "GOLD", "STANDARD"}
 QUALIFYING_STRUCTURAL_GRADES = {"PLATINUM", "GOLD", "STANDARD", "EDGE"}
+telegram_chart = None  # lazily imported (or injected by tests); no secret or network at import
 
 # Static, causal pre-event calendar: only published release times known ahead of time.
 # Never infer event times from market data; extend only with verifiable published schedules.
@@ -322,6 +365,10 @@ def upstox_client():
 
 def classify_symbol(raw: str) -> MarketSpec:
     sym = raw.strip().upper()
+    if sym in QUOTE_ONLY_SYMBOLS:
+        q = QUOTE_ONLY_SYMBOLS[sym]
+        return MarketSpec(sym, "", ET, "ET", q["mult"], q["fee"], "USD/contract",
+                          q["provider"], q["delay_label"], universe="us")
     if sym in FUTURES_SPECS:
         mult, fee = FUTURES_SPECS[sym]
         return MarketSpec(sym, sym, ET, "ET", mult, fee, "USD/contract", "yfinance",
@@ -433,7 +480,81 @@ def _yf_frame(spec: MarketSpec, tf: str) -> pd.DataFrame | None:
     return F.normalize_ohlcv(raw)
 
 
+def fetch_m6e1_quote() -> dict:
+    """GET-only fresh TradingView futures quote for M6E1; never print or log cookies."""
+    base = QUOTE_ONLY_SYMBOLS["M6E1"]
+    fallback = {
+        "quote": base["quote"], "quote_date": base["quote_date"],
+        "update_mode": base["update_mode"], "live": False,
+        "description": base["description"], "change": None, "volume": None,
+        "provider": base["provider"], "delay_label": base["delay_label"],
+    }
+    try:
+        load_dotenv(ROOT / ".env")
+        from api.tv import auth
+        import requests
+
+        ck = auth.get_tv_cookies()
+        if not ck:
+            return fallback
+        resp = requests.post(
+            "https://scanner.tradingview.com/futures/scan",
+            json={"symbols": {"tickers": [M6E1_TV_SYMBOL]},
+                  "columns": ["close", "change", "update_mode", "volume", "description"]},
+            cookies=ck if isinstance(ck, dict) else None,
+            timeout=15,
+        )
+        if resp.status_code != 200:
+            return fallback
+        rows = (resp.json() or {}).get("data") or []
+        if not rows or not isinstance(rows[0], dict):
+            return fallback
+        d = rows[0].get("d")
+        if not isinstance(d, list) or len(d) < 5:
+            return fallback
+        close, change, mode, volume, desc = d[:5]
+        close = float(close)
+        if not math.isfinite(close) or close <= 0:
+            return fallback
+        mode = str(mode or "unknown")
+        return {
+            "quote": close, "quote_date": human_both(datetime.now(UTC), ET),
+            "update_mode": mode, "live": True,
+            "description": str(desc or base["description"]),
+            "change": change, "volume": volume,
+            "provider": base["provider"],
+            "delay_label": (
+                f"TradingView streaming (delayed/streaming as reported: update_mode={mode}); "
+                f"fresh GET-only quote ({human_both(datetime.now(UTC), ET)})"
+            ),
+        }
+    except Exception:
+        return fallback
+
+
+def quote_only_record(spec: MarketSpec, quote_info: dict | None = None) -> dict:
+    """Verified quote-only row for M6E1: live TV quote + delay label, zero candles."""
+    q = QUOTE_ONLY_SYMBOLS[spec.raw]
+    info = quote_info or q
+    return {
+        "symbol": spec.raw, "tv_symbol": q["tv_symbol"], "quote": info["quote"],
+        "quote_date": info["quote_date"], "update_mode": info.get("update_mode", "unavailable"),
+        "live_streaming": bool(info.get("live", False)),
+        "description": info.get("description", q["description"]),
+        "change": info.get("change"), "volume": info.get("volume"),
+        "contract_size": q["contract_size"],
+        "mult_usd_per_1.0000": q["mult"], "tick": q["tick"], "tick_usd": q["tick_usd"],
+        "fee_round_turn_usd": q["fee"], "fee_estimated": spec.raw in FUTURES_FEE_ESTIMATED,
+        "gross_note": "gross P&L shown separately from $2.40 estimated round-turn fee/contract",
+        "provider": info["provider"], "delay_label": info["delay_label"],
+        "candle_feed": q["note"], "status": "QUOTE ONLY — NO CANDLE FEED",
+        "patterns_generated": 0, "unit": spec.unit, "universe": spec.universe,
+    }
+
+
 def fetch_frame(spec: MarketSpec, tf: str) -> tuple[pd.DataFrame, MarketSpec]:
+    if spec.raw in QUOTE_ONLY_SYMBOLS:
+        raise NoCandleFeed(f"{spec.raw} {tf}: {QUOTE_ONLY_SYMBOLS[spec.raw]['note']}")
     api = upstox_client()
     if api is not None and spec.provider.startswith("Upstox"):
         d = _upstox_frame(api, spec, tf)
@@ -855,7 +976,9 @@ def simulate_outcome(frame: pd.DataFrame, dec_idx: int, side: int, depth: float,
     blended_exit = entry + side * pts
     gross = spec.mult * pts if spec.mult is not None else None
     net = gross - spec.fee if gross is not None else None
-    cost = (f"${spec.fee:.2f}/contract round-turn fee deducted"
+    est = (" ESTIMATE (not verified; gross shown separately)"
+           if spec.raw in FUTURES_FEE_ESTIMATED else "")
+    cost = (f"${spec.fee:.2f}/contract round-turn fee{est} deducted"
             f"{' once on blended 0.5+0.5 contract' if partial else ''} "
             f"(multiplier ${spec.mult:.0f}/pt; no slippage)"
             if spec.mult is not None else "0 costs modelled (index/stock points; no slippage or option premium)")
@@ -945,31 +1068,31 @@ def telegram_ready() -> bool:
             and bool(config.TELEGRAM_CONFIG.get("chat_id")))
 
 
-def load_seen() -> set[str]:
-    if not TELEGRAM_STATE.is_file():
+def load_seen(path: Path = TELEGRAM_STATE) -> set[str]:
+    if not path.is_file():
         return set()
     try:
-        data = json.loads(TELEGRAM_STATE.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
         return set(data.get("seen", [])) if isinstance(data, dict) else set()
     except Exception as exc:
         print(f"TELEGRAM: state read failed ({type(exc).__name__})")
         return set()
 
 
-def save_seen(seen: set[str]) -> None:
+def save_seen(seen: set[str], path: Path = TELEGRAM_STATE) -> None:
     try:
-        TELEGRAM_STATE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = TELEGRAM_STATE.with_suffix(".tmp")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"seen": sorted(seen)[-500:]}, indent=2) + "\n", encoding="utf-8")
-        tmp.replace(TELEGRAM_STATE)
+        tmp.replace(path)
     except Exception as exc:
         print(f"TELEGRAM: state write failed ({type(exc).__name__})")
 
 
 def adapt_signal_for_alert(row: dict, out: dict) -> dict:
     """Map a quick_check row to the canonical live_nifty_sensex.format_signal_alert dict."""
-    q, st = row["quality"], row["structural"]
-    partial = row["outcomes"][MODE_PARTIAL]
+    q, st = row.get("quality"), row.get("structural")
+    partial = row.get("outcomes", {}).get(MODE_PARTIAL, {})
     chain = row.get("chain")
     if chain:
         parts = chain["option"].split()
@@ -984,19 +1107,19 @@ def adapt_signal_for_alert(row: dict, out: dict) -> dict:
             "expiry": chain.get("expiry"), "ts_ist": chain.get("ts_ist"),
         }}
     else:
-        option = {"type": "FUT" if row["unit"] == "USD/contract" else "IDX",
+        option = {"type": "FUT" if row.get("unit") == "USD/contract" else "IDX",
                   "strike": None, "lot": 1, "moneyness": "n/a (no assumed premium)"}
         premium = {}
-    sr = out["sr"].get(f"{row['symbol']}|{row['tf']}", {})
+    sr = out.get("sr", {}).get(f"{row['symbol']}|{row['tf']}", {})
     levels = sr.get("levels", [])
     pivot = next((lv["price"] for lv in levels if lv["name"] == "P"), None)
     pdh = next((lv["price"] for lv in levels if lv["name"] == "PDH"), None)
     pdl = next((lv["price"] for lv in levels if lv["name"] == "PDL"), None)
-    aligned = "BULL" if row["side"] == 1 else "BEAR"
+    aligned = "BULL" if row.get("side") == 1 else "BEAR"
     fvg = sr.get("fvg", {}).get(aligned)
     if fvg:
         fvg = {"dir": aligned, "edge_lo": fvg["edge_lo"], "edge_hi": fvg["edge_hi"]}
-    provider = next((s["provider"] for s in out["sources"]
+    provider = next((s["provider"] for s in out.get("sources", [])
                      if s["symbol"] == row["symbol"] and s["tf"] == row["tf"]), "n/a")
     return {
         "symbol": row["symbol"], "tf": row["tf"], "kind": row["kind"],
@@ -1004,10 +1127,10 @@ def adapt_signal_for_alert(row: dict, out: dict) -> dict:
         "quality_tier": q["tier"] if q else "structural-only",
         "quality_score": q["score"] if q else None,
         "t_breakout": pd.Timestamp(row["decision_ts"]),
-        "source": f"{row['universe'].upper()} · {row['time']} · {provider}",
+        "source": f"{row.get('universe', 'us').upper()} · {row.get('time', 'n/a')} · {provider}",
         "option": option, "premium": premium,
-        "spot": partial["entry"], "stop": partial["stop"],
-        "partial": partial["partial_target"], "runner": partial["target"],
+        "spot": partial.get("entry"), "stop": partial.get("stop"),
+        "partial": partial.get("partial_target"), "runner": partial.get("target"),
         "pivot": pivot, "pdh": pdh, "pdl": pdl, "fvg": fvg,
         "live_pnl_rs": None,
     }
@@ -1055,6 +1178,95 @@ def telegram_send_qualifying(out: dict) -> dict:
             "formatter": "live_nifty_sensex.format_signal_alert"}
 
 
+def row_qualifies(r: dict) -> bool:
+    """Formed (quality tier) or confirmed (structural grade/EDGE) W/M row."""
+    q, st = r.get("quality"), r.get("structural")
+    q_ok = bool(q and q.get("tier") in QUALIFYING_QUALITY_TIERS)
+    st_ok = bool(st and (st.get("grade") in QUALIFYING_STRUCTURAL_GRADES or st.get("edge_confluence")))
+    return q_ok or st_ok
+
+
+def chart_row_key(r: dict) -> str:
+    q, st = r.get("quality"), r.get("structural")
+    return (f"chart|{r['symbol']}|{r['tf']}|{r['kind']}|{r['decision_idx']}|"
+            f"{r['decision_ts']}|{q['tier'] if q else 'structural-only'}|"
+            f"{(st or {}).get('grade') or 'n/a'}")
+
+
+def chart_caption_for_row(row: dict, out: dict | None = None) -> str:
+    """v3 caption adapted to one quick_check row; no Δ/IV/OI/S/R clutter.
+
+    Reuses live_nifty_sensex.format_signal_alert for the exact v3 hierarchy, then
+    swaps its Indian-premium line for the row's stated USD/point cost basis.
+    """
+    from live_nifty_sensex import format_signal_alert
+
+    text = format_signal_alert(adapt_signal_for_alert(row, out or {}))
+    partial = row.get("outcomes", {}).get(MODE_PARTIAL, {})
+    if row.get("unit") == "USD/contract" and partial.get("gross") is not None:
+        mult, fee = FUTURES_SPECS.get(row["symbol"], (None, None))
+        est = (" ESTIMATE, not verified; gross shown separately"
+               if row["symbol"] in FUTURES_FEE_ESTIMATED else "")
+        fee_txt = (f"${fee:.2f}/contract round-turn{est}" if fee is not None else "fee n/a")
+        mult_txt = f"${mult:.0f}/pt" if mult is not None else "multiplier n/a"
+        pts = partial.get("points")
+        pts_txt = f"{pts:+.2f} pts" if pts is not None else "n/a"
+        cost_line = (f"USD/contract ({mult_txt} − {fee_txt}) · "
+                     f"gross {'+' if partial['gross'] >= 0 else '-'}${abs(partial['gross']):,.2f} / "
+                     f"net {'+' if partial['net'] >= 0 else '-'}${abs(partial['net']):,.2f} "
+                     f"({pts_txt} blended)")
+    else:
+        pts = partial.get("points")
+        pts_txt = f"{pts:+.2f} pts" if pts is not None else "n/a"
+        cost_line = f"{row.get('unit', 'points')} · {pts_txt} blended (0 costs modelled)"
+    lines = text.split("\n")
+    for i, ln in enumerate(lines):
+        if ln.startswith("REAL ₹") or ln == "REAL PREMIUM UNAVAILABLE":
+            lines[i] = cost_line
+            return "\n".join(lines)
+    return text.replace("REAL PREMIUM UNAVAILABLE", cost_line)
+
+
+def telegram_send_charts(out: dict) -> dict:
+    """Send v3 chart photos for newly discovered qualifying W/M rows; deduped in JSON state."""
+    if not telegram_ready():
+        return {"status": "disabled (credentials empty) — no-op", "sent": 0, "skipped": 0,
+                "state": str(CHART_TELEGRAM_STATE)}
+    tc = globals().get("telegram_chart")
+    if tc is None:
+        try:
+            import telegram_chart as tc
+        except Exception as exc:
+            return {"status": f"import failed ({type(exc).__name__})", "sent": 0, "skipped": 0,
+                    "state": str(CHART_TELEGRAM_STATE)}
+    seen = load_seen(CHART_TELEGRAM_STATE)
+    frames = out.get("_frames") or {}
+    sent = skipped = 0
+    for r in out.get("rows", []):
+        if not row_qualifies(r):
+            continue
+        key = chart_row_key(r)
+        if key in seen:
+            skipped += 1
+            continue
+        frame = frames.get(f"{r['symbol']}|{r['tf']}")
+        if frame is None or getattr(frame, "empty", True):
+            continue
+        try:
+            caption = chart_caption_for_row(r, out)
+            ok = tc.send_for_row(r, frame, caption)
+        except Exception as exc:
+            print(f"TELEGRAM CHARTS: send failed ({type(exc).__name__})")
+            continue
+        if ok:
+            seen.add(key)
+            sent += 1
+    if sent:
+        save_seen(seen, CHART_TELEGRAM_STATE)
+    return {"status": "ok", "sent": sent, "skipped": skipped,
+            "state": str(CHART_TELEGRAM_STATE), "formatter": "v3 (format_signal_alert adapted)"}
+
+
 def parse_until(text: str) -> pd.Timestamp:
     s = text.strip()
     m = re.fullmatch(r"(\d{1,2}:\d{2})\s+(IST|ET|UTC)", s)
@@ -1075,14 +1287,17 @@ def run(args) -> dict:
         "quality_settings": QUALITY_SETTINGS,
         "quality_tiers": QUALITY_TIERS,
         "lookback": args.lookback,
+        "last_hours": args.last_hours,
         "decision_window": {},
         "sources": [],
+        "quote_only": [],
         "causal_checks": [],
         "focus_candles": {},
         "sr": {},
         "rows": [],
         "real_chain_quotes": {},
         "event_guard": event_guard_status(args.as_of, args.event_guard_minutes),
+        "_frames": {},
     }
     chain_cache: dict = {}
     specs = [classify_symbol(s) for s in args.symbols]
@@ -1093,16 +1308,35 @@ def run(args) -> dict:
             raise ValueError("--focus requires 'START -> END' (e.g. '30 Dec 2026, 3:45 PM IST -> 30 Dec 2026, 3:53 PM IST')")
         focus_window = (parse_when(left, IST), parse_when(right, IST))
 
+    fresh_m6e1_quote = fetch_m6e1_quote() if "M6E1" in args.symbols else None
     for spec in specs:
+        if spec.raw in QUOTE_ONLY_SYMBOLS:
+            qo = quote_only_record(spec, fresh_m6e1_quote if spec.raw == "M6E1" else None)
+            out["quote_only"].append(qo)
+            out["sources"].append({
+                "symbol": spec.raw, "tf": "n/a", "universe": spec.universe,
+                "provider": qo["provider"], "delay_label": qo["delay_label"],
+                "unit": spec.unit, "bars": 0, "first": "n/a", "last": qo["quote_date"],
+                "decision_start": "n/a", "decision_end": "n/a", "outcome_through": "n/a",
+                "last_hours": args.last_hours, "quote_only": True, "status": qo["status"],
+            })
+            continue
         for tf in tfs:
             frame, used = fetch_frame(spec, tf)
             dec_idx = len(frame) - 1
+            as_of_utc = None
             if args.as_of is not None:
-                cutoff = parse_when(args.as_of, used.zone)
-                dec_idx = int(frame.index.searchsorted(cutoff, side="right")) - 1
+                as_of_utc = parse_when(args.as_of, used.zone)
+                dec_idx = int(frame.index.searchsorted(as_of_utc, side="right")) - 1
                 if dec_idx < 0:
                     raise RuntimeError(f"--as-of {args.as_of} precedes first bar for {spec.raw} {tf}")
-            start_idx = max(0, dec_idx - args.lookback + 1)
+            if args.last_hours is not None:
+                anchor = as_of_utc if as_of_utc is not None else pd.Timestamp(frame.index[dec_idx])
+                floor = anchor - pd.Timedelta(hours=args.last_hours)
+                start_idx = max(0, int(frame.index.searchsorted(floor, side="left")))
+            else:
+                start_idx = max(0, dec_idx - args.lookback + 1)
+            out["_frames"][f"{spec.raw}|{tf}"] = frame
             out["sources"].append({
                 "symbol": spec.raw, "tf": tf, "universe": used.universe,
                 "provider": used.provider,
@@ -1112,12 +1346,14 @@ def run(args) -> dict:
                 "decision_end": human_both(frame.index[dec_idx], used.zone),
                 "decision_start": human_both(frame.index[start_idx], used.zone),
                 "outcome_through": human_both(frame.index[-1], used.zone),
+                "last_hours": args.last_hours,
             })
             out["decision_window"][f"{spec.raw}|{tf}"] = {
                 "start_idx": start_idx, "end_idx": dec_idx,
                 "start": human_both(frame.index[start_idx], used.zone),
                 "end": human_both(frame.index[dec_idx], used.zone),
                 "outcome_through": human_both(frame.index[-1], used.zone),
+                "last_hours": args.last_hours,
             }
 
             q_all = scan_quality(frame, tf)
@@ -1221,10 +1457,7 @@ def run(args) -> dict:
                         "quality absent",
                     ),
                 }
-                qualifies = bool(
-                    (q and q["quality_tier"] in QUALIFYING_QUALITY_TIERS)
-                    or (sp and (sp.grade in QUALIFYING_STRUCTURAL_GRADES or sp.edge_confluence))
-                )
+                qualifies = row_qualifies(row)
                 if qualifies and used.universe == "india" and spec.raw in ("NIFTY", "SENSEX"):
                     ch = real_chain_premium(used, side, float(frame["close"].iloc[conf_idx]), chain_cache)
                     if ch:
@@ -1269,22 +1502,45 @@ def render(out: dict, sr_on: bool) -> str:
     a("UNITS: equities/indices in points; US futures in USD/contract = multiplier * points - stated")
     a("       round-turn fee (MNQ $2/pt − $2, MGC $1/pt − $6, CL $1000/pt − $12, MES $5/pt − $4,")
     a("       NQ $20/pt − $4, ES $50/pt − $4). No Δ0.70 proxy, no assumed ₹, no invented slippage.")
+    a("       M6E1 (CME_MINI:M6E1!, Micro EUR/USD): EUR 12,500 → $12,500 per 1.0000 move")
+    a("       (tick 0.00005 = $0.625); $2.40/contract round-turn ESTIMATE, not verified —")
+    a("       gross shown separately; QUOTE ONLY — NO CANDLE FEED (no W/M patterns fabricated).")
     a(f"UNIVERSE SYMBOLS: us={UNIVERSE_SYMBOLS['us']} · india={UNIVERSE_SYMBOLS['india']} "
       f"(selected={out['universe']})")
+    if out.get("last_hours") is not None:
+        a(f"LAST-HOURS FILTER: {out['last_hours']:g} h decision window (formed/confirmed W/M rows only)")
     a("")
     a("SOURCE + DELAY LABELS")
     for s in out["sources"]:
         a(f"  {s['symbol']:<10} {s['universe']:<6} {s['tf']:<4} {s['provider']:<24} | {s['delay_label']}")
         a(f"             unit={s['unit']} · bars={s['bars']} · {s['first']} → {s['last']}")
+        window_note = (f"last_hours={s['last_hours']:g}" if s.get("last_hours") is not None
+                       else f"lookback={out['lookback']} bars")
         a(f"             decision window={s['decision_start']} → {s['decision_end']} "
-          f"(lookback={out['lookback']} bars); forward outcomes evaluated through {s['outcome_through']}")
+          f"({window_note}); forward outcomes evaluated through {s['outcome_through']}")
     causal = {c["status"] for c in out["causal_checks"]}
     a(f"CAUSAL PREFIX CHECK: {'PASS' if causal == {'PASS'} else 'FAIL'} "
       f"({len(out['causal_checks'])} symbol/TF frames; full-frame records == prefix-frame records)")
+    if out.get("quote_only"):
+        a("")
+        a("QUOTE ONLY — NO CANDLE FEED")
+        for q in out["quote_only"]:
+            a(f"  {q['status']} | {q['symbol']} ({q['tv_symbol']}, {q['description']}) · "
+              f"quote {q['quote']:.4f} ({q['quote_date']}; update_mode={q['update_mode']}, "
+              f"live={q['live_streaming']}) | {q['provider']} | {q['delay_label']}")
+            a(f"    {q['contract_size']} → ${q['mult_usd_per_1.0000']:,.0f} per 1.0000 move "
+              f"(tick {q['tick']:.5f} = ${q['tick_usd']:.3f}); "
+              f"${q['fee_round_turn_usd']:.2f}/contract round-turn ESTIMATE (not verified; "
+              f"{q['gross_note']})")
+            a(f"    {q['candle_feed']} → patterns_generated={q['patterns_generated']}")
     if "telegram" in out:
         t = out["telegram"]
         a(f"TELEGRAM: {t['status']} (sent={t.get('sent', 0)}, deduped={t.get('skipped', 0)}); "
           f"state={TELEGRAM_STATE}")
+    if "telegram_charts" in out:
+        t = out["telegram_charts"]
+        a(f"TELEGRAM CHARTS: {t['status']} (sent={t.get('sent', 0)}, deduped={t.get('skipped', 0)}); "
+          f"state={CHART_TELEGRAM_STATE}")
     a("")
 
     if out["focus_candles"]:
@@ -1394,6 +1650,9 @@ def main() -> int:
                    help="canonical symbol array when no positional symbols are given (default all)")
     p.add_argument("--tfs", default=DEFAULT_TFS, help=f"comma-separated timeframes (default {DEFAULT_TFS})")
     p.add_argument("--lookback", type=int, default=12, help="recent bars per TF used as the decision window (default 12)")
+    p.add_argument("--last-hours", type=float, metavar="N", default=None,
+                   help="limit the decision window to the last N hours of formed/confirmed W/M patterns "
+                        "(overrides --lookback; anchored to --as-of or the last bar)")
     p.add_argument("--sr", action=argparse.BooleanOptionalAction, default=True,
                    help="print causal S/R levels (on by default; --no-sr to disable)")
     p.add_argument("--json-out", type=Path, help="write full structured output to PATH")
@@ -1404,12 +1663,17 @@ def main() -> int:
     p.add_argument("--focus", help="print exact candles in 'START -> END' (IST/ET human or ISO)")
     p.add_argument("--telegram", action="store_true",
                    help="send ONE canonical-format alert per newly discovered qualifying signal")
+    p.add_argument("--telegram-charts", action="store_true",
+                   help="send v3 chart photos for qualifying formed/confirmed W/M rows via "
+                        "telegram_chart.send_for_row (deduped in quick_check_chart_seen.json)")
     p.add_argument("--loop", type=float, metavar="SECONDS",
                    help="optional on-demand repeat interval; one-shot by default")
     p.add_argument("--until", help="optional clock stop for --loop, e.g. '23:00 IST' or full date-time")
     args = p.parse_args()
     if args.lookback < 1:
         p.error("--lookback must be >= 1")
+    if args.last_hours is not None and args.last_hours <= 0:
+        p.error("--last-hours must be > 0 hours")
     if args.event_guard_minutes < 0:
         p.error("--event-guard-minutes must be >= 0")
     if args.loop is not None and args.loop <= 0:
@@ -1430,20 +1694,26 @@ def main() -> int:
         started = time.monotonic()
         result = run(args)
         guard = result.get("event_guard") or {}
+        alert_flags = args.telegram or args.telegram_charts or args.loop
         if guard.get("active"):
-            guard["entry_alerts_suppressed"] = bool(args.telegram or args.loop)
+            guard["entry_alerts_suppressed"] = bool(alert_flags)
+        suppressed = guard.get("active") and bool(args.telegram or args.telegram_charts)
         if args.telegram:
-            if guard.get("active"):
-                result["telegram"] = {
-                    "status": "suppressed by EVENT GUARD — no new entry alerts",
-                    "sent": 0, "skipped": 0,
-                }
-            else:
-                result["telegram"] = telegram_send_qualifying(result)
+            result["telegram"] = (
+                {"status": "suppressed by EVENT GUARD — no new entry alerts", "sent": 0, "skipped": 0}
+                if suppressed else telegram_send_qualifying(result)
+            )
+        if args.telegram_charts:
+            result["telegram_charts"] = (
+                {"status": "suppressed by EVENT GUARD — no new chart alerts", "sent": 0, "skipped": 0,
+                 "state": str(CHART_TELEGRAM_STATE)}
+                if suppressed else telegram_send_charts(result)
+            )
         print(render(result, args.sr))
         if args.json_out:
             args.json_out.parent.mkdir(parents=True, exist_ok=True)
-            args.json_out.write_text(json.dumps(result, indent=2, default=str) + "\n", encoding="utf-8")
+            payload = {k: v for k, v in result.items() if not k.startswith("_")}
+            args.json_out.write_text(json.dumps(payload, indent=2, default=str) + "\n", encoding="utf-8")
             print(f"JSON written: {args.json_out}")
         if args.loop is None:
             return 0

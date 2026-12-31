@@ -4,7 +4,10 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
+import numpy as np
+import pandas as pd
 import pytest
 
 QC_DIR = Path(__file__).resolve().parents[1] / "reports" / "today-w-patterns"
@@ -161,3 +164,188 @@ def test_loop_and_telegram_suppress_entry_alerts_only_inside_window(monkeypatch,
     assert qc.main() == 0
     assert len(send) == 1
     assert out["event_guard"]["active"] is False
+
+
+def test_m6e1_in_us_universe_and_quote_only_no_candle_feed(monkeypatch):
+    assert qc.UNIVERSE_SYMBOLS["us"] == ["MNQ=F", "MGC=F", "CL=F", "MES=F", "M6E1"]
+    assert qc.FUTURES_SPECS["M6E1"] == (12500.0, 2.40)
+    assert "M6E1" in qc.FUTURES_FEE_ESTIMATED
+    spec = qc.classify_symbol("M6E1")
+    assert (spec.mult, spec.fee, spec.unit) == (12500.0, 2.40, "USD/contract")
+    assert spec.provider == "TradingView quote only"
+
+    def no_network(*a, **kw):
+        raise AssertionError("no network in unit test")
+
+    monkeypatch.setattr(qc, "_yf_frame", no_network)
+    monkeypatch.setattr(qc, "upstox_client", lambda: None)
+    with pytest.raises(qc.NoCandleFeed):
+        qc.fetch_frame(spec, "1m")
+
+    qo = qc.quote_only_record(spec)
+    assert qo["status"] == "QUOTE ONLY — NO CANDLE FEED"
+    assert qo["tv_symbol"] == "CME_MINI:M6E1!"
+    assert qo["quote"] == 1.0622 and qo["quote_date"] == "30 Dec 2026"
+    assert "streaming" in qo["delay_label"].lower()
+    assert qo["patterns_generated"] == 0 and qo["fee_estimated"] is True
+    assert "gross" in qo["gross_note"] and "shown separately" in qo["gross_note"]
+    out = _minimal_out()
+    out["quote_only"] = [qo]
+    text = qc.render(out, False)
+    assert "QUOTE ONLY — NO CANDLE FEED" in text
+    assert "1.0622" in text and "12,500" in text and "0.625" in text
+    assert "ESTIMATE, not verified" in text and "gross shown separately" in text
+    assert "no candles or W/M patterns fabricated" in text
+
+
+def _synthetic_frame(n: int = 300) -> pd.DataFrame:
+    idx = pd.date_range("2026-12-30T15:01:00Z", periods=n, freq="1min", tz="UTC")
+    base = 28000.0 + 20.0 * np.sin(np.arange(n) / 7.0)
+    return pd.DataFrame({
+        "open": base, "high": base + 2.0, "low": base - 2.0,
+        "close": base + 0.5, "volume": np.full(n, 100.0),
+    }, index=idx)
+
+
+def test_last_hours_filters_formed_rows_to_time_window(monkeypatch):
+    frame = _synthetic_frame()
+    spec = qc.classify_symbol("MNQ=F")
+
+    def fake_quality(f, tf):
+        return [
+            {"conf_idx": 10, "b1": 6, "p": 8, "b2": 9, "direction": 1, "depth": 1.0,
+             "quality_score": 95, "quality_grade": "A+", "quality_tier": "PLATINUM",
+             "quality_label": "A+", "chart_gate_pass": True, "neck": 28000.0,
+             "conf_close": 28001.0, "sim_pct": 0.1, "min_side_frac": 0.8, "outer_pct": 0.1,
+             "span_bars": 10, "avg_wick": 0.1, "max_wick": 0.2, "wick_dominated": False},
+            {"conf_idx": 270, "b1": 266, "p": 268, "b2": 269, "direction": 1, "depth": 1.0,
+             "quality_score": 92, "quality_grade": "A+", "quality_tier": "PLATINUM",
+             "quality_label": "A+", "chart_gate_pass": True, "neck": 28000.0,
+             "conf_close": 28001.0, "sim_pct": 0.1, "min_side_frac": 0.8, "outer_pct": 0.1,
+             "span_bars": 10, "avg_wick": 0.1, "max_wick": 0.2, "wick_dominated": False},
+        ]
+
+    monkeypatch.setattr(qc, "fetch_frame", lambda s, tf: (frame, spec))
+    monkeypatch.setattr(qc, "scan_quality", fake_quality)
+    monkeypatch.setattr(qc.ST, "enumerate_structural_patterns", lambda *a, **kw: [])
+    monkeypatch.setattr(qc, "causal_prefix_check", lambda *a, **kw: {"status": "PASS"})
+    monkeypatch.setattr(qc, "simulate_outcome", lambda *a, **kw: {"status": "NO NEXT BAR"})
+    args = SimpleNamespace(
+        symbols=["MNQ=F"], universe="us", tfs="1m", lookback=12, last_hours=2.0,
+        as_of=None, sr=False, focus=None, event_guard_minutes=0,
+    )
+    out = qc.run(args)
+    assert out["last_hours"] == 2.0
+    assert [r["decision_idx"] for r in out["rows"]] == [270]
+    assert out["rows"][0]["quality"]["tier"] == "PLATINUM"
+
+
+def _qualifying_row() -> dict:
+    return {
+        "symbol": "MNQ=F", "tf": "1m", "universe": "us", "zone": "ET",
+        "unit": "USD/contract", "decision_idx": 270,
+        "decision_ts": "2026-12-30T19:31:00+00:00",
+        "time": "30 Dec 2026, 2:31 PM ET", "kind": "W", "side": 1,
+        "quality": {"tier": "PLATINUM", "score": 92, "grade": "A+", "badge": "PLATINUM · 92/100 (A+)",
+                    "chart_gate_pass": True},
+        "structural": None, "depth": 10.0, "sr_context": "n/a",
+        "outcomes": {m: {
+            "entry": 28087.75, "stop": 28082.38, "target": 28103.88,
+            "partial_target": 28093.12 if m == qc.MODE_PARTIAL else None,
+            "points": 10.75, "gross": 21.50, "net": 19.50,
+            "leg1_pts": 5.375, "leg2_pts": 16.125, "leg1_done": m == qc.MODE_PARTIAL,
+            "leg1_time": "30 Dec 2026, 3:54 PM ET",
+            "exit": 28103.88, "runner_exit": 28103.88,
+            "exit_time_short": "30 Dec 2026, 4:00 PM ET",
+            "exit_time": "30 Dec 2026, 4:00 PM ET", "status": "PARTIAL→TARGET",
+        } for m in qc.OUTCOME_MODES},
+        "gates": [], "rejection": None,
+    }
+
+
+def test_last_hours_and_telegram_charts_wiring_dedupe_and_v3_caption(monkeypatch):
+    state = Path("/workspaces/test-rag/.agent-artifacts/w-m-research/quick_check_chart_seen_test.json")
+    state.unlink(missing_ok=True)
+    monkeypatch.setattr(qc, "CHART_TELEGRAM_STATE", state)
+    monkeypatch.setattr(qc, "telegram_ready", lambda: True)
+    row = _qualifying_row()
+    frames = {"MNQ=F|1m": _synthetic_frame(5)}
+    out = _minimal_out()
+    out["rows"] = [row]
+    out["_frames"] = frames
+    out["event_guard"] = qc.event_guard_status("30 Dec 2026, 1:20 PM ET", 0)
+    seen_args = []
+
+    def fake_run(args):
+        seen_args.append(args)
+        return out
+
+    calls = []
+
+    def fake_send_for_row(r, frame, caption, out_dir=None):
+        calls.append((r, frame, caption))
+        return True
+
+    monkeypatch.setattr(qc, "run", fake_run)
+    monkeypatch.setattr(qc, "telegram_chart", SimpleNamespace(send_for_row=fake_send_for_row))
+    monkeypatch.setattr(sys, "argv", [
+        "quick_check.py", "--universe", "all", "--last-hours", "2",
+        "--telegram-charts", "--event-guard-minutes", "0", "--no-sr",
+    ])
+    assert qc.main() == 0
+    assert seen_args[0].last_hours == 2.0
+    assert seen_args[0].telegram_charts is True
+    assert seen_args[0].universe == "all"
+    assert len(calls) == 1
+    assert calls[0][0] is row and calls[0][1] is frames["MNQ=F|1m"]
+    caption = calls[0][2]
+    assert "*W · MNQ=F 1m · A+*" in caption and "`PLATINUM 92`" in caption
+    assert "────────────────────" in caption and "_Advisory · no orders_" in caption
+    assert "REAL ₹" not in caption and "REAL PREMIUM UNAVAILABLE" not in caption
+    for clutter in ("Δ", "IV", "OI", "S/R"):
+        assert clutter not in caption
+    assert "gross +$21.50" in caption and "net +$19.50" in caption
+    saved = json.loads(state.read_text(encoding="utf-8"))
+    assert len(saved["seen"]) == 1 and saved["seen"][0].startswith("chart|MNQ=F|1m|W|")
+
+    again = qc.telegram_send_charts(out)
+    assert again["sent"] == 0 and again["skipped"] == 1
+    assert len(calls) == 1
+    state.unlink(missing_ok=True)
+
+
+def test_telegram_charts_empty_credentials_is_safe_noop(monkeypatch):
+    monkeypatch.setattr(config, "TELEGRAM_CONFIG", {
+        "enabled": False, "bot_token": "", "chat_id": "",
+    }, raising=False)
+    monkeypatch.setattr(qc, "telegram_chart", SimpleNamespace(
+        send_for_row=lambda *a, **kw: (_ for _ in ()).throw(AssertionError("must not send"))
+    ))
+    out = _minimal_out()
+    out["rows"] = [_qualifying_row()]
+    res = qc.telegram_send_charts(out)
+    assert res["sent"] == 0 and "disabled" in res["status"]
+
+
+def test_telegram_charts_guard_suppresses_alerts_keeps_one_shot_rows(monkeypatch, capsys):
+    out = _minimal_out()
+    out["rows"] = [_qualifying_row()]
+    out["_frames"] = {"MNQ=F|1m": _synthetic_frame(5)}
+    out["event_guard"] = qc.event_guard_status("30 Dec 2026, 1:20 PM ET", 60)
+    monkeypatch.setattr(qc, "run", lambda args: out)
+    calls = []
+    monkeypatch.setattr(qc, "telegram_chart", SimpleNamespace(
+        send_for_row=lambda *a, **kw: calls.append(a) or True
+    ))
+    monkeypatch.setattr(sys, "argv", [
+        "quick_check.py", "--universe", "all", "--last-hours", "2",
+        "--as-of", "30 Dec 2026, 1:20 PM ET", "--telegram-charts", "--no-sr",
+    ])
+    assert qc.main() == 0
+    assert len(calls) == 0
+    assert out["event_guard"]["entry_alerts_suppressed"] is True
+    assert out["telegram_charts"]["sent"] == 0
+    assert "suppressed by EVENT GUARD" in out["telegram_charts"]["status"]
+    printed = capsys.readouterr().out
+    assert "EVENT GUARD: FLATTEN / NO NEW POSITIONS" in printed
+    assert "UNIFIED RANKED TABLE" in printed and "MNQ=F" in printed

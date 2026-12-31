@@ -10,21 +10,21 @@ From `stock-screener-ui/`:
 ```bash
 .venv/bin/python reports/today-w-patterns/quick_check.py \
     [--universe {us,india,all}] [SYMBOL ...] \
-    [--tfs 1m,5m,15m,30m,1h,4h,1D] [--lookback 12] [--sr] [--json-out PATH] \
+    [--tfs 1m,5m,15m,30m,1h,4h,1D] [--lookback 12] [--last-hours N] [--sr] [--json-out PATH] \
     [--as-of "30 Dec 2026, 1:20 PM ET"] [--event-guard-minutes 60] \
-    [--telegram] [--loop SECONDS] [--until "23:00 IST"]
+    [--telegram] [--telegram-charts] [--loop SECONDS] [--until "23:00 IST"]
 ```
 
 One canonical registry lives in `quick_check.py`:
 
 ```python
 UNIVERSE_SYMBOLS = {
-    'us': ['MNQ=F', 'MGC=F', 'CL=F', 'MES=F'],
+    'us': ['MNQ=F', 'MGC=F', 'CL=F', 'MES=F', 'M6E1'],
     'india': ['NIFTY', 'SENSEX'],
 }
 ```
 
-- `--universe us` → `MNQ=F MGC=F CL=F MES=F` (one command, all 4 US futures).
+- `--universe us` → `MNQ=F MGC=F CL=F MES=F M6E1` (all 4 US futures + M6E1 quote-only).
 - `--universe india` → `NIFTY SENSEX` (one command, both Indian indices).
 - `--universe all` (default) → both arrays.
 - Positional `SYMBOL` args override the array expansion for ad-hoc checks (e.g. `RELIANCE`, `AAPL`).
@@ -38,6 +38,17 @@ UNIVERSE_SYMBOLS = {
 
 `--lookback N` is the number of most recent bars per timeframe eligible as the **decision bar**
 (features still use full causal history for pivots, ATR and S/R).
+
+`--last-hours N` overrides `--lookback` with a time-based decision window: only **formed /
+confirmed** W/M rows whose confirmation bar falls in `[anchor − N hours, anchor]` are eligible,
+where `anchor` is `--as-of` when supplied or the last bar of the frame otherwise. One-shot
+two-hour scan + chart photos across every universe:
+
+```bash
+.venv/bin/python reports/today-w-patterns/quick_check.py \
+    --universe all --tfs 1m,5m,15m,30m,1h,4h,1D \
+    --last-hours 2 --telegram-charts --no-sr
+```
 
 Run the verification commands:
 
@@ -117,7 +128,18 @@ Every run prints the provider and delay label per symbol/timeframe:
 | `us`: `MGC=F` | same | ET | USD/contract | `$1/pt − $6` round-turn/contract |
 | `us`: `CL=F` | same | ET | USD/contract | `$1000/pt − $12` round-turn/contract |
 | `us`: `MES=F` | same | ET | USD/contract | `$5/pt − $4` round-turn/contract |
+| `us`: `M6E1` (`CME_MINI:M6E1!`, Micro EUR/USD Futures) | TradingView **quote only**: loads gitignored `.env` via `dotenv` before `api.tv.auth.get_tv_cookies()`, then GET-only `POST https://scanner.tradingview.com/futures/scan` for `CME_MINI:M6E1!` columns `close, change, update_mode, volume, description`; prints the **fresh live TV streaming quote** with honest `TradingView streaming (delayed/streaming as reported: update_mode=...)` label (and `live=True`). If cookies are unavailable or the call fails, falls back to the static observed snapshot `1.0622` (30 Dec 2026) labelled `static observed snapshot, not a live tick`. Cookies are never printed or logged. `yfinance` has **no OHLC** for `M6E=F`, `6E=F`, `EUR=F`, `M6E1`. | ET | USD/contract | `€12,500` contract → `$12,500` per `1.0000` move (tick `0.00005` = `$0.625`); **`$2.40`/contract round-turn ESTIMATE, not verified — gross shown separately** |
 | `us`: other registered futures (`NQ=F`, `ES=F`, `YM=F`, `RTY=F`, `GC=F`) | same | ET | USD/contract | `NQ $20/pt − $4`, `ES $50/pt − $4`, `YM/RTY $5/pt − $4`, `GC $100/pt − $6` |
+
+**No-fabricated-OHLC rule (M6E1):** `M6E1` is a verified `QUOTE ONLY — NO CANDLE FEED` row —
+the script prints the fresh live TradingView `CME_MINI:M6E1!` quote plus its
+`TradingView streaming (delayed/streaming as reported)` label (or the explicitly labelled static
+fallback snapshot), contract size and fee estimate, and generates **zero W/M patterns** for it. Causal OHLC is never
+invented, back-filled from another contract, or silently fetched from `M6E=F` / `6E=F` / `EUR=F`
+(all empty). Real EURUSD spot history (e.g. Dukascopy via `dukascopy-node`) would be a
+`EURUSD spot proxy for M6E1 — not futures contract`; it is **not** used here to produce M6E1
+signals, because spot ≠ futures contract and basis/wick differences would fabricate a futures
+pattern.
 
 - Indian point outcomes never use a Δ0.70 proxy or an assumed ₹ premium. On qualifying Indian
   signals, real GET-only `/v2/option/chain` ask/bid/delta/IV/OI quotes are shown **informationally**
@@ -142,9 +164,10 @@ release times (known ahead of time → causal, no look-ahead, no inferred event 
   release (`+` = before, `-` = after, to cover post-release spread/liquidity), the script prints
   `EVENT GUARD: FLATTEN / NO NEW POSITIONS` with the event name, human-readable ET/IST publish
   time and minutes-to-event.
-- In `--telegram` / `--loop` mode, new entry alerts are suppressed inside that window (no dedupe
-  state consumed; `telegram.sent=0`). Normal one-shot research output is unchanged: the banner is
-  additive and never hides historical rows or the ranked table.
+- In `--telegram` / `--telegram-charts` / `--loop` mode, new entry alerts are suppressed inside
+  that window (no dedupe state consumed; `telegram.sent=0`, `telegram_charts.sent=0`). Normal
+  one-shot research output is unchanged: the banner is additive and never hides historical rows
+  or the ranked table.
 - Guard outcome at **30 Dec 2026, 11:50 PM IST / 1:20 PM ET**: **40 min to the Fed minutes →
   `EVENT GUARD: FLATTEN / NO NEW POSITIONS`** (inside the 60-min window).
 
@@ -167,6 +190,15 @@ release-time spread/liquidity risk only.
 - Empty credentials (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` blank or `TELEGRAM_ENABLED=false`
   in `.env`) = safe no-op (`sent=0`); exceptions are logged by type only, never stringified, so no
   credentials reach logs.
+- `--telegram-charts` is off by default and never starts a persistent loop: for each qualifying
+  **formed** (quality tier `PLATINUM`/`GOLD`/`STANDARD` or structural
+  `PLATINUM`/`GOLD`/`STANDARD`/`EDGE`) or **confirmed** W/M row, it builds the v3 caption
+  (reusing `live_nifty_sensex.format_signal_alert` adapted to the row — no Δ/IV/OI/S/R clutter)
+  and calls `telegram_chart.send_for_row(row, frame, caption)` (which routes to
+  `trading.telegram_notifier.send_chart_photo`). Dedupe state is the persistent JSON file
+  `/workspaces/test-rag/.agent-artifacts/w-m-research/quick_check_chart_seen.json`. Empty
+  credentials (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` blank or `TELEGRAM_ENABLED=false`) =
+  safe no-op (`sent=0`); exceptions are logged by type only, never stringified.
 - One-shot by default. `--loop SECONDS` is an explicit on-demand repeat interval; `--until` is an
   optional clock stop (`HH:MM IST` / `HH:MM ET` or a full human date-time). `--until` without
   `--loop` is rejected.
