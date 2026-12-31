@@ -657,6 +657,15 @@ def _resample_1m(frame: pd.DataFrame, tf: str) -> pd.DataFrame:
     return out[list(OHLCV)]
 
 
+def _completed_htf(frame1: pd.DataFrame, tf: str) -> pd.DataFrame:
+    """Only fully completed higher-TF buckets (never a 1m stub of an open bucket)."""
+    htf = _resample_1m(frame1, tf)
+    if htf.empty or frame1.empty:
+        return htf
+    last_end = frame1.index[-1] + pd.Timedelta(minutes=1)
+    return htf[htf.index + pd.Timedelta(minutes=_tf_minutes(tf)) <= last_end]
+
+
 def _bucket_start(ts: Any, tf: str) -> pd.Timestamp:
     t = _ist_minute(ts)
     if tf == "1m":
@@ -754,7 +763,7 @@ class WmWsEngine:
         for tf in self._tfs:
             if tf == "1m":
                 continue
-            htf = _resample_1m(frame, tf)
+            htf = _completed_htf(frame, tf)
             self._frames_by_tf[tf][sym] = htf
             self._seed_active(sym, htf, tf=tf)
         logger.info("seeded %s: %d completed 1m bars · tfs=%s · source=%s",
@@ -1006,7 +1015,7 @@ class WmWsEngine:
             }},
             "rejection": None,
             "shape_override": _shape_from_rec(
-                frame, rec, decision_idx, conf_close
+                frame, rec, decision_idx, ltp if badge == "FORMING" else conf_close
             ),
         }
         caption = format_signal_alert(sig)
@@ -1244,7 +1253,7 @@ class WmWsEngine:
         for tf in self._tfs:
             if tf == "1m":
                 continue
-            htf = _resample_1m(frame1, tf)
+            htf = _completed_htf(frame1, tf)
             prev = self._frames_by_tf[tf].get(sym)
             self._frames_by_tf[tf][sym] = htf
             if prev is None or prev.empty or htf.empty:

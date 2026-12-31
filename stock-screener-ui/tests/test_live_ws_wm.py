@@ -937,6 +937,21 @@ def test_multi_tf_resample_and_5m_pre_alert(engine, workdir, monkeypatch):
     five = wm._resample_1m(one, "5m")
     assert len(five) == 5 and five.index[0].strftime("%H:%M") == "13:00"
     assert wm._bucket_start(pd.Timestamp("2026-12-31 13:07:42+05:30"), "5m").strftime("%H:%M") == "13:05"
+    # completed-only 5m buckets: 13:00 (5 bars) yes, 13:05 (1-bar stub) no
+    six = pd.DataFrame(
+        {"open": [100.0] * 6, "high": [100.5] * 6,
+         "low": [99.5] * 6, "close": [100.0] * 6, "volume": [10.0] * 6},
+        index=pd.date_range("2026-12-31 13:00", periods=6, freq="1min", tz=wm.IST),
+    )
+    done = wm._completed_htf(six, "5m")
+    assert list(done.index) == [pd.Timestamp("2026-12-31 13:00", tz=wm.IST)]
+    # A 1m stub of an open 5m bucket must never emit CONFIRMED.
+    eng = wm.WmWsEngine(tfs=("1m", "5m"), seen_path=workdir / "seen2.json",
+                        ledger_path=workdir / "ledger2.jsonl", chart_out_dir=workdir / "charts2")
+    eng._frames["NIFTY"] = six.iloc[:2]
+    eng._frames_by_tf["5m"]["NIFTY"] = wm._completed_htf(six.iloc[:1], "5m")
+    assert eng._sync_higher_tfs("NIFTY", 100.0, datetime.now(wm.IST)) == 0
+    assert eng._frames_by_tf["5m"]["NIFTY"].empty
 
     eng = wm.WmWsEngine(tfs=("1m", "5m"), seen_path=workdir / "seen.json",
                         ledger_path=workdir / "ledger.jsonl", chart_out_dir=workdir / "charts")
