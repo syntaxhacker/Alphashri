@@ -4,6 +4,7 @@ One file per day: `changelog/YYYY-MM-DD.md`. Newest day first.
 
 ## Index
 
+- [2026-12-31](./2026-12-31.md) — Chart Dock Order Book mode, `/api/chart/depth/{symbol}`, circuit-limit rounding and visual fixes
 - [2026-12-30](./2026-12-30.md) — Abnormal Radar tab, V3 batch quote fetcher, persistence/API/notifier, Tier-0 recall and expiry fixes
 - [2026-12-25](./2026-12-25.md) — causal portfolio backtest engine, 6Y horizon default, locked 6Y alpha variations, PR #873 CI fixes
 - [2026-12-23](./2026-12-23.md) — patterns DB indexes for deduped pages and live-storage reads
