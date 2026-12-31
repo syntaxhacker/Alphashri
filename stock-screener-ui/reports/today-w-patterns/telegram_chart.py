@@ -262,9 +262,13 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
                          else 'SWING STRUCTURE (non-compact)')
     badge_color = UP if (not override and shape and confirmed) else '#f59e0b'
 
-    vis_lo = max(0, dec_idx - COMPACT_LOOKBACK - 8,
-                 (shape['l'] if shape else dec_idx - COMPACT_LOOKBACK) - 5)
-    vis_hi = min(len(frame) - 1, dec_idx + FORWARD_CONTEXT)
+    if shape is not None:
+        # Compact viewport: only the W/M formation plus 3 bars of context.
+        vis_lo = max(0, min(shape['l'], shape['b1']) - 3)
+        vis_hi = min(len(frame) - 1, max(dec_idx, shape['r']) + FORWARD_CONTEXT)
+    else:
+        vis_lo = max(0, dec_idx - COMPACT_LOOKBACK - 8, dec_idx - COMPACT_LOOKBACK - 5)
+        vis_hi = min(len(frame) - 1, dec_idx + FORWARD_CONTEXT)
     vis = frame.iloc[vis_lo:vis_hi + 1]
     xs = np.arange(len(vis))
     o, h, l, c = (vis[k].to_numpy(float) for k in ('open', 'high', 'low', 'close'))
@@ -299,7 +303,7 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
             shape['b1_y'], shape['p_y'], shape['b2_y'], shape['r_y']]
         off = 1 if has_l else 0
         ax.plot(px, py, color=LINE, lw=2.3, zorder=7)
-        ax.axhline(shape['p_y'], color='#c084fc', ls='--', lw=1.0, alpha=0.8, zorder=5)
+        # P dot on the polyline is the neckline marker; no full-width line.
         ax.scatter(px[off:off + 3], py[off:off + 3], s=60,
                    color=['#38bdf8', '#c084fc', '#fb923c'],
                    edgecolors=BG, linewidths=0.7, zorder=8)
@@ -331,8 +335,10 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
             levels = [('NECKLINE', neck, '#c084fc', '--')] + levels
     elif neck is not None and abs(neck - shape['p_y']) > 0.1 * max(shape['depth'], 1e-9):
         levels = [('NECKLINE', neck, '#c084fc', '--')] + levels
+    # Discrete right-edge markers instead of full-width horizontal lines.
     for label, val, col, ls in levels:
-        ax.axhline(val, color=col, ls=ls, lw=1.0, alpha=0.85, zorder=4)
+        ax.scatter([len(vis) - 1], [val], s=22, marker='o', color=col,
+                   edgecolors=BG, linewidths=0.5, zorder=6, clip_on=False)
 
     y_vals = list(h) + list(l) + py + [v for _, v, _, _ in levels]
     ylo, yhi = min(y_vals) - pad * 3.5, max(y_vals) + pad * 3.5

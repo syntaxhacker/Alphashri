@@ -692,14 +692,17 @@ def format_signal_alert(s: dict) -> str:
     pill = ''
     pill_plain = ''
     if q_score is not None:
-        q_text = f"{md(q_tier).strip()} {q_score:.0f}" if q_tier else f"{q_score:.0f}"
+        q_text = f"{md(setup_label(q_tier)).strip()} {q_score:.0f}" if q_tier else f"{q_score:.0f}"
         pill = f"  `{q_text}`"
         pill_plain = f" {q_text}"
 
     head = f"{md(s['kind'])} · {md(s['symbol'])} {md(s.get('tf', '1m'))} · {md(setup_label(s['grade']))}"
     dt = md(hdt(pd.Timestamp(s['t_breakout'])).replace(', ', ' · ', 1))
     strike = _num(o.get('strike'))
-    opt = f"*{md(o['type'])} {'n/a' if strike is None else f'{strike:.0f}'}* × {md(o.get('lot', 'n/a'))}"
+    if o.get('type') == 'FUT':
+        opt = f"*{md(s['symbol'])}* × {md(o.get('lot', 'n/a'))}"
+    else:
+        opt = f"*{md(o['type'])} {'n/a' if strike is None else f'{strike:.0f}'}* × {md(o.get('lot', 'n/a'))}"
     levels = (f"ENTRY *{num(s.get('spot'))}*   STOP {num(s.get('stop'))}   "
               f"TGT {num(s.get('runner'))}")
 
@@ -718,7 +721,9 @@ def format_signal_alert(s: dict) -> str:
     if len(text) <= 400:
         return text
     fallback = ' · '.join([head + pill_plain, dt,
-                           f"{md(o['type'])} {'n/a' if strike is None else f'{strike:.0f}'} × {md(o.get('lot', 'n/a'))}",
+                           (f"{md(s['symbol'])}" if o.get('type') == 'FUT'
+                            else f"{md(o['type'])} {'n/a' if strike is None else f'{strike:.0f}'}")
+                           + f" × {md(o.get('lot', 'n/a'))}",
                            f"ENTRY {num(s.get('spot'))} STOP {num(s.get('stop'))} TGT {num(s.get('runner'))}",
                            real, 'Advisory · no orders'])
     return fallback[:400].rstrip('\\')
