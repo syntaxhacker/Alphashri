@@ -962,3 +962,18 @@ def test_multi_tf_resample_and_5m_pre_alert(engine, workdir, monkeypatch):
     entry = json.loads((workdir / "ledger.jsonl").read_text().strip())
     assert entry["tf"] == "5m" and entry["path"] == "PRE-FORMING"
 
+
+def test_shape_from_rec_pins_caption_neckline_to_drawn_p():
+    """Confirmed W/M chart polyline P must equal the detector's neckline exactly."""
+    frame = completed_frame()
+    rec = fake_rec(frame)
+    dec = int(frame.index.get_loc(pd.Timestamp(rec.t_breakout).tz_convert(wm.IST)))
+    shape = wm._shape_from_rec(frame, rec, dec, float(frame["close"].iloc[dec]))
+    assert shape["p_y"] == pytest.approx(float(rec.neckline))
+    assert shape["r_y"] == pytest.approx(float(frame["close"].iloc[dec]))
+    assert shape["b1"] == rec.i1 and shape["b2"] == rec.i2 and shape["p"] == rec.ip
+    outer = "low" if rec.kind == "W" else "high"
+    assert shape["b1_y"] == pytest.approx(float(frame[outer].iloc[rec.i1]))
+    assert shape["b2_y"] == pytest.approx(float(frame[outer].iloc[rec.i2]))
+
+

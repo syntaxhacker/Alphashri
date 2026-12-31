@@ -208,6 +208,40 @@ class PreFormation:
     ltp: float
 
 
+def _shape_from_rec(
+    frame: pd.DataFrame, rec: Any, decision_idx: int, r_y: float,
+) -> dict[str, Any]:
+    """Exact canonical W/M geometry for the chart polyline (same source as alert).
+
+    PRE uses ``shape_override`` from ``PreFormation``; confirmed/forming alerts
+    must equally pin P to ``rec.neckline`` so the caption NECKLINE and drawn
+    polyline never disagree.
+    """
+    up = str(rec.kind).upper() == "W"
+    i1, i2, ip = int(rec.i1), int(rec.i2), int(rec.ip)
+    outer_col = "low" if up else "high"
+    prior_col = "high" if up else "low"
+    b1_y = float(frame[outer_col].iloc[i1])
+    b2_y = float(frame[outer_col].iloc[i2])
+    p_y = float(rec.neckline)
+    tol = NECK_TOL_ATR * (_last_atr(frame) or 0.0)
+    start = max(0, i1 - 20)
+    prior = frame[prior_col].iloc[start:i1]
+    l_idx, l_y = i1, b1_y
+    if not prior.empty:
+        k = prior.idxmax() if up else prior.idxmin()
+        v = float(prior.loc[k])
+        if ((v > p_y + tol) if up else (v < p_y - tol)):
+            l_idx, l_y = int(frame.index.get_loc(k)), v
+    return {
+        "l": l_idx, "b1": i1, "p": ip, "b2": i2, "r": int(decision_idx),
+        "l_y": l_y, "b1_y": b1_y, "p_y": p_y, "b2_y": b2_y, "r_y": float(r_y),
+        "depth": float(rec.depth),
+        "sim_pct": abs(b1_y - b2_y) / max(float(rec.depth), 1e-9),
+        "span_bars": i2 - i1,
+    }
+
+
 def _ist_human(ts: Any) -> str:
     """Human-readable IST timestamp with explicit zone, second precision."""
     t = pd.Timestamp(ts)
@@ -961,6 +995,9 @@ class WmWsEngine:
                 "target": sig["runner"], "partial_target": sig["partial"],
             }},
             "rejection": None,
+            "shape_override": _shape_from_rec(
+                frame, rec, decision_idx, conf_close
+            ),
         }
         caption = format_signal_alert(sig)
         bt = pd.Timestamp(sig["t_breakout"]).strftime("%Y%m%d%H%M")
