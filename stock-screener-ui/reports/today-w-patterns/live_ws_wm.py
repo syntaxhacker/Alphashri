@@ -38,6 +38,7 @@ import json
 import logging
 import math
 import queue
+import re
 import sys
 import threading
 import time
@@ -176,10 +177,12 @@ class PreFormation:
     b1_idx: int
     ip_idx: int
     b2_idx: int
+    l_idx: int    # prior trend extreme (high for W, low for M) before B1
     b1_ts: pd.Timestamp
     b1: float
     p: float      # neckline
     b2: float
+    l: float      # value of that prior extreme; must be beyond P
     depth: float
     atr: float
     ltp: float
@@ -268,11 +271,13 @@ def detect_pre_formation(
 ) -> PreFormation | None:
     """Causal two-leg W/M watch from completed bars <= decision bar.
 
-    Two similar outer pivots B1/B2 in the last ``lookback`` bars, an opposite
-    neckline pivot P after B1 (either between B1/B2 or the rebound high/low
-    after B2), ``|B1-B2| <= 0.15 * depth``, ``depth >= 0.8 * ATR(14)``,
-    no causal close beyond P after B2, and LTP within ``0.35 * ATR`` of P
-    without crossing. No lookahead.
+    Genuine reversal from a prior trend extreme L (higher high for W, lower low
+    for M) into B1, then two similar outer pivots B1/B2 with neckline pivot P
+    strictly BETWEEN them (P lower than L for W / higher than L for M),
+    ``|B1-B2| <= 0.15 * depth``, ``depth >= 0.8 * ATR(14)``, no causal close
+    beyond P after max(B2, P), and LTP within ``0.35 * ATR`` of P without
+    crossing. No lookahead. A two-bar pullback inside an ongoing trend is not
+    a W/M.
     """
     if frame is None or len(frame) < 15 or ltp <= 0:
         return None
@@ -281,23 +286,39 @@ def detect_pre_formation(
         return None
     window = frame.iloc[-lookback:]
     offset = len(frame) - len(window)
-    # right=0 keeps the decision bar eligible as P/B2 without reading future bars.
+    # right=0 keeps the decision bar eligible as B2 without reading future bars.
     lows, highs = _swing_pivots(window, left=2, right=0)
     best: PreFormation | None = None
     for kind in ("W", "M"):
         outer = lows if kind == "W" else highs
         middle = highs if kind == "W" else lows
+        prior = highs if kind == "W" else lows
         for ai, (i1, v1) in enumerate(outer):
+            before = [(i, v) for i, v in prior if i < i1]
+            if not before:
+                continue
+            li, l0 = (max(before, key=lambda x: x[1]) if kind == "W"
+                      else min(before, key=lambda x: x[1]))
+            prior_leg = (l0 - v1) if kind == "W" else (v1 - l0)
             for i2, v2 in outer[ai + 1:]:
                 if i2 - i1 < 3:
                     continue
                 base = min(v1, v2) if kind == "W" else max(v1, v2)
                 for ip, p in middle:
-                    # Classic W/M (P between B1/B2) or rebound neckline after B2.
-                    if ip <= i1:
+                    # P must sit strictly BETWEEN B1 and B2; a high/low after
+                    # B2 is a trend continuation, not a W/M neckline.
+                    if not (i1 < ip < i2):
                         continue
                     depth = (p - base) if kind == "W" else (base - p)
                     if depth < PRE_DEPTH_ATR * atr or depth <= 0:
+                        continue
+                    # Genuine reversal: prior high L > P (W) / prior low L < P
+                    # (M), and the incoming leg into B1 is at least the W/M
+                    # depth. Otherwise P is a new trend extreme, not a neckline.
+                    neck_tol = NECK_TOL_ATR * atr
+                    if ((l0 <= p + neck_tol) if kind == "W" else (l0 >= p - neck_tol)):
+                        continue
+                    if prior_leg < depth:
                         continue
                     if abs(v1 - v2) > PRE_SIM_TOL * depth:
                         continue
@@ -316,8 +337,10 @@ def detect_pre_formation(
                         continue
                     cand = PreFormation(
                         kind=kind, b1_idx=offset + i1, ip_idx=offset + ip,
-                        b2_idx=offset + i2, b1_ts=frame.index[offset + i1],
-                        b1=v1, p=p, b2=v2, depth=depth, atr=atr, ltp=ltp,
+                        b2_idx=offset + i2, l_idx=offset + li,
+                        b1_ts=frame.index[offset + i1],
+                        b1=v1, p=p, b2=v2, l=l0,
+                        depth=depth, atr=atr, ltp=ltp,
                     )
                     score = (cand.b2_idx, -abs(gap), -abs(v1 - v2) / depth)
                     best_score = (
@@ -328,14 +351,14 @@ def detect_pre_formation(
     return best
 
 
-def format_pre_alert(pre: PreFormation, sym: str) -> str:
+def format_pre_alert(pre: PreFormation, sym: str, *, tf: str = TF) -> str:
     """v3-styled Markdown-safe PRE-FORMING watch caption (no entry/stop/target)."""
     import re
 
     def md(value) -> str:
         return re.sub(r"([_*\[\]`])", r"\\\1", str(value))
 
-    head = f"PRE-FORMING · WATCH (not confirmed) · {md(sym)} {TF} · {pre.kind}"
+    head = f"PRE-FORMING · WATCH (not confirmed) · {md(sym)} {tf} · {pre.kind}"
     dt = md(_ist_human(datetime.now(IST)))
     levels = (f"NECKLINE *{pre.p:.2f}*   B1 {pre.b1:.2f} · B2 {pre.b2:.2f}   "
               f"DEPTH {pre.depth:.2f}")
@@ -551,6 +574,33 @@ def _ist_minute(ts: Any) -> pd.Timestamp:
     return pd.Timestamp(ts).tz_convert(IST).replace(second=0, microsecond=0)
 
 
+def _tf_minutes(tf: str) -> int:
+    m = re.fullmatch(r"(\d+)m", str(tf))
+    if not m:
+        raise ValueError(f"unsupported timeframe: {tf}")
+    return int(m.group(1))
+
+
+def _resample_1m(frame: pd.DataFrame, tf: str) -> pd.DataFrame:
+    """Causal IST-aligned higher-timeframe bars from completed 1m bars only."""
+    if tf == "1m":
+        return frame.copy()
+    mins = _tf_minutes(tf)
+    agg = {"open": "first", "high": "max", "low": "min",
+           "close": "last", "volume": "sum"}
+    out = frame.resample(f"{mins}min", label="left", closed="left",
+                         origin="start_day").agg(agg).dropna(subset=OHLCV)
+    return out[list(OHLCV)]
+
+
+def _bucket_start(ts: Any, tf: str) -> pd.Timestamp:
+    t = _ist_minute(ts)
+    if tf == "1m":
+        return t
+    mins = _tf_minutes(tf)
+    return t - pd.Timedelta(minutes=t.minute % mins)
+
+
 class WmWsEngine:
     """Tick-driven forming + completed W/M alert engine (in-memory bars only)."""
 
@@ -565,7 +615,9 @@ class WmWsEngine:
         ledger_path: Path | None = None,
         chart_out_dir: Path | None = None,
         supervisor_factory: Callable[..., WsSupervisor] | None = None,
+        tfs: tuple[str, ...] | list[str] = ("1m",),
     ) -> None:
+        self._tfs = tuple(dict.fromkeys(str(t) for t in tfs)) or ("1m",)
         # Resolve module globals at call time so tests can patch the canonical helpers.
         self._token_provider = token_provider or get_upstox_token
         self._fetch_bars = fetch_bars or fetch_1m
@@ -580,7 +632,10 @@ class WmWsEngine:
         self._supervisor_factory = supervisor_factory
         self._aggregator = ProvisionalAggregator()
         self._queue: queue.Queue = queue.Queue(maxsize=QUEUE_MAXSIZE)
-        self._frames: dict[str, pd.DataFrame] = {}
+        self._frames_by_tf: dict[str, dict[str, pd.DataFrame]] = {
+            tf: {} for tf in self._tfs
+        }
+        self._frames: dict[str, pd.DataFrame] = self._frames_by_tf["1m"]
         self._active: dict[str, ActiveStructure] = {}
         self._chain: dict[str, dict[tuple[str, float], dict]] = {}
         self._chain_at: dict[str, float] = {}
@@ -631,13 +686,20 @@ class WmWsEngine:
             return None
         frame = frame[~frame.index.duplicated(keep="last")].sort_index()
         self._frames[sym] = frame
-        self._seed_active(sym, frame)
-        logger.info("seeded %s: %d completed 1m bars · source=%s", sym, len(frame), src)
+        self._seed_active(sym, frame, tf="1m")
+        for tf in self._tfs:
+            if tf == "1m":
+                continue
+            htf = _resample_1m(frame, tf)
+            self._frames_by_tf[tf][sym] = htf
+            self._seed_active(sym, htf, tf=tf)
+        logger.info("seeded %s: %d completed 1m bars · tfs=%s · source=%s",
+                    sym, len(frame), ",".join(self._tfs), src)
         return float(frame["close"].iloc[-1])
 
-    def _seed_active(self, sym: str, frame: pd.DataFrame) -> None:
+    def _seed_active(self, sym: str, frame: pd.DataFrame, *, tf: str = TF) -> None:
         try:
-            recs = self._detect(frame, timeframe=TF)
+            recs = self._detect(frame, timeframe=tf)
         except Exception as exc:
             logger.warning("seed detection failed for %s (%s)", sym, _safe_err(exc))
             return
@@ -650,11 +712,12 @@ class WmWsEngine:
         if not good:
             return
         r = good[-1]
-        self._active[sym] = ActiveStructure(
-            symbol=sym, kind=r.kind, grade=tier(r),
-            t_breakout=pd.Timestamp(r.t_breakout).tz_convert(IST).isoformat(),
-            neckline=float(r.neckline), base=float(r.base), depth=float(r.depth), atr=atr,
-        )
+        if tf == "1m":
+            self._active[sym] = ActiveStructure(
+                symbol=sym, kind=r.kind, grade=tier(r),
+                t_breakout=pd.Timestamp(r.t_breakout).tz_convert(IST).isoformat(),
+                neckline=float(r.neckline), base=float(r.base), depth=float(r.depth), atr=atr,
+            )
 
     def active_structure(self, sym: str) -> ActiveStructure | None:
         return self._active.get(sym)
@@ -802,9 +865,10 @@ class WmWsEngine:
         force_chain: bool = False,
         tick_dt: datetime | None = None,
         feed: str = FEED_LABEL,
+        tf: str = TF,
     ) -> bool:
         t_breakout = pd.Timestamp(rec.t_breakout).tz_convert(IST).isoformat()
-        key = _sig_key(sym, TF, rec.kind, t_breakout)
+        key = _sig_key(sym, tf, rec.kind, t_breakout)
         if key in self._seen:
             return False
         self._seen.add(key)
@@ -817,7 +881,7 @@ class WmWsEngine:
             logger.warning("no real 1-step ITM option for %s; skipping alert", sym)
             return False
         sig: dict[str, Any] = {
-            "symbol": sym, "tf": TF, "kind": rec.kind, "grade": tier(rec),
+            "symbol": sym, "tf": tf, "kind": rec.kind, "grade": tier(rec),
             "t_breakout": t_breakout, "source": feed,
             "neckline": float(rec.neckline), "base": float(rec.base),
             "depth": float(rec.depth), "depth_atr": float(rec.depth_atr),
@@ -851,7 +915,7 @@ class WmWsEngine:
         sig["premium"] = {"entry": _premium_leg(q, "ask"), "exit": None, "real_net_rs": None}
 
         row = {
-            "symbol": sym, "tf": TF, "universe": "india", "kind": rec.kind,
+            "symbol": sym, "tf": tf, "universe": "india", "kind": rec.kind,
             "decision_idx": decision_idx,
             "decision_ts": frame.index[decision_idx].isoformat(),
             "quality": {
@@ -872,10 +936,10 @@ class WmWsEngine:
         }
         caption = format_signal_alert(sig)
         bt = pd.Timestamp(sig["t_breakout"]).strftime("%Y%m%d%H%M")
-        cooldown_key = f"wm_ws_{badge.lower()}_{sym}_{TF}_{rec.kind}_{bt}"
+        cooldown_key = f"wm_ws_{badge.lower()}_{sym}_{tf}_{rec.kind}_{bt}"
         try:
             ok = telegram_chart.send_for_row(
-                row, frame, caption, out_dir=self._chart_out_dir
+                row, frame, caption, out_dir=self._chart_out_dir, wait=True
             )
         except Exception as exc:
             logger.warning("chart send failed for %s %s (%s)", sym, badge, _safe_err(exc))
@@ -917,10 +981,13 @@ class WmWsEngine:
             logger.warning("alert ledger append failed (%s)", _safe_err(exc))
 
     def _check_pre_formation(
-        self, sym: str, ltp: float, tick_dt: datetime,
+        self, sym: str, ltp: float, tick_dt: datetime, *, tf: str = TF,
+        frame: pd.DataFrame | None = None,
     ) -> int:
         """One PRE-FORMING watch per symbol per 15 min, never after a real signal."""
-        frame = self._frames.get(sym)
+        frame = frame if frame is not None else (
+            self._frames_by_tf[tf].get(sym) if tf in self._frames_by_tf else None
+        )
         if frame is None or len(frame) < 15 or not vg_time_ok(_ist_minute(tick_dt)):
             return 0
         now = datetime.now(IST)
@@ -936,14 +1003,14 @@ class WmWsEngine:
             return 0
         b1_iso = pd.Timestamp(pre.b1_ts).tz_convert(IST).isoformat()
         # Kind-agnostic dedupe: one PRE watch per formation, never W->M flip on a neckline tick.
-        key = f"PRE|{sym}|{TF}|{b1_iso}"
+        key = f"PRE|{sym}|{tf}|{b1_iso}"
         if key in self._seen:
             return 0
         self._seen.add(key)
         qc.save_seen(self._seen, self._seen_path)
         decision_idx = len(frame) - 1
         row = {
-            "symbol": sym, "tf": TF, "universe": "india", "kind": pre.kind,
+            "symbol": sym, "tf": tf, "universe": "india", "kind": pre.kind,
             "decision_idx": decision_idx,
             "decision_ts": frame.index[decision_idx].isoformat(),
             "badge_override": "PRE-FORMING",
@@ -955,10 +1022,10 @@ class WmWsEngine:
             "outcomes": {},
             "rejection": None,
             "shape_override": {
-                "l": max(0, pre.b1_idx - 3),
+                "l": int(pre.l_idx),
                 "b1": int(pre.b1_idx), "p": int(pre.ip_idx),
                 "b2": int(pre.b2_idx), "r": decision_idx,
-                "l_y": float(frame['low'].iloc[max(0, pre.b1_idx - 3):pre.b1_idx + 1].min()),
+                "l_y": float(pre.l),
                 "b1_y": float(pre.b1), "p_y": float(pre.p),
                 "b2_y": float(pre.b2), "r_y": float(pre.ltp),
                 "depth": float(pre.depth),
@@ -966,11 +1033,11 @@ class WmWsEngine:
                 "span_bars": int(pre.b2_idx) - int(pre.b1_idx),
             },
         }
-        caption = format_pre_alert(pre, sym)
-        cooldown_key = f"wm_ws_pre_{sym}_{TF}_{pre.kind}_{b1_iso[:16].replace(':', '')}"
+        caption = format_pre_alert(pre, sym, tf=tf)
+        cooldown_key = f"wm_ws_pre_{sym}_{tf}_{pre.kind}_{b1_iso[:16].replace(':', '')}"
         try:
             ok = telegram_chart.send_for_row(
-                row, frame, caption, out_dir=self._chart_out_dir
+                row, frame, caption, out_dir=self._chart_out_dir, wait=True
             )
         except Exception as exc:
             logger.warning("PRE chart send failed for %s (%s)", sym, _safe_err(exc))
@@ -989,25 +1056,25 @@ class WmWsEngine:
             "telegram_sent_ts_ist": _ist_human(datetime.now(IST)) if ok else None,
             "telegram_failed": not ok,
             "latency_ms": max(0.0, round((alert_dt - tick_dt).total_seconds() * 1000.0, 1)),
-            "path": "PRE-FORMING", "symbol": sym, "tf": TF, "kind": pre.kind,
+            "path": "PRE-FORMING", "symbol": sym, "tf": tf, "kind": pre.kind,
             "grade": "WATCH", "quality": "WATCH",
             "breakout_ts_ist": None, "feed": FEED_LABEL,
             "ask": None, "bid": None,
             "watch_only": True, "note": "WATCH_ONLY",
         })
         logger.info("W/M alert PRE-FORMING %s %s %s %s · neckline %.2f · B1 %s",
-                    sym, TF, pre.kind, b1_iso, pre.p, b1_iso)
+                    sym, tf, pre.kind, b1_iso, pre.p, b1_iso)
         return 1
 
     def _handle_forming(
         self, sym: str, forming: dict[str, Any], ltp: float,
-        tick_dt: datetime | None = None,
+        tick_dt: datetime | None = None, *, tf: str = TF,
     ) -> int:
-        """Every-tick causal neckline cross on completed + forming 1m bars."""
-        f_ts = _ist_minute(forming["ts"])
+        """Every-tick causal neckline cross on completed + forming bars."""
+        f_ts = _bucket_start(forming["ts"], tf)
         if not vg_time_ok(f_ts):
             return 0
-        completed = self._frames.get(sym)
+        completed = self._frames_by_tf[tf].get(sym) if tf in self._frames_by_tf else None
         if completed is None or completed.empty or len(completed) < 12:
             return 0
         base = completed if completed.index[-1] < f_ts else completed[completed.index < f_ts]
@@ -1016,7 +1083,7 @@ class WmWsEngine:
         f_row = _one_row_frame(f_ts, forming)
         combined = pd.concat([base, f_row]).sort_index()
         try:
-            recs = self._detect(combined, timeframe=TF)
+            recs = self._detect(combined, timeframe=tf)
         except Exception as exc:
             logger.warning("forming detection failed for %s (%s)", sym, _safe_err(exc))
             return 0
@@ -1041,7 +1108,7 @@ class WmWsEngine:
             decision_idx = len(combined) - 1
             conf_close = float(base["close"].iloc[-1])
             if self._candidate(sym, r, combined, ltp, "FORMING", decision_idx, conf_close,
-                               tick_dt=tick_dt):
+                               tick_dt=tick_dt, tf=tf):
                 emitted += 1
         return emitted
 
@@ -1050,9 +1117,10 @@ class WmWsEngine:
         *, force_chain: bool = True,
         tick_dt: datetime | None = None,
         feed: str = FEED_LABEL,
+        tf: str = TF,
     ) -> int:
         try:
-            recs = self._detect(frame, timeframe=TF)
+            recs = self._detect(frame, timeframe=tf)
         except Exception as exc:
             logger.warning("completed detection failed for %s (%s)", sym, _safe_err(exc))
             return 0
@@ -1072,7 +1140,7 @@ class WmWsEngine:
             decision_idx = int(frame.index.get_loc(target_ts))
             conf_close = float(frame["close"].iloc[decision_idx])
             if self._candidate(sym, r, frame, ltp, "CONFIRMED", decision_idx, conf_close,
-                               force_chain=force_chain, tick_dt=tick_dt, feed=feed):
+                               force_chain=force_chain, tick_dt=tick_dt, feed=feed, tf=tf):
                 emitted += 1
         return emitted
 
@@ -1090,6 +1158,52 @@ class WmWsEngine:
         ltp = float(bar["close"])
         return self._emit_confirmed(sym, new, bar_ts, ltp, force_chain=True, tick_dt=tick_dt)
 
+    def _sync_higher_tfs(
+        self, sym: str, ltp: float, tick_dt: datetime,
+    ) -> int:
+        """Commit newly closed higher-TF bars from causal completed 1m bars."""
+        frame1 = self._frames.get(sym)
+        if frame1 is None or frame1.empty:
+            return 0
+        emitted = 0
+        for tf in self._tfs:
+            if tf == "1m":
+                continue
+            htf = _resample_1m(frame1, tf)
+            prev = self._frames_by_tf[tf].get(sym)
+            self._frames_by_tf[tf][sym] = htf
+            if prev is None or prev.empty or htf.empty:
+                continue
+            new_ts = htf.index[htf.index > prev.index[-1]]
+            for ts in new_ts:
+                sub = htf.loc[:ts]
+                emitted += self._emit_confirmed(
+                    sym, sub, ts, float(sub["close"].iloc[-1]),
+                    force_chain=False, tick_dt=tick_dt, tf=tf,
+                )
+        return emitted
+
+    def _htf_forming(self, sym: str, tf: str, ltp: float) -> pd.DataFrame | None:
+        """Causal forming higher-TF frame: completed bars + live provisional bucket."""
+        frame1 = self._frames.get(sym)
+        if frame1 is None or frame1.empty:
+            return None
+        bucket = _bucket_start(datetime.now(IST), tf)
+        part = frame1[frame1.index >= bucket]
+        if part.empty:
+            return None
+        completed = self._frames_by_tf[tf].get(sym)
+        base = (completed[completed.index < bucket]
+                if completed is not None and not completed.empty else None)
+        row = _one_row_frame(bucket, {
+            "open": float(part["open"].iloc[0]),
+            "high": max(float(part["high"].max()), ltp),
+            "low": min(float(part["low"].min()), ltp),
+            "close": ltp,
+            "volume": float(part["volume"].sum()),
+        })
+        return pd.concat([base, row]) if base is not None and not base.empty else row
+
     def process_tick(self, tick: dict[str, Any]) -> int:
         sym = str(tick.get("symbol") or "").upper()
         ltp = _num(tick.get("ltp"))
@@ -1100,12 +1214,32 @@ class WmWsEngine:
         self._last_ltp[sym] = ltp
         try:
             closed = self._aggregator.update(tick)
+            emitted = 0
             if closed is not None:
-                self._handle_completed(sym, closed, tick_dt=tick_dt)
-            pre_emitted = self._check_pre_formation(sym, ltp, tick_dt)
-            forming = self._aggregator.forming_1m(sym)
-            emitted = self._handle_forming(sym, forming, ltp, tick_dt=tick_dt) if forming else 0
-            return max(emitted, pre_emitted)
+                emitted = max(
+                    self._handle_completed(sym, closed, tick_dt=tick_dt),
+                    self._sync_higher_tfs(sym, ltp, tick_dt),
+                )
+            for tf in self._tfs:
+                if tf == "1m":
+                    frame = self._frames.get(sym)
+                    forming = self._aggregator.forming_1m(sym)
+                else:
+                    frame = self._htf_forming(sym, tf, ltp)
+                    forming = None if frame is None else {
+                        "ts": frame.index[-1],
+                        "open": float(frame["open"].iloc[-1]),
+                        "high": float(frame["high"].iloc[-1]),
+                        "low": float(frame["low"].iloc[-1]),
+                        "close": float(frame["close"].iloc[-1]),
+                        "volume": float(frame["volume"].iloc[-1]),
+                    }
+                if frame is None:
+                    continue
+                pre = self._check_pre_formation(sym, ltp, tick_dt, tf=tf, frame=frame)
+                fm = self._handle_forming(sym, forming, ltp, tick_dt=tick_dt, tf=tf) if forming else 0
+                emitted = max(emitted, pre, fm)
+            return emitted
         except Exception as exc:
             logger.warning("tick processing failed for %s (%s)", sym, _safe_err(exc))
         return 0
@@ -1136,7 +1270,9 @@ class WmWsEngine:
                 else pd.DatetimeIndex([])
             )
             self._frames[sym] = completed
-            self._seed_active(sym, completed)
+            self._seed_active(sym, completed, tf="1m")
+            emitted += self._sync_higher_tfs(sym, float(completed["close"].iloc[-1]),
+                                             datetime.now(IST))
             for ts in new_ts:
                 sub = completed.loc[:ts]
                 ltp = float(sub["close"].iloc[-1])
@@ -1313,10 +1449,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--loop", action="store_true", help="run the continuous alert loop")
     ap.add_argument("--until", default=None, help="stop time for --loop (e.g. '31 Dec 2026, 1:30 PM IST')")
     ap.add_argument("--once", action="store_true", help="run one cycle and exit")
+    ap.add_argument("--tfs", default="1m,5m,15m",
+                    help="comma-separated alert timeframes (default 1m,5m,15m)")
     args = ap.parse_args(argv)
 
     configure_ist_logging()
-    engine = WmWsEngine()
+    tfs = tuple(dict.fromkeys(t.strip() for t in args.tfs.split(",") if t.strip()))
+    engine = WmWsEngine(tfs=tfs)
     if args.benchmark is not None:
         token = engine._token()
         if not token:

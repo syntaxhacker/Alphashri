@@ -18,6 +18,7 @@ import html
 import json
 import logging
 import math
+import os
 import sys
 import time
 from datetime import datetime, timedelta
@@ -806,6 +807,8 @@ def main():
                         except Exception as exc:
                             logger.warning("premium entry failed for %s: %s", sym, type(exc).__name__)
                         signals.append(s)
+                        if os.getenv('WM_REST_TELEGRAM', '1') == '0':
+                            continue  # WS low-latency engine is the single Telegram sender
                         msg = format_signal_alert(s)
                         bt = pd.Timestamp(s['t_breakout']).strftime('%Y%m%d%H%M')
                         photo_ok = False

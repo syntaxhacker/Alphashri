@@ -198,11 +198,15 @@ def send_chart_photo(
     caption: str,
     cooldown_key: Optional[str] = None,
     chat_id: Optional[str] = None,
+    *,
+    wait: bool = False,
 ) -> bool:
     """Dispatch a PNG chart with a Markdown caption via Telegram sendPhoto.
 
-    Non-blocking like ``send_alert``; the bot token is assembled inside the
-    worker so a patched ``_BOT_TOKEN`` is honoured and never logged.
+    Non-blocking by default; ``wait=True`` posts inline so latency-critical
+    callers can record true delivery time and avoid thread-pool queueing.
+    The bot token is assembled inside the worker so a patched ``_BOT_TOKEN``
+    is honoured and never logged.
     """
     if chat_id is None:
         target_chat_id = _CHAT_ID
@@ -249,7 +253,7 @@ def send_chart_photo(
 
     safe_caption = ("" if caption is None else str(caption))[:_MAX_CAPTION_CHARS].rstrip("\\")
 
-    def _do_send():
+    def _do_send() -> bool:
         try:
             url = f"https://api.telegram.org/bot{_BOT_TOKEN}/sendPhoto"
             with path.open("rb") as fh:
@@ -261,18 +265,21 @@ def send_chart_photo(
                         "parse_mode": "Markdown",
                     },
                     files={"photo": (path.name, fh, "image/png")},
-                    timeout=20,
+                    timeout=8,
                 )
             if resp.status_code == 200:
                 console.print("[green]✅ Telegram photo sent[/green]")
-            else:
-                console.print(
-                    f"[yellow]Telegram photo {resp.status_code}: "
-                    f"{_redact(resp.reason or '')}[/yellow]"
-                )
+                return True
+            console.print(
+                f"[yellow]Telegram photo {resp.status_code}: "
+                f"{_redact(resp.reason or '')}[/yellow]"
+            )
         except Exception as exc:
             console.print(f"[red]Telegram photo error: {type(exc).__name__}[/red]")
+        return False
 
+    if wait:
+        return bool(_do_send())
     try:
         _THREAD_POOL.submit(_do_send)
     except Exception as exc:

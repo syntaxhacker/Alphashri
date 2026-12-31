@@ -648,15 +648,16 @@ def pre_watch_frame(*, neck: float = 25147.85, ltp: float = 25146.55) -> pd.Data
     def setbar(t, o, h, l, c):
         df.loc[pd.Timestamp(t, tz=wm.IST)] = [o, h, l, c, 1000.0]
 
+    setbar("2026-12-31 13:22", 25139.0, 25150.50, 25138.0, 25139.0)  # prior high > neck (downtrend into B1)
     setbar("2026-12-31 13:31", 25141.0, 25143.0, 25137.0, 25138.0)
     setbar("2026-12-31 13:32", 25138.0, 25140.0, 25135.0, 25136.0)
     setbar("2026-12-31 13:33", 25136.0, 25138.0, 25132.90, 25134.0)  # B1
     setbar("2026-12-31 13:34", 25134.0, 25141.0, 25133.50, 25140.0)
     setbar("2026-12-31 13:35", 25140.0, 25143.0, 25138.0, 25142.0)
-    setbar("2026-12-31 13:36", 25142.0, 25144.0, 25138.0, 25139.0)
-    setbar("2026-12-31 13:37", 25139.0, 25143.0, 25134.0, 25135.0)
-    setbar("2026-12-31 13:38", 25135.0, 25137.0, 25129.85, 25132.0)  # B2
-    setbar("2026-12-31 13:39", 25132.0, neck, 25140.0, ltp)           # P / neckline
+    setbar("2026-12-31 13:36", 25142.0, neck, 25138.0, 25146.00)      # P / neckline
+    setbar("2026-12-31 13:37", 25146.0, 25147.0, 25139.0, 25140.00)
+    setbar("2026-12-31 13:38", 25140.0, 25141.0, 25134.00, 25136.00)  # B2
+    setbar("2026-12-31 13:39", 25136.0, 25146.50, 25140.0, ltp)
     return df
 
 
@@ -697,9 +698,9 @@ def test_pre_formation_suppressed_when_neckline_already_crossed(engine):
     frame = pre_watch_frame()
     engine._frames["NIFTY"] = frame
     ts = frame.index[-1].tz_convert("UTC")
-    # LTP above neckline: FORMING path owns the cross, PRE must stay silent.
+    # LTP above all causal necklines: FORMING path owns the cross, PRE stays silent.
     assert wm.detect_pre_formation(frame, 25147.85 + 0.01) is None
-    assert engine.process_tick(_nifty_tick(ts, 25162.50)) == 0
+    assert engine.process_tick(_nifty_tick(ts, 25197.00)) == 0
     assert wm.telegram_chart.send_for_row.call_count == 0
     assert not wm.ALERT_LEDGER_PATH.exists()
 
@@ -844,22 +845,24 @@ def test_geometry_depth_atr_floor_at_or_above_one_fires(engine, monkeypatch, gra
 
 def test_pre_formation_w_does_not_flip_to_m_on_neckline_tick_noise():
     """ICICIBANK 31 Dec 2026 13:38-13:55 W must stay W across a 0.5-pt neck tick."""
-    idx = pd.date_range("2026-12-31 13:30", periods=26, freq="1min", tz=wm.IST)
+    idx = pd.date_range("2026-12-31 13:30", periods=30, freq="1min", tz=wm.IST)
     rows = []
     for i, ts in enumerate(idx):
         # Background noise with real ~1.2-pt ATR, unique B1/B2 lows and P high.
         o, h, l, c = 1622.7, 1623.2, 1622.1, 1622.6
-        if i < 4:       # warmup volatility sets ATR(14) ~1.2 like the live feed
+        if i < 4:       # warmup volatility sets ATR(14) ~1.5 like the live feed
             h, l = 1623.9, 1621.1
-        if i == 8:      # 13:38 B1 low
+        if i == 14:     # prior swing high 1625.5 > neck 1623.5 (downtrend into B1)
+            h, l = 1625.5, 1622.0
+        elif i == 16:   # B1 low
             l, c = 1621.3, 1621.8
-        elif i == 13:   # 13:43 middle peak / neckline
+        elif i == 20:   # middle peak / neckline
             h, c = 1623.5, 1623.0
-        elif i == 17:   # 13:47 inner dip
+        elif i == 22:   # inner dip
             l, c = 1621.9, 1622.0
-        elif i == 22:   # 13:52 B2 low
+        elif i == 24:   # B2 low
             l, c = 1621.5, 1622.0
-        elif i >= 23:   # rebound stays below neckline
+        elif i >= 25:   # rebound stays below neckline
             h, c = 1623.3, 1623.1
         rows.append((o, h, l, c, 1000.0))
     frame = pd.DataFrame(rows, columns=["open", "high", "low", "close", "volume"], index=idx)
@@ -882,4 +885,74 @@ def test_pre_cooldown_prevents_duplicate_and_post_signal_flood(engine):
     assert engine._check_pre_formation("KOTAKBANK", 516.0, now) == 0
     engine._last_signal_ts.clear()
     assert wm.PRE_COOLDOWN_SEC >= 900.0
+
+
+def test_pre_formation_rejects_uptrend_pullback_and_post_b2_peak():
+    """Observed LT/NIFTY uptrend pullbacks are NOT W/M formations."""
+    idx = pd.date_range("2026-12-31 13:40", periods=30, freq="1min", tz=wm.IST)
+    # Monotonic uptrend 4171->4179.5 with a shallow two-bar dip; no prior high
+    # above the "neckline" 4179.90, so it cannot be a genuine W reversal.
+    close = [4171.0 + i * 0.30 for i in range(30)]
+    close[20:23] = [4178.2, 4177.3, 4177.5]
+    frame = pd.DataFrame(
+        {
+            "open": close,
+            "high": [c + 0.2 for c in close],
+            "low": [c - 0.2 for c in close],
+            "close": close,
+            "volume": [1000.0] * len(idx),
+        },
+        index=idx,
+    )
+    assert wm.detect_pre_formation(frame, 4178.5) is None
+
+    # The observed ICICIBANK 14:13 case had P (1620.90) AFTER B2: rejected now.
+    idx2 = pd.date_range("2026-12-31 14:00", periods=18, freq="1min", tz=wm.IST)
+    c2 = [1620.0] * 18
+    frame2 = pd.DataFrame(
+        {"open": c2, "high": [1620.2] * 18, "low": [1619.5] * 18,
+         "close": c2, "volume": [1000.0] * 18}, index=idx2,
+    )
+    frame2.iloc[3, frame2.columns.get_loc("high")] = 1624.0  # L > neck
+    frame2.iloc[6, frame2.columns.get_loc("low")] = 1619.70   # B1
+    frame2.iloc[10, frame2.columns.get_loc("low")] = 1619.50   # B2
+    frame2.iloc[15, frame2.columns.get_loc("high")] = 1620.90  # P after B2
+    frame2.iloc[17, frame2.columns.get_loc("close")] = 1620.60
+    assert wm.detect_pre_formation(frame2, 1620.60) is None
+
+
+def test_multi_tf_resample_and_5m_pre_alert(engine, workdir, monkeypatch):
+    """1m bars roll up into causal IST-aligned 5m frames and emit tf-tagged alerts."""
+    idx = pd.date_range("2026-12-31 13:00", periods=25, freq="1min", tz=wm.IST)
+    one = pd.DataFrame(
+        {"open": [100.0] * 25, "high": [100.5] * 25,
+         "low": [99.5] * 25, "close": [100.0] * 25, "volume": [10.0] * 25},
+        index=idx,
+    )
+    five = wm._resample_1m(one, "5m")
+    assert len(five) == 5 and five.index[0].strftime("%H:%M") == "13:00"
+    assert wm._bucket_start(pd.Timestamp("2026-12-31 13:07:42+05:30"), "5m").strftime("%H:%M") == "13:05"
+
+    eng = wm.WmWsEngine(tfs=("1m", "5m"), seen_path=workdir / "seen.json",
+                        ledger_path=workdir / "ledger.jsonl", chart_out_dir=workdir / "charts")
+    assert set(eng._frames_by_tf) == {"1m", "5m"}
+    # Build a clean 5m W: L=25150.5 > P=25147.85 > B1/B2 ~25133.
+    idx5 = pd.date_range("2026-12-31 12:00", periods=22, freq="5min", tz=wm.IST)
+    c5 = [25140.0] * 22
+    f5 = pd.DataFrame(
+        {"open": c5, "high": [25142.0] * 22, "low": [25138.0] * 22,
+         "close": c5, "volume": [1000.0] * 22}, index=idx5,
+    )
+    f5.iloc[4, f5.columns.get_loc("high")] = 25150.50
+    f5.iloc[12, f5.columns.get_loc("low")] = 25132.90
+    f5.iloc[16, f5.columns.get_loc("high")] = 25147.85
+    f5.iloc[19, f5.columns.get_loc("low")] = 25134.00
+    eng._frames_by_tf["5m"]["NIFTY"] = f5
+    send = MagicMock(return_value=True)
+    monkeypatch.setattr(wm.telegram_chart, "send_for_row", send)
+    assert eng._check_pre_formation("NIFTY", 25146.55, datetime.now(wm.IST), tf="5m") == 1
+    row, used, caption = send.call_args.args
+    assert row["tf"] == "5m" and "NIFTY 5m · W" in caption
+    entry = json.loads((workdir / "ledger.jsonl").read_text().strip())
+    assert entry["tf"] == "5m" and entry["path"] == "PRE-FORMING"
 
