@@ -4,6 +4,7 @@ One file per day: `changelog/YYYY-MM-DD.md`. Newest day first.
 
 ## Index
 
+- [2027-01-01](./2027-01-01.md) — all open PRs merged, A+/A/B/C/D setup labels, marker-only compact W/M charts, deep clean reversals, multi-TF complete buckets, CI portability and independent audits
 - [2026-12-31](./2026-12-31.md) — Chart Dock Order Book mode, `/api/chart/depth/{symbol}`, circuit-limit rounding and visual fixes
 - [2026-12-30](./2026-12-30.md) — Abnormal Radar tab, V3 batch quote fetcher, persistence/API/notifier, Tier-0 recall and expiry fixes; causal W/M live advisory, real order-book premiums, Telegram alerts and OOS research
 - [2026-12-29](./2026-12-29.md) — always-on India theme seeding + US theme taxonomy verification in setup; USA themes live on the Theme board; USA charts use yfinance instead of Upstox (US theme clicks + paper chart endpoint)
