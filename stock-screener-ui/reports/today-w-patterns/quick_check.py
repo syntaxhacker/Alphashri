@@ -14,6 +14,7 @@ Usage:
     .venv/bin/python reports/today-w-patterns/quick_check.py \\
         [--universe {us,india,all}] [SYMBOL ...] \\
         [--tfs 1m,5m,15m,30m,1h,4h,1D] [--lookback 12] [--sr] [--json-out PATH] \\
+        [--as-of "30 Dec 2026, 1:20 PM ET"] [--event-guard-minutes 60] \\
         [--telegram] [--loop SECONDS] [--until "30 Dec 2026, 11:00 PM IST"]
 
 GET-only market data. No orders, no DB writes, no secrets printed.
@@ -153,6 +154,27 @@ TELEGRAM_STATE = Path(
 QUALIFYING_QUALITY_TIERS = {"PLATINUM", "GOLD", "STANDARD"}
 QUALIFYING_STRUCTURAL_GRADES = {"PLATINUM", "GOLD", "STANDARD", "EDGE"}
 
+# Static, causal pre-event calendar: only published release times known ahead of time.
+# Never infer event times from market data; extend only with verifiable published schedules.
+DEFAULT_EVENT_GUARD_MINUTES = 60
+EVENT_GUARD_POST_MINUTES = 15
+HIGH_IMPACT_EVENTS = (
+    {
+        "name": "Fed December FOMC minutes",
+        "utc": "2026-12-30T19:00:00Z",
+        "et": "30 Dec 2026, 2:00 PM ET",
+        "ist": "31 Dec 2026, 12:30 AM IST",
+        "source": "Reuters (published schedule, confirmed 30 Dec 2026)",
+    },
+    {
+        "name": "US weekly jobless claims",
+        "utc": "2026-12-31T13:30:00Z",
+        "et": "31 Dec 2026, 8:30 AM ET",
+        "ist": "31 Dec 2026, 7:00 PM IST",
+        "source": "30 Dec 2026 market wrap (published schedule)",
+    },
+)
+
 
 @dataclass(frozen=True)
 class MarketSpec:
@@ -214,6 +236,51 @@ def parse_when(text: str, default_zone: ZoneInfo) -> pd.Timestamp:
                 except ValueError:
                     continue
     raise ValueError(f"cannot parse date-time {text!r}; use e.g. '30 Dec 2026, 3:53 PM IST'")
+
+
+def event_guard_status(as_of=None, guard_minutes: int = DEFAULT_EVENT_GUARD_MINUTES) -> dict:
+    """Evaluate the causal pre-event guard from published times only (no look-ahead).
+
+    Active window: [-EVENT_GUARD_POST_MINUTES, +guard_minutes] minutes relative to a
+    listed release, where positive minutes-to-event means before the release.
+    """
+    if as_of is None:
+        now = pd.Timestamp(datetime.now(UTC))
+    elif isinstance(as_of, str):
+        now = parse_when(as_of, UTC)
+    else:
+        now = pd.Timestamp(as_of)
+        now = now.tz_localize(UTC) if now.tz is None else now.tz_convert(UTC)
+    base = {
+        "active": False, "guard_minutes": int(guard_minutes),
+        "post_minutes": EVENT_GUARD_POST_MINUTES,
+        "as_of": human_both(now, IST), "as_of_utc": now.isoformat(),
+        "event": None, "minutes_to_event": None, "banner": "",
+    }
+    if guard_minutes <= 0:
+        return base
+    hits = []
+    for ev in HIGH_IMPACT_EVENTS:
+        mins = round((pd.Timestamp(ev["utc"]) - now).total_seconds() / 60.0, 2)
+        if -EVENT_GUARD_POST_MINUTES <= mins <= guard_minutes:
+            hits.append((mins, ev))
+    if not hits:
+        return base
+    mins, ev = min(hits, key=lambda pair: pair[0])
+    minutes_label = f"{mins:g}"
+    timing = (f"{minutes_label} min to release" if mins >= 0
+              else f"T+{abs(mins):g} min after release "
+                   f"(minutes-to-event {minutes_label}; spread/liquidity window)")
+    banner = "\n".join([
+        "EVENT GUARD: FLATTEN / NO NEW POSITIONS",
+        f"  Event: {ev['name']}",
+        f"  Published time: {ev['et']} / {ev['ist']} ({ev['source']})",
+        f"  Minutes to event: {timing}",
+        f"  As-of: {human_both(now, IST)} · guard window {guard_minutes} min before / "
+        f"{EVENT_GUARD_POST_MINUTES} min after release",
+        "  Action: flatten / no new positions; new entry alerts suppressed in --telegram/--loop mode.",
+    ])
+    return {**base, "active": True, "event": ev, "minutes_to_event": mins, "banner": banner}
 
 
 def fmt_price(v: float, spec: MarketSpec | None = None) -> str:
@@ -1015,6 +1082,7 @@ def run(args) -> dict:
         "sr": {},
         "rows": [],
         "real_chain_quotes": {},
+        "event_guard": event_guard_status(args.as_of, args.event_guard_minutes),
     }
     chain_cache: dict = {}
     specs = [classify_symbol(s) for s in args.symbols]
@@ -1180,6 +1248,10 @@ def render(out: dict, sr_on: bool) -> str:
     a("=" * 118)
     a("UNIFIED QUICK CHECK — one table, two columns (quality shape | structural executable)")
     a("=" * 118)
+    guard = out.get("event_guard")
+    if guard and guard.get("active"):
+        a(guard["banner"])
+        a("")
     a("LEGEND: Quality (_scan_raw + _enrich_one, min_span=4 / neckline_tol=auto / conf_delay_grace=2 /")
     a("        outer_pct_max=0.35) is the ONE canonical shape scorer: score 0-100, A+/A/B/C/D and")
     a("        PLATINUM/GOLD/STANDARD/WEAK/REJECT from QUALITY_TIERS. Structural")
@@ -1325,7 +1397,10 @@ def main() -> int:
     p.add_argument("--sr", action=argparse.BooleanOptionalAction, default=True,
                    help="print causal S/R levels (on by default; --no-sr to disable)")
     p.add_argument("--json-out", type=Path, help="write full structured output to PATH")
-    p.add_argument("--as-of", help="right edge of decision window, e.g. '30 Dec 2026, 3:53 PM IST'")
+    p.add_argument("--as-of", help="right edge of decision window and event-guard clock, e.g. '30 Dec 2026, 3:53 PM IST'")
+    p.add_argument("--event-guard-minutes", type=int, default=DEFAULT_EVENT_GUARD_MINUTES, metavar="N",
+                   help=f"causal pre-event flatten/no-new-positions window in minutes before a "
+                        f"published release (default {DEFAULT_EVENT_GUARD_MINUTES}; 0 disables)")
     p.add_argument("--focus", help="print exact candles in 'START -> END' (IST/ET human or ISO)")
     p.add_argument("--telegram", action="store_true",
                    help="send ONE canonical-format alert per newly discovered qualifying signal")
@@ -1335,6 +1410,8 @@ def main() -> int:
     args = p.parse_args()
     if args.lookback < 1:
         p.error("--lookback must be >= 1")
+    if args.event_guard_minutes < 0:
+        p.error("--event-guard-minutes must be >= 0")
     if args.loop is not None and args.loop <= 0:
         p.error("--loop must be > 0 seconds")
     if args.until and args.loop is None:
@@ -1352,8 +1429,17 @@ def main() -> int:
     while True:
         started = time.monotonic()
         result = run(args)
+        guard = result.get("event_guard") or {}
+        if guard.get("active"):
+            guard["entry_alerts_suppressed"] = bool(args.telegram or args.loop)
         if args.telegram:
-            result["telegram"] = telegram_send_qualifying(result)
+            if guard.get("active"):
+                result["telegram"] = {
+                    "status": "suppressed by EVENT GUARD — no new entry alerts",
+                    "sent": 0, "skipped": 0,
+                }
+            else:
+                result["telegram"] = telegram_send_qualifying(result)
         print(render(result, args.sr))
         if args.json_out:
             args.json_out.parent.mkdir(parents=True, exist_ok=True)

@@ -11,6 +11,7 @@ From `stock-screener-ui/`:
 .venv/bin/python reports/today-w-patterns/quick_check.py \
     [--universe {us,india,all}] [SYMBOL ...] \
     [--tfs 1m,5m,15m,30m,1h,4h,1D] [--lookback 12] [--sr] [--json-out PATH] \
+    [--as-of "30 Dec 2026, 1:20 PM ET"] [--event-guard-minutes 60] \
     [--telegram] [--loop SECONDS] [--until "23:00 IST"]
 ```
 
@@ -125,6 +126,33 @@ Every run prints the provider and delay label per symbol/timeframe:
   the blended `0.5+0.5` contract in the partial mode; no invented slippage or option premium.
 - Every human-readable date-time carries an explicit IST/ET zone (e.g.
   `30 Dec 2026, 3:53 PM IST / 5:23 AM ET`).
+
+## Causal pre-event risk guard (published calendar only)
+
+`quick_check.py` holds ONE static `HIGH_IMPACT_EVENTS` calendar with only publicly scheduled
+release times (known ahead of time → causal, no look-ahead, no inferred event times):
+
+| Event | ET | IST | UTC | Source |
+| --- | --- | --- | --- | --- |
+| Fed December FOMC minutes | `30 Dec 2026, 2:00 PM ET` | `31 Dec 2026, 12:30 AM IST` | `2026-12-30T19:00:00Z` | Reuters (confirmed 30 Dec 2026) |
+| US weekly jobless claims | `31 Dec 2026, 8:30 AM ET` | `31 Dec 2026, 7:00 PM IST` | `2026-12-31T13:30:00Z` | 30 Dec 2026 market wrap |
+
+- `--event-guard-minutes N` (default `60`; `0` disables) evaluates the **decision / `--as-of`**
+  clock (current UTC time when `--as-of` is omitted). Inside `[-15, +N]` minutes of a listed
+  release (`+` = before, `-` = after, to cover post-release spread/liquidity), the script prints
+  `EVENT GUARD: FLATTEN / NO NEW POSITIONS` with the event name, human-readable ET/IST publish
+  time and minutes-to-event.
+- In `--telegram` / `--loop` mode, new entry alerts are suppressed inside that window (no dedupe
+  state consumed; `telegram.sent=0`). Normal one-shot research output is unchanged: the banner is
+  additive and never hides historical rows or the ranked table.
+- Guard outcome at **30 Dec 2026, 11:50 PM IST / 1:20 PM ET**: **40 min to the Fed minutes →
+  `EVENT GUARD: FLATTEN / NO NEW POSITIONS`** (inside the 60-min window).
+
+**Honesty:** this is a **risk guard, not a tested alpha edge**. Today's last US data point
+(12:04 PM ET) was ~116 min before the 2:00 PM ET Fed minutes, so a 60-min guard **would not have
+blocked the earlier M signals** from that session. We are **not claiming OOS profitability** for
+the guard, nor any measured edge from skipping pre-event entries; it is a precaution against
+release-time spread/liquidity risk only.
 
 ## Telegram and loop contract
 
