@@ -954,6 +954,17 @@ class WmWsEngine:
                            "depth": pre.depth, "reasons": ()},
             "outcomes": {},
             "rejection": None,
+            "shape_override": {
+                "l": max(0, pre.b1_idx - 3),
+                "b1": int(pre.b1_idx), "p": int(pre.ip_idx),
+                "b2": int(pre.b2_idx), "r": decision_idx,
+                "l_y": float(frame['low'].iloc[max(0, pre.b1_idx - 3):pre.b1_idx + 1].min()),
+                "b1_y": float(pre.b1), "p_y": float(pre.p),
+                "b2_y": float(pre.b2), "r_y": float(pre.ltp),
+                "depth": float(pre.depth),
+                "sim_pct": abs(pre.b1 - pre.b2) / max(float(pre.depth), 1e-9),
+                "span_bars": int(pre.b2_idx) - int(pre.b1_idx),
+            },
         }
         caption = format_pre_alert(pre, sym)
         cooldown_key = f"wm_ws_pre_{sym}_{TF}_{pre.kind}_{b1_iso[:16].replace(':', '')}"

@@ -452,3 +452,34 @@ def test_badge_override_pre_forming_with_empty_outcomes(sample_row, sample_frame
     assert tc.LINE in plotted  # compact W/M polyline still drawn
     assert len(ticks) == 5 and all(t.endswith('IST') for t in ticks)
     assert any('IST' in t for t in texts)
+
+
+def test_shape_override_drives_drawn_geometry(tmp_path, monkeypatch):
+    """PRE caption geometry and drawn W/M polyline must come from one source."""
+    import matplotlib.pyplot as plt
+    texts, plotted = [], []
+    monkeypatch.setattr(plt.Axes, 'annotate',
+                        lambda self, t, *a, **kw: texts.append(t))
+    monkeypatch.setattr(plt.Axes, 'plot',
+                        lambda self, xs, ys, *a, **kw: plotted.append(list(ys))
+                        if kw.get('color') == tc.LINE else None)
+    idx = pd.date_range('2026-12-31 13:40', periods=24, freq='1min', tz='Asia/Kolkata')
+    frame = pd.DataFrame(
+        [(1620.2, 1620.5, 1619.5, 1620.0, 1000.0)] * len(idx),
+        columns=['open', 'high', 'low', 'close', 'volume'], index=idx,
+    )
+    row = {
+        'symbol': 'ICICIBANK', 'tf': '1m', 'universe': 'india', 'kind': 'W',
+        'decision_idx': 23, 'badge_override': 'PRE-FORMING',
+        'quality': {'neck': 1620.90, 'tier': 'WATCH', 'grade': 'WATCH', 'score': None},
+        'structural': {'grade': 'WATCH', 'neckline': 1620.90, 'depth': 1.40},
+        'outcomes': {}, 'rejection': None,
+        'shape_override': {'l': 0, 'b1': 6, 'p': 12, 'b2': 18, 'r': 23,
+                           'l_y': 1619.9, 'b1_y': 1619.70, 'p_y': 1620.90,
+                           'b2_y': 1619.50, 'r_y': 1620.40,
+                           'depth': 1.40, 'sim_pct': 0.14, 'span_bars': 12},
+    }
+    png = tc.render_chart(row, frame, tmp_path / 'override.png')
+    assert png.exists() and png.stat().st_size > 10000
+    assert plotted and plotted[0] == [1619.9, 1619.70, 1620.90, 1619.50, 1620.40]
+    assert 'P · NECK 1620.90' in texts and 'NECKLINE' not in texts

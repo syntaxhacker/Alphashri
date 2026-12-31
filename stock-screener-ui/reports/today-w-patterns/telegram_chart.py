@@ -234,6 +234,15 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
     neck = _neck_level(row)
     close_dec = _num(frame['close'].iloc[dec_idx])
     shape = _compact_shape(row, frame, dec_idx, kind, neck)
+    override_shape = row.get('shape_override')
+    if isinstance(override_shape, dict) and {'l', 'b1', 'p', 'b2', 'r',
+                                             'l_y', 'b1_y', 'p_y', 'b2_y', 'r_y'} <= override_shape.keys():
+        # Exact causal geometry chosen by the PRE/FORMING detector: caption and
+        # drawn polyline must never disagree on B1/P/B2/neckline.
+        shape = {k: override_shape[k] for k in ('l', 'b1', 'p', 'b2', 'r',
+                                                'l_y', 'b1_y', 'p_y', 'b2_y', 'r_y',
+                                                'depth', 'sim_pct', 'span_bars') if k in override_shape}
+        neck = shape['p_y']
     confirmed = bool(shape) and _is_confirmed(row, close_dec, kind,
                                               shape['p_y'] if shape else neck)
     override = str(row.get('badge_override') or '').strip()
@@ -281,8 +290,9 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
                    edgecolors=BG, linewidths=0.7, zorder=8)
         up = kind == 'W'
         # Offsets keep B1/P/B2/L/R apart and entirely left of the right-hand level column.
+        l_offset = (6, -14 if (up and abs(px[0] - px[2]) < 8) else (10 if up else -14))
         for text, x, y, xytext, ha, col in (
-            ('L', px[0], py[0], (6, 10 if up else -14), 'left', MUTED),
+            ('L', px[0], py[0], l_offset, 'left', MUTED),
             ('B1', px[1], py[1], (-6, -14 if up else 10), 'right', '#38bdf8'),
             (f'P · NECK {shape["p_y"]:.2f}', px[2], py[2], (0, 12 if up else -14), 'center', '#c084fc'),
             ('B2', px[3], py[3], (6, -14 if up else 10), 'left', '#fb923c'),
