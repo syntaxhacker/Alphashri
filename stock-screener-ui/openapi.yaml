@@ -13252,6 +13252,14 @@ paths:
           - type: string
           - type: 'null'
           title: Trade Id
+      - in: query
+        name: market
+        required: false
+        schema:
+          default: india
+          pattern: ^(india|usa)$
+          title: Market
+          type: string
       responses:
         '200':
           content:

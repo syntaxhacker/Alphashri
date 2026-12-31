@@ -12,7 +12,7 @@ from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Optional
 
-from fastapi import HTTPException, Depends
+from fastapi import HTTPException, Depends, Query
 from trading.paper_trader import get_paper_trader
 from trading.risk_manager import get_risk_manager
 from trading.orb_signals import create_entry_signal
@@ -293,6 +293,70 @@ def _fetch_candles_at_tf(upstox_api, symbol: str, timeframe: str, from_date: str
     )
 
 
+_US_PAPER_TIMEFRAMES = {
+    "1min": "1m", "1m": "1m",
+    "5min": "5m", "5m": "5m",
+    "15min": "15m", "15m": "15m",
+    "60min": "1h", "1h": "1h",
+    "1D": "1D", "1d": "1D",
+}
+_US_PAPER_SYMBOL = re.compile(r"[A-Z0-9](?:[A-Z0-9.\-]{0,18}[A-Z0-9])?")
+
+
+def _us_paper_chart(symbol: str, timeframe: str):
+    """US paper chart via the USA market-data provider (yfinance by default).
+
+    Upstox has no US listings; this path never touches the NSE/Upstox stack.
+    """
+    symbol_u = str(symbol).strip().upper()
+    tf = _US_PAPER_TIMEFRAMES.get(str(timeframe).strip())
+    if ".." in symbol_u or _US_PAPER_SYMBOL.fullmatch(symbol_u) is None:
+        raise HTTPException(status_code=400, detail="Invalid US chart symbol")
+    if tf is None:
+        raise HTTPException(status_code=422, detail=f"unknown US timeframe {timeframe!r}")
+
+    try:
+        from market_data.providers.base import ProviderNoData
+        from market_data.providers.registry import provider_for
+        provider = provider_for("usa")
+        df = provider.candles(symbol_u, tf)
+    except ProviderNoData as exc:
+        raise HTTPException(status_code=404, detail=f"No US chart data for {symbol_u}") from exc
+    except Exception as exc:
+        logger.warning("US paper chart fetch failed for %s: %s", symbol_u, exc)
+        raise HTTPException(status_code=502, detail="US market data temporarily unavailable") from exc
+
+    candles = []
+    for row in df.itertuples():
+        o, h, l, c = float(row.open), float(row.high), float(row.low), float(row.close)
+        if any(math.isnan(v) or math.isinf(v) for v in (o, h, l, c)):
+            continue
+        candles.append({
+            "time": row.Index.isoformat() if hasattr(row.Index, "isoformat") else str(row.Index),
+            "open": o,
+            "high": h,
+            "low": l,
+            "close": c,
+            "volume": int(getattr(row, "volume", 0) or 0),
+        })
+    return {
+        "symbol": symbol_u,
+        "date": None,
+        "actual_date": None,
+        "timeframe": timeframe,
+        "candles": candles,
+        "trades": [],
+        "orb_levels": [],
+        "week52_levels": {},
+        "pivot_levels": {},
+        "ema_series": {},
+        "current_position": None,
+        "cached": False,
+        "market": "usa",
+        "data_source": getattr(provider, "feed", "yahoo"),
+    }
+
+
 @router.get("/chart/{symbol}")
 def get_paper_chart(
     symbol: str,
@@ -302,11 +366,41 @@ def get_paper_chart(
     intraday_only: bool = False,
     strategy_id: Optional[int] = None,
     trade_id: Optional[str] = None,
+    market: str = Query("india", pattern="^(india|usa)$"),
     user: "User" = Depends(get_current_user),
 ):
     """
     Get intraday chart data with paper trade markers.
     """
+    if market == "usa":
+        return _us_paper_chart(symbol, timeframe)
+    # Upstox has no US listings: a well-formed ticker absent from NSE_EQ is a
+    # US symbol and must use the yfinance provider, never the Upstox stack.
+    symbol_u = str(symbol).strip().upper()
+    if _US_PAPER_SYMBOL.fullmatch(symbol_u) is None or ".." in symbol_u:
+        raise HTTPException(status_code=400, detail="Invalid chart symbol")
+    try:
+        from api.symbols import _load_instruments
+
+        instruments = _load_instruments() or []
+        nse_symbols = {
+            str(i.get("trading_symbol", "")).strip().upper()
+            for i in instruments
+            if i.get("segment") == "NSE_EQ" and i.get("trading_symbol")
+        }
+        if nse_symbols and symbol_u not in nse_symbols:
+            try:
+                return _us_paper_chart(symbol_u, timeframe)
+            except HTTPException as exc:
+                # Yahoo has no candles for this ticker: fall through to the
+                # India/Upstox path so the canonical chart error contract
+                # (no_candles / chart_data_unavailable) still applies.
+                if exc.status_code != 404:
+                    raise
+    except HTTPException:
+        raise
+    except Exception:
+        logger.debug("NSE instrument cache unavailable for %s", symbol_u, exc_info=True)
     # Reject malformed dates before anything (cache path, DB, Upstox) sees them.
     for _field, _value in (("date", date), ("from_date", from_date)):
         if _value:
