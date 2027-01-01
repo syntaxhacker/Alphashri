@@ -1,0 +1,34 @@
+{
+  "feature": "admin-pattern-parameters",
+  "route": "/admin",
+  "head": "27f000bf20aa2b96c51165fb2b36f2b2a20d46f7",
+  "viewports": [1600],
+  "sha256": {
+    "admin-pattern-parameters-chart-1600.png": "be902e9c2def9530d436e4217d440c252e0d6066dbf5ca4b1e5b1a91c3df021e",
+    "admin-pattern-parameters-empty-1600.png": "d488f0bc1e55924545a39cc5c184b4249d278601c3e8d3a303076ba16405b894",
+    "admin-pattern-parameters-loaded-1600.png": "074a94981f9fd61f365922397cd43d0c81447b9c415992bdec0187539f4f10ff"
+  },
+  "states": [
+    {
+      "id": "catalog-loaded",
+      "files": {
+        "1600": "admin-pattern-parameters-loaded-1600.png"
+      },
+      "covers": "Admin Pattern Parameters with W/M structure family selected: symbol, timeframe and family controls plus source-backed numeric parameter inputs, sliders and default badges."
+    },
+    {
+      "id": "preview-chart",
+      "files": {
+        "1600": "admin-pattern-parameters-chart-1600.png"
+      },
+      "covers": "Preview / Test results with inline 15m NIFTY candlestick and W/M chart, marker-only levels and IST hit list."
+    },
+    {
+      "id": "empty",
+      "files": {
+        "1600": "admin-pattern-parameters-empty-1600.png"
+      },
+      "covers": "All-families catalog and TF/symbol controls before Preview, with no inline chart rendered."
+    }
+  ]
+}

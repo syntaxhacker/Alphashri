@@ -34,9 +34,14 @@ Returns a preview of pattern detection:
 
 - **`candles`** — last ~60 causal IST bars (completed bars up to the decision bar only, `right=0`)
 - **`shape`** — W/M geometry indexed into candles (neckline pivot points, B1/B2 markers)
-- **`levels`** — marker-only `{ NECKLINE, ENTRY, STOP, 0.5R, TGT }` for the inline dense candlestick chart
+- **`levels`** — marker-only `{ NECKLINE, ENTRY, STOP, TGT }` for the inline dense candlestick chart (full-size 1:2 only: `R = 0.5 × depth`, `STOP = entry − 0.5R`, single `TGT 1R = entry + 1.0R`; no `0.5R` / `1.5R` partials)
 
 The admin screen uses `SymbolAutocomplete` symbol search, `/meta` timeframe selector, an inline dense candlestick chart with W/M geometry and marker-only levels, and preview/save/reset/copy controls for the tuned JSON. **No advisory/disclaimer block on the panel.**
+
+### Opt-in Telegram alert source (`source="telegram"`)
+
+- **`GET /api/admin/pattern-params/telegram-alerts`** (admin-gated; `symbol` required, `NIFTY` or `SENSEX`; optional `since` / `until`) — read-only hits from `telegram_wm_adapter.py` over `live_ws_wm_alerts.jsonl`: `{ symbol, count, hits }` (400 for other symbols, 502 on adapter failure).
+- **`POST /api/admin/pattern-params/preview`** with `source: "telegram"` — bypasses detector overrides and returns `{ count, hits, params_used: {}, source: "telegram-wm-alerts", ..._preview_chart_payload }` for NIFTY/SENSEX. The panel exposes this via the `Data source` selector (`Catalog` / `Telegram alerts`, `data-testid="admin-params-source"`), shown only when the Telegram alert endpoint is available.
 
 ---
 
@@ -47,7 +52,7 @@ Live W/M alerts enforce the following compactness constraints (end-to-end, from 
 - **B2 → breakout <= 10 min** (scaled by timeframe)
 - **B1 → breakout <= 30 min** (scaled by timeframe)
 - **Immediate L leg <= 6 min** / **<= 2x depth** (scaled by timeframe)
-- **Show 40 extra bars of context per side** of the Telegram chart
+- **Show 40 extra bars of context per side** of the Telegram chart (`COMPACT_LOOKBACK = 100` vs the base 60)
 
 These gates ensure W/M patterns qualify for live alerts only when the breakout occurs within a compact time window relative to the pattern legs.
 
@@ -72,7 +77,7 @@ These are the parameters with the highest impact on W/M (Inverse-W) pattern qual
 
 **Leverage summary:** The top 4 (`PRE_DEPTH_ATR`, `NECK_TOL_ATR`, `PRE_SIM_TOL`, `PRE_APPROACH_ATR`) all live in `live_ws_wm.py` and collectively control the W/M qualification gate. The next 3 (`MIN_DEPTH_ATR`, `_SIM_MAX_PCT`, `_MIN_SIDE_FRAC`) live in `structure.py` / `local_wm.py` and govern geometric constraints. The last 3 (`QUALITY_TIERS`, `PRE_COOLDOWN_SEC`, `FORWARD_CONTEXT`) are post-detection filters and presentation parameters.
 
-**Additional PRE gates (`live_ws_wm.py`):** `PRE_FLIP_BUFFER_ATR = 0.15` requires a real neckline breach beyond `0.15 * ATR` before an opposite-kind PRE (W→M flip on tiny ticks), and the best candidate is chosen by nearest neckline to LTP. `POST_SIGNAL_PRE_QUIET_SEC = 180.0` and `PRE_COOLDOWN_SEC = 900.0` are unchanged; `_check_pre_formation` logs `PRE suppressed by post-signal quiet` / `PRE suppressed by 15m throttle` once per formation via `_pre_suppressed_logged`.
+**Additional PRE gates (`live_ws_wm.py`):** `PRE_SIM_TOL = 0.18`, `PRE_APPROACH_ATR = 1.0`, `PRE_FLIP_BUFFER_ATR = 0.15` requires a real neckline breach beyond `0.15 * ATR` before an opposite-kind PRE (W→M flip on tiny ticks), and the best candidate is chosen by nearest neckline to LTP. `POST_SIGNAL_PRE_QUIET_SEC = 180.0` and `PRE_COOLDOWN_SEC = 900.0` are unchanged; `_check_pre_formation` logs `PRE suppressed by post-signal quiet` / `PRE suppressed by 15m throttle` once per formation via `_pre_suppressed_logged`. Telegram chart context uses `COMPACT_LOOKBACK = 100` (40 extra bars per side).
 
 ---
 
@@ -136,4 +141,23 @@ Note: the sibling timeframes panel (`AdminPatternTimeframesPanel`) is wired iden
 - **No orders.** The screen tunes parameters; it does not route to a broker. Any execution decision remains manual and out of scope.
 - **Qualifying grades.** Live alerts require grade in `QUALIFYING_GRADES = (APEX, EDGE, PLATINUM, GOLD)` (`live_ws_wm.py:154`) AND `depth_atr >= MIN_DEPTH_ATR (1.0)` (`qualifies_structure`, line 315). STANDARD/WEAK are excluded after geometry proofing.
 - **Dedup / PRE gating.** Alerts are deduped on `(symbol, tf, kind, t_breakout)` in `live_ws_wm_seen.json`; PRE watches are throttled to one per symbol per 15 min (`PRE_COOLDOWN_SEC = 900.0`) with a brief 3-min quiet after a real signal (`POST_SIGNAL_PRE_QUIET_SEC = 180.0`) and `_seen` formation dedupe unchanged. The short quiet window lets newly forming W/M structures PRE minutes after a real signal instead of being strangled by a 900s quiet. Suppression is logged once per formation (`PRE suppressed by post-signal quiet` / `PRE suppressed by 15m throttle`).
-- **Compactness gate (live W/M).** Live W/M alerts enforce end-to-end timing gates: B2→breakout <=10 min, B1→breakout <=30 min (scaled by TF), immediate L leg <=6 min / <=2x depth (scaled by TF), and 40 extra bars of context per side of the Telegram chart.
+- **Compactness gate (live W/M).** Live W/M alerts enforce end-to-end timing gates: B2→breakout <=10 min, B1→breakout <=30 min (scaled by TF), immediate L leg <=6 min / <=2x depth (scaled by TF), and 40 extra bars of context per side of the Telegram chart (`COMPACT_LOOKBACK = 100`).
+
+---
+
+## 9. Decoupled Telegram W/M adapter (`telegram_wm_adapter.py`)
+
+`reports/today-w-patterns/telegram_wm_adapter.py` is a read-only adapter over `live_ws_wm_alerts.jsonl`, `telegram_pre_messages.json` and `ws_charts` for `NIFTY` / `SENSEX` (`DEFAULT_SYMBOLS`). It parses human IST / ISO timestamps, filters by symbol and `since` / `until`, excludes failed sends by default, and exposes `load_telegram_alerts()` + `to_preview_hits()` so consumers can read the exact alerts sent to Telegram without importing the legacy HTML monitor (`live_nifty_sensex.py`) or live WS engine.
+
+Wiring: `api/admin_pattern_params.py` loads the adapter by file path for `GET /api/admin/pattern-params/telegram-alerts` and opt-in `POST /api/admin/pattern-params/preview` with `source="telegram"`; the HTML terminal (`live_nifty_sensex.py:export_telegram_alerts`) exports today's adapter hits to `live_data/telegram_alerts.json` for its Telegram-alerts source toggle. The terminal also offers a 1m/5m chart TF toggle and shows CE/PE side + entry ask / exit bid on ledger row click.
+
+---
+
+## 10. Full-size 1:2 policy and real premium P&L (cross-level sync)
+
+All levels — live WS engine (`live_ws_wm.py`), Telegram chart (`telegram_chart.py`), REST monitor (`live_nifty_sensex.py`) and admin preview — use the single full-size **1:2, no partials** bracket:
+
+- `R = 0.5 × depth`; `STOP = entry − 0.5R`; single `TGT 1R = entry + 1.0R` (= entry ± depth); 60-min causal time exit (`TIME EXIT 60m`).
+- Outcome key `100%@1.0R (1:2)`; discrete `ENTRY / STOP / TGT` markers only (no `0.5R` / `1.5R` partial markers or horizontal lines).
+
+**Real premium P&L only:** the Δ0.70 index-point proxy is removed from the HTML terminal header, the ledger `Real ₹` column and Telegram captions. Entry is the cheapest eligible real ask (`|delta| 0.40–0.70`, spread ≤2% of ask, OI ≥50k, volume ≥5k), with a nearest-ITM fallback; while LIVE, the best (highest) causal bid on the same `instrument_key` is tracked and `real_net_rs = (exit_bid − entry_ask) × lot − calculate_trading_costs(...)`. Instrument-key mismatch or missing quote clears the exit leg; no fabricated or backfilled historical premiums — `n/a` / `REAL PREMIUM UNAVAILABLE` when no causal decision-time entry was recorded (`premium_is_causal` enforces ≤2 min from breakout).

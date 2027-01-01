@@ -1019,10 +1019,10 @@ class WmWsEngine:
         sig_spot = float(live_frame["open"].iloc[last])
         depth = float(sig["depth"])
         dirn = 1 if sig["kind"] == "W" else -1
+        r_unit = 0.5 * depth
         sig.update(
             spot=sig_spot, entry_idx=last, entry_t=live_frame.index[last].isoformat(),
-            partial=sig_spot + dirn * 0.5 * depth, target=sig_spot + dirn * depth,
-            runner=sig_spot + dirn * 1.5 * depth, stop=sig_spot - dirn * 0.5 * depth,
+            target=sig_spot + dirn * 2.0 * r_unit, stop=sig_spot - dirn * r_unit,
             option=opt,
         )
         q = quote_map.get((opt["type"], opt["strike"]))
@@ -1042,15 +1042,17 @@ class WmWsEngine:
                 "base": float(rec.base), "edge_confluence": sig["edge_confluence"],
                 "reasons": list(getattr(rec, "reasons", ())),
             },
-            "outcomes": {"50%@0.5R + 50%@1.5R": {
+            "outcomes": {"100%@1.0R (1:2)": {
                 "entry": sig["spot"], "stop": sig["stop"],
-                "target": sig["runner"], "partial_target": sig["partial"],
+                "target": sig["target"],
             }},
             "rejection": None,
             "shape_override": {**shape_override,
                                "r_y": ltp if badge == "FORMING" else conf_close},
         }
-        caption = format_signal_alert(sig)
+        # format_signal_alert reads 'runner' for the displayed TGT; point it at
+        # the single 1:2 target so caption and chart outcome levels agree.
+        caption = format_signal_alert({**sig, "runner": sig["target"]})
         ref_id, ref_when = self._pre_ref_for(sym, tf, rec.kind, datetime.now(IST))
         if ref_id is not None and ref_when:
             parts = ref_when.split(", ")[-1].split()

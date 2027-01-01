@@ -137,7 +137,8 @@ def test_missing_quote_sets_real_net_none_with_no_proxy_fallback(workdir, frame,
 
     saved = json.loads(workdir.joinpath('signals.json').read_text())
     s = saved['signals'][0]
-    assert s['premium'] == {'entry': None, 'exit': None, 'real_net_rs': None, 'best_bid': None}
+    assert s['premium'] == mod.empty_premium()
+    assert all(v is None for v in s['premium'].values())
     assert isinstance(s.get('realized_pnl_rs'), (int, float))
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
     assert 'real premium unavailable' in html
@@ -182,7 +183,7 @@ def test_one_chain_fetch_per_symbol_per_poll(workdir, frame, monkeypatch):
 
 
 def test_html_shows_real_bid_ask_and_explicit_proxy_label(workdir, frame, monkeypatch):
-    key, _ = _mapped_key(frame, 'W')
+    key, opt = _mapped_key(frame, 'W')
     expected = round((205.55 - 206.05) * 65
                      - calculate_trading_costs(206.05, 205.55, 65)['total_costs'], 1)
     _install(monkeypatch, frame, {'NIFTY': {'1m': [{'kind': 'W'}]}}, {'NIFTY': {key: _quote()}})
@@ -193,6 +194,12 @@ def test_html_shows_real_bid_ask_and_explicit_proxy_label(workdir, frame, monkey
     assert 'real bid/ask ₹205.55/206.05' in html
     assert f'real net <b style=\'color:' in html
     assert f'₹{expected:+,.0f}' in html
+    assert f'data-option="CE {opt["strike"]:.0f} · lot 65"' in html
+    assert 'data-entry-ask="₹206.05"' in html
+    assert 'data-exit-bid="₹205.55"' in html
+    assert 'data-best-bid="₹205.55"' in html
+    assert f'data-real-net="₹{expected:+,.0f}"' in html
+    assert 'ENTRY ASK ' in html and 'EXIT BID ' in html and 'BEST BID ' in html and 'REAL NET ' in html
     assert 'Δ0.70 proxy' not in html
     assert 'Proxy ₹' not in html
 
@@ -204,8 +211,8 @@ def test_legacy_saved_signals_are_not_backfilled(workdir, frame, monkeypatch):
         'signals': [{'symbol': 'NIFTY', 'tf': '1m', 'kind': 'W', 'grade': 'GOLD',
                      't_breakout': frame.index[-6].isoformat(),
                      'option': {'type': 'CE', 'strike': 25050.0, 'lot': 65},
-                     'spot': 25047.30, 'stop': 25037.10, 'partial': 25057.50,
-                     'target': 25067.70, 'runner': 25077.90, 'depth': 20.0,
+                     'spot': 25047.30, 'stop': 25037.30,
+                     'target': 25067.30, 'depth': 20.0,
                      'realized_pnl_rs': 919.2, 'status': 'CLOSED', 'exit_reason': 'STOP'}],
     }
     workdir.joinpath('signals.json').write_text(json.dumps(legacy))
@@ -279,9 +286,10 @@ def test_choose_cheapest_entry_picks_lowest_eligible_ask():
 
 
 def test_update_real_premium_uses_highest_bid_seen():
-    s = {'option': {'type': 'CE', 'strike': 25100.0, 'lot': 65},
-         'premium': {'entry': {'ask': 112.40, 'fill': 112.40}, 'exit': None,
-                     'real_net_rs': None, 'best_bid': None}}
+    prem = mod.empty_premium()
+    prem['entry'] = {'ask': 112.40, 'fill': 112.40, 'instrument_key': 'NSE_FO|X'}
+    s = {'status': 'LIVE', 'option': {'type': 'CE', 'strike': 25100.0, 'lot': 65},
+         'premium': prem}
     first = {('CE', 25100.0): {'ask': 120.0, 'bid': 118.0, 'ltp': 119.0,
                                'delta': 0.51, 'oi': 180000, 'volume': 80000,
                                'expiry': '2027-01-05', 'instrument_key': 'NSE_FO|X'}}
@@ -295,3 +303,252 @@ def test_update_real_premium_uses_highest_bid_seen():
     assert s['premium']['exit']['exit_bid_now'] == 114.0
     expected = round((118.0 - 112.40) * 65 - calculate_trading_costs(112.40, 118.0, 65)['total_costs'], 1)
     assert s['premium']['real_net_rs'] == expected
+
+
+def _levels_frame(today, *, highs, lows, closes):
+    idx = pd.date_range(f'{today} 09:30', periods=len(closes), freq='1min', tz=mod.IST)
+    return pd.DataFrame({'open': closes, 'high': highs, 'low': lows,
+                         'close': closes, 'volume': 1000}, index=idx)
+
+
+@pytest.mark.parametrize('kind,dirn', [('W', 1), ('M', -1)])
+def test_full_size_1to2_no_partials_stop_and_target(kind, dirn):
+    today = mod.datetime.now(mod.IST).date()
+    entry = 25000.0 if dirn == 1 else 25050.0
+    depth = 20.0
+    s = {'symbol': 'NIFTY', 'kind': kind, 't_breakout': f'{today} 09:30:00+05:30',
+         'depth': depth, 'partial': 123.0, 'runner': 456.0}
+    stop = entry - dirn * 0.5 * depth
+    target = entry + dirn * depth
+    base = _levels_frame(today, highs=[entry] * 5, lows=[entry] * 5, closes=[entry] * 5)
+    mod.apply_fill_levels(s, base, 0)
+    assert s['spot'] == entry
+    assert s['stop'] == pytest.approx(stop)
+    assert s['target'] == pytest.approx(target)
+    assert s['target'] - s['spot'] == 2 * (s['spot'] - s['stop'])
+    assert 'partial' not in s and 'runner' not in s
+
+    # Stop and target touched in the same candle -> conservative stop wins (-0.5R).
+    both = _levels_frame(today, highs=[max(stop, target) + 1] * 3,
+                         lows=[min(stop, target) - 1] * 3,
+                         closes=[entry] * 3)
+    mod.classify_signal(s, both)
+    assert s['status'] == 'CLOSED' and s['exit_reason'] == 'STOP'
+    assert s['realized_pts'] == pytest.approx(-0.5 * depth)
+    assert s['exit_price'] == pytest.approx(stop)
+
+    # Target reached first -> full-size +1.0R, no partial booking.
+    near_stop = stop + dirn * 0.25 * depth
+    beyond_target = target + dirn * 0.25 * depth
+    win = _levels_frame(today, highs=[max(near_stop, beyond_target)] * 3,
+                        lows=[min(near_stop, beyond_target)] * 3,
+                        closes=[target] * 3)
+    mod.classify_signal(s, win)
+    assert s['status'] == 'CLOSED' and s['exit_reason'] == 'TARGET 1R'
+    assert s['realized_pts'] == pytest.approx(1.0 * depth)
+    assert s['exit_price'] == pytest.approx(target)
+
+    # 60-min time exit -> directional spot move from entry.
+    idx = pd.date_range(f'{today} 09:30', periods=65, freq='1min', tz=mod.IST)
+    flat = pd.DataFrame({'open': [entry] * 65, 'high': [entry] * 65,
+                         'low': [entry] * 65, 'close': [entry + dirn * 4.0] * 65,
+                         'volume': 1000}, index=idx)
+    mod.classify_signal(s, flat)
+    assert s['status'] == 'CLOSED' and s['exit_reason'] == 'TIME EXIT 60m'
+    assert s['realized_pts'] == pytest.approx(4.0)
+
+
+def test_html_and_live_data_export_1to2_and_1m_5m_toggle(workdir, frame, monkeypatch):
+    _install(monkeypatch, frame, {'NIFTY': {'1m': [{'kind': 'W'}]}}, {'NIFTY': {}})
+    _run_once()
+
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert '<th class="n">Target (1R)</th>' in html
+    assert "onclick=\"setTf('1m')\"" in html and "onclick=\"setTf('5m')\"" in html
+    assert '<span id="tf-label">5m</span>' in html
+    assert '0.5R' not in html and '1.5R' not in html
+    assert 'Proxy ₹' not in html
+
+    data = json.loads(workdir.joinpath('live_data/NIFTY.json').read_text())
+    assert len(data['candles']) == len(frame) // 5
+    assert len(data['candles_1m']) == len(frame)
+    assert len(data['signals_1m']) == 1
+    texts = [m['text'] for m in data['signals'][0]['markers']]
+    assert all(t.startswith(('ENTRY ', 'STOP ', 'TGT 1R ')) for t in texts)
+
+
+def test_failed_signal_append_is_retried(workdir, frame, monkeypatch):
+    real_levels = mod.apply_fill_levels
+    calls = {'n': 0}
+
+    def flaky(s, fr, entry_idx):
+        calls['n'] += 1
+        if calls['n'] == 1:
+            raise RuntimeError('append failed')
+        return real_levels(s, fr, entry_idx)
+
+    _install(monkeypatch, frame, {'NIFTY': {'1m': [{'kind': 'W'}]}}, {'NIFTY': {}})
+    monkeypatch.setattr(mod, 'apply_fill_levels', flaky)
+
+    _run_once()
+    assert calls['n'] == 1
+    assert json.loads(workdir.joinpath('signals.json').read_text())['seen'] == []
+
+    _run_once()
+    saved = json.loads(workdir.joinpath('signals.json').read_text())
+    assert len(saved['signals']) == 1
+    assert len(saved['seen']) == 1
+
+
+def test_clicked_row_reports_option_side_and_real_premium_honestly(workdir, frame, monkeypatch):
+    key, opt = _mapped_key(frame, 'W')
+    quote = _quote()
+    quote['ts_ist'] = '1 Jan 2027, 12:08 PM IST'
+    _install(monkeypatch, frame, {'NIFTY': {'1m': [{'kind': 'W'}]}}, {'NIFTY': {key: quote}})
+    _run_once()
+
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert f'data-option="CE {opt["strike"]:.0f} · lot 65"' in html
+    assert 'data-entry-ask="₹206.05"' in html
+    assert 'data-entry-ts="12:08 PM IST"' in html
+    assert 'data-exit-bid="₹205.55"' in html
+    assert 'document.getElementById(\'prem-line\').textContent = premLine(el)' in html
+    assert 'ENTRY ASK unavailable' in html and 'EXIT BID unavailable' in html
+
+    _install(monkeypatch, frame, {'NIFTY': {'1m': [{'kind': 'W'}]}}, {'NIFTY': {}})
+    _run_once()
+    html_no_quote = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert 'data-entry-ask="₹206.05"' in html_no_quote
+    assert 'data-exit-bid=""' in html_no_quote and 'data-real-net=""' in html_no_quote
+
+
+def test_accounting_margin_costs_gross_net_roi_and_html_columns(workdir, frame, monkeypatch):
+    key, opt = _mapped_key(frame, 'W')
+    _install(monkeypatch, frame, {'NIFTY': {'1m': [{'kind': 'W'}]}}, {'NIFTY': {key: _quote()}})
+
+    _run_once()
+
+    s = json.loads(workdir.joinpath('signals.json').read_text())['signals'][0]
+    prem = s['premium']
+    ask, bid, lot = 206.05, 205.55, opt['lot']
+    assert prem['margin_used_rs'] == round(ask * lot, 2)
+    assert prem['gross_rs'] == round((bid - ask) * lot, 2)
+    assert prem['costs_rs'] == round(calculate_trading_costs(ask, bid, lot)['total_costs'], 2)
+    assert prem['real_net_rs'] == round(prem['gross_rs'] - prem['costs_rs'], 1)
+    assert prem['roi_pct'] == round(prem['real_net_rs'] / prem['margin_used_rs'] * 100, 2)
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    for col in ('Margin ₹', 'Costs ₹', 'Gross ₹', 'Net ₹', 'ROI %', '<th class="n">R</th>'):
+        assert col in html
+    assert 'REAL NET ' in html and ' · MARGIN ₹' in html and ' · COSTS ₹' in html
+    assert f'{prem["roi_pct"]:+.2f}%' in html
+
+    _install(monkeypatch, frame, {'NIFTY': {'1m': [{'kind': 'W'}]}}, {'NIFTY': {}})
+    _run_once()
+    html_missing = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert 'REAL NET n/a · MARGIN n/a · COSTS n/a · 0 TRADES' in html_missing
+    assert 'REAL PREMIUM UNAVAILABLE' in html_missing
+
+
+def test_update_real_premium_refuses_mismatched_instrument_key():
+    prem = mod.empty_premium()
+    prem['entry'] = {'ask': 112.40, 'instrument_key': 'NSE_FO|A'}
+    s = {'status': 'LIVE', 'option': {'type': 'CE', 'strike': 25100.0, 'lot': 65},
+         'premium': prem}
+    q = {('CE', 25100.0): {'ask': 120.0, 'bid': 118.0, 'ltp': 119.0,
+                           'instrument_key': 'NSE_FO|B', 'ts_ist': '1 Jan 2027, 2:29 PM IST'}}
+    mod.update_real_premium(s, q, calculate_trading_costs)
+    assert all(s['premium'][k] is None for k in
+               ('exit', 'real_net_rs', 'best_bid', 'margin_used_rs', 'costs_rs', 'gross_rs', 'roi_pct'))
+    assert s['premium']['entry']['instrument_key'] == 'NSE_FO|A'
+
+
+def test_best_bid_not_updated_on_closed_signals():
+    prem = mod.empty_premium()
+    prem['entry'] = {'ask': 112.40, 'instrument_key': 'NSE_FO|A'}
+    s = {'status': 'CLOSED', 'option': {'type': 'CE', 'strike': 25100.0, 'lot': 65},
+         'premium': prem}
+    q = {('CE', 25100.0): {'ask': 120.0, 'bid': 118.0, 'ltp': 119.0,
+                           'instrument_key': 'NSE_FO|A', 'ts_ist': '1 Jan 2027, 2:29 PM IST'}}
+    mod.update_real_premium(s, q, calculate_trading_costs)
+    assert s['premium']['best_bid'] is None and s['premium']['exit'] is None
+    s['status'] = 'LIVE'
+    mod.update_real_premium(s, q, calculate_trading_costs)
+    assert s['premium']['best_bid'] == 118.0
+    assert s['premium']['best_bid_ts_ist'] == '1 Jan 2027, 2:29 PM IST'
+
+
+def test_backfilled_signals_have_no_future_dated_premium(workdir, frame, monkeypatch):
+    i = len(frame) - 6
+    key = mod._sig_key('NIFTY', '1m', 'W', frame.index[i].isoformat())
+    workdir.joinpath('signals.json').write_text(json.dumps({'seen': [list(key)], 'signals': []}))
+    opt = mod.itm_option('NIFTY', float(frame['open'].iloc[i + 1]), 'W')
+    quote = _quote()
+    quote['ts_ist'] = mod.hdt(mod.datetime.now(mod.IST))
+    _install(monkeypatch, frame, {'NIFTY': {'1m': [{'kind': 'W'}]}},
+             {'NIFTY': {(opt['type'], opt['strike']): quote}})
+
+    _run_once()
+
+    saved = json.loads(workdir.joinpath('signals.json').read_text())
+    assert len(saved['signals']) == 1
+    s = saved['signals'][0]
+    assert s.get('backfill') is True
+    assert s['premium'] == mod.empty_premium()
+    assert 'realized_pts' in s and 'exit_reason' in s and 'r_mult' in s
+    assert all(mod.premium_is_causal(x) for x in saved['signals'])
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert 'REAL PREMIUM UNAVAILABLE' in html
+
+
+def test_telegram_alerts_toggle_and_export(workdir, frame, monkeypatch):
+    alerts = [
+        {'symbol': 'NIFTY', 'tf': '1m', 'kind': 'W', 'grade': 'A+',
+         'decision_ts': '2027-01-01T10:23:00+05:30', 'alert_ts_ist': '2027-01-01T10:24:27+05:30',
+         'pre_ref': 'PRE-FORMING', 'chart_path': '/charts/NIFTY.png', 'neckline': 25050.0},
+        {'symbol': 'SENSEX', 'tf': '5m', 'kind': 'M', 'grade': 'A',
+         'decision_ts': '2027-01-01T11:00:00+05:30', 'alert_ts_ist': '2027-01-01T11:00:10+05:30',
+         'pre_ref': None, 'chart_path': None, 'neckline': 82000.0},
+    ]
+    stub = SimpleNamespace(
+        load_telegram_alerts=MagicMock(return_value=alerts),
+        to_preview_hits=MagicMock(return_value=[{'symbol': a['symbol'], 'source': 'telegram'}
+                                                 for a in alerts]),
+    )
+    monkeypatch.setattr(mod, '_load_telegram_adapter', lambda: stub)
+    _install(monkeypatch, frame, {}, {})
+
+    _run_once()
+
+    assert stub.load_telegram_alerts.call_args.kwargs['symbols'] == ('NIFTY', 'SENSEX')
+    data = json.loads(workdir.joinpath('live_data/telegram_alerts.json').read_text())
+    assert data['source'] == 'telegram-wm-alerts'
+    assert len(data['alerts']) == 2 and len(data['preview_hits']) == 2
+    assert {a['symbol'] for a in data['alerts']} == {'NIFTY', 'SENSEX'}
+    assert all({'grade', 'kind', 'tf', 'decision_ts', 'alert_ts_ist',
+                'pre_ref', 'chart_path', 'neckline'} <= a.keys() for a in data['alerts'])
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert 'Telegram alerts' in html and 'setLedgerSource(\'telegram\')' in html
+    assert 'Source: telegram-wm-alerts' in html
+
+
+def test_option_quotes_recording_and_option_chart_pane(workdir, frame, monkeypatch):
+    key, opt = _mapped_key(frame, 'W')
+    quote = _quote()
+    quote['ts_ist'] = '1 Jan 2027, 2:29 PM IST'
+    _install(monkeypatch, frame, {'NIFTY': {'1m': [{'kind': 'W'}]}},
+             {'NIFTY': {key: quote}})
+
+    _run_once()
+
+    data = json.loads(workdir.joinpath('live_data/option_quotes.json').read_text())
+    series_key = f"NIFTY|{opt['type']}|{opt['strike']:g}"
+    pts = data['series'][series_key]
+    assert len(pts) >= 1
+    p = pts[0]
+    assert all(k in p for k in ('t', 'ts_ist', 'bid', 'ask', 'ltp', 'delta', 'iv', 'oi', 'instrument_key'))
+    assert p['bid'] == 205.55 and p['ask'] == 206.05
+    assert p['instrument_key'] == quote['instrument_key']
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert 'id="lc-option"' in html and 'loadOptionChart' in html
+    assert 'REAL CHAIN BID/ASK' in html
+    assert 'No recorded chain quotes for this historical' in html

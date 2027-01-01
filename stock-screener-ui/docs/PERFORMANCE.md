@@ -1,7 +1,7 @@
 # Performance — index
 
-- **Last checked: 2026-12-22**
-- **Next check: 2026-12-29**
+- **Last checked: 2027-01-01**
+- **Next check: 2027-01-08**
 
 Short index only. The budgets and the enforcement rules live in
 [`AGENTS.md` → *Performance budgets and checks*](../AGENTS.md#performance-budgets-and-checks).
@@ -16,13 +16,14 @@ Keep this page a pointer; do not duplicate numbers here.
 | Interactive chart/UI protocol, budgets and scripts (initial targets pending baseline) | [docs/CHART_PERFORMANCE.md](./CHART_PERFORMANCE.md) · [`perf/chart_ui_budgets.json`](../perf/chart_ui_budgets.json) · [`scripts/perf/`](../scripts/perf/) |
 | API benchmark, warm/cold semantics, verdicts, agri cold path re-measured/resolved 2026-11-28 | [docs/API_LATENCY.md](./API_LATENCY.md) · [`scripts/bench_api.py`](../scripts/bench_api.py) · [`scripts/perf/bench_agri.py`](../scripts/perf/bench_agri.py) |
 | Backend fast changed-test runner (selection rules, markers, flags) | [docs/TESTING_SPEED.md](./TESTING_SPEED.md) · [`scripts/test/run_changed.py`](../scripts/test/run_changed.py) |
-| CI shard/tier facts (6 python shards; E2E 16 shards) | [`.github/workflows/test.yml`](../../.github/workflows/test.yml) · `AGENTS.md` |
+| CI shard/tier facts (10 python shards; E2E 16 shards) | [`.github/workflows/test.yml`](../../.github/workflows/test.yml) · `AGENTS.md` |
 
 **Denominators (do not mix):** **16,058** node ids collected with no marker
-filter → **15,685** after the full exclusion marker → **11,975** in the PR fast tier.
-(Counts measured locally on 2026-12-22, per [`AGENTS.md`](../AGENTS.md); CI can
-differ by a few module-level skips.)
-The **11,975-test fast tier** (`-m "unit and not slow"`, 6 shards) is the PR gate.
+filter → **15,685** after the full exclusion marker → **11,975** in the PR fast
+tier (counts measured locally on 2026-12-22, per [`AGENTS.md`](../AGENTS.md);
+CI can differ by a few module-level skips). The current CI PR fast tier collects
+**13,685** tests (~1,369 per shard across 10 shards × `-n 4`).
+The **13,685-test fast tier** (`-m "unit and not slow"`, 10 shards) is the PR gate.
 The **15,685-test exclusion sweep** is a push/nightly debt alarm: the full suite
 carries a known ~230-failure debt and is **not** a gate until green. Never lower
 a budget silently — optimize, mark the slow test, or record an explicit

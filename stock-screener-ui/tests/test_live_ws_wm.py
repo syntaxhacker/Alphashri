@@ -302,7 +302,17 @@ def test_forming_neckline_cross_emits_one_v3_alert_and_forming_chart(engine):
     # FORMING badge: last completed close is below the neckline.
     assert row["quality"]["conf_close"] < row["quality"]["neck"]
     assert row["quality"]["neck"] == pytest.approx(25073.45)
-    assert row["outcomes"]["50%@0.5R + 50%@1.5R"]["entry"] == pytest.approx(25125.0)
+    outcome = row["outcomes"]["100%@1.0R (1:2)"]
+    depth = row["structural"]["depth"]
+    r_unit = 0.5 * depth
+    assert outcome == {
+        "entry": pytest.approx(25125.0),
+        "stop": pytest.approx(25125.0 - r_unit),
+        "target": pytest.approx(25125.0 + 2.0 * r_unit),
+    }
+    assert "partial_target" not in outcome
+    assert f"STOP {25125.0 - r_unit:.2f}" in caption
+    assert f"TGT {25125.0 + 2.0 * r_unit:.2f}" in caption
     assert caption.startswith("*W · NIFTY 1m · A*")
     assert "_Advisory · no orders_" in caption
     assert "REAL ₹197.05 / ₹196.60" in caption

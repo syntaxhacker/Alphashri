@@ -114,6 +114,13 @@ const SYMBOLS = [
   "POWERGRID",
 ] as const;
 
+const DATA_SOURCE_OPTIONS = [
+  { value: "catalog", label: "Catalog" },
+  { value: "telegram", label: "Telegram alerts" },
+] as const;
+
+const TELEGRAM_SYMBOLS = ["NIFTY", "SENSEX"] as const;
+
 const FAMILIES = [
   { key: "all", label: "All families" },
   { key: "wm", label: "W/M structure" },
@@ -233,6 +240,15 @@ export function AdminPatternParamsPanel() {
   const [symbol, setSymbol] = createSignal("NIFTY");
   const [timeframe, setTimeframe] = createSignal("15m");
   const [family, setFamily] = createSignal("all");
+  const [dataSource, setDataSource] = createSignal("catalog");
+
+  const telegramAvailable = createMemo(() =>
+    (TELEGRAM_SYMBOLS as readonly string[]).includes(symbol().trim().toUpperCase()),
+  );
+
+  createEffect(() => {
+    if (!telegramAvailable() && dataSource() !== "catalog") setDataSource("catalog");
+  });
 
   const [loading, setLoading] = createSignal(true);
   const [loadError, setLoadError] = createSignal<string | null>(null);
@@ -454,6 +470,7 @@ export function AdminPatternParamsPanel() {
         timeframe: timeframe(),
         pattern_key: patternKey,
         overrides: effectiveOverrides()[patternKey] ?? {},
+        ...(telegramAvailable() && dataSource() === "telegram" ? { source: "telegram" } : {}),
       };
       const res = await fetchWithAuth(`${API_BASE}/api/admin/pattern-params/preview`, {
         method: "POST",
@@ -551,6 +568,20 @@ export function AdminPatternParamsPanel() {
             w={96}
           />
         </Box>
+
+        <Show when={telegramAvailable()}>
+          <Box className="flex min-w-0 flex-col gap-1">
+            <Text size="xs" c="dimmed" fw={600}>Data source</Text>
+            <Select
+              size="sm"
+              data={DATA_SOURCE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+              value={dataSource()}
+              onChange={(value) => setDataSource(value ?? "catalog")}
+              data-testid="admin-params-source"
+              w={132}
+            />
+          </Box>
+        </Show>
 
         <Box className="flex min-w-0 flex-col gap-1">
           <Text size="xs" c="dimmed" fw={600}>Pattern family</Text>

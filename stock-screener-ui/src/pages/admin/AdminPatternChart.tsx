@@ -13,10 +13,11 @@ import {
   LineStyle,
   type IChartApi,
   type ISeriesApi,
+  type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
 import * as palette from "@/ui/palette";
-import { formatISTTick } from "@/utils/istChartTime";
+import { formatISTCrosshair, formatISTTick } from "@/utils/istChartTime";
 import { toEpochSeconds } from "@/utils/chart/time";
 
 interface ShapeGeometry {
@@ -49,6 +50,27 @@ const LEVEL_DOT_SIZE = 8;
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
+}
+
+function istDayKey(epochSeconds: number): string {
+  return `${formatISTTick(epochSeconds, "year")}-${formatISTTick(epochSeconds, "month")}-${formatISTTick(epochSeconds, "day")}`;
+}
+
+/** One IST granularity per axis: time-only within a day, day+time across days. */
+function formatAdminAxisTick(
+  epochSeconds: number,
+  rangeFrom: number,
+  rangeTo: number,
+): string {
+  if (!Number.isFinite(epochSeconds)) return "";
+  const time = formatISTTick(epochSeconds, "time");
+  if (!time) return "";
+  if (istDayKey(rangeFrom) === istDayKey(rangeTo)) return `${time} IST`;
+  const day = `${formatISTTick(epochSeconds, "day")} ${formatISTTick(epochSeconds, "month")}`;
+  const year = formatISTTick(rangeFrom, "year") !== formatISTTick(rangeTo, "year")
+    ? ` ${formatISTTick(epochSeconds, "year")}`
+    : "";
+  return `${day}${year} ${time} IST`;
 }
 
 function levelColor(token?: string): string {
@@ -120,6 +142,20 @@ export function AdminPatternChart(props: AdminPatternChartProps) {
     setReady(false);
     if (!container || !candles?.length) return;
 
+    const barTimes = candles
+      .map((c) => toEpochSeconds(c.t))
+      .filter((t) => Number.isFinite(t));
+    const fallbackFrom = barTimes[0] ?? 0;
+    const fallbackTo = barTimes[barTimes.length - 1] ?? 0;
+    let tickChart: IChartApi | null = null;
+    const tickFormatter = (time: Time): string => {
+      if (typeof time !== "number") return "";
+      const range = tickChart?.timeScale().getVisibleRange();
+      const from = typeof range?.from === "number" ? range.from : fallbackFrom;
+      const to = typeof range?.to === "number" ? range.to : fallbackTo;
+      return formatAdminAxisTick(time, from, to);
+    };
+
     let localChart: IChartApi;
     try {
       localChart = createChart(container, {
@@ -139,7 +175,17 @@ export function AdminPatternChart(props: AdminPatternChartProps) {
           scaleMargins: { top: 0.08, bottom: 0.08 },
           entireTextOnly: true,
         },
-        timeScale: { borderColor: palette.BORDER, timeVisible: true, secondsVisible: false },
+        timeScale: {
+          borderColor: palette.BORDER,
+          timeVisible: true,
+          secondsVisible: false,
+          tickMarkFormatter: tickFormatter,
+        },
+        localization: {
+          locale: "en-IN",
+          timeFormatter: (time: Time) =>
+            typeof time === "number" ? formatISTCrosshair(time) : "",
+        },
         handleScroll: true,
         handleScale: true,
       });
@@ -148,6 +194,7 @@ export function AdminPatternChart(props: AdminPatternChartProps) {
       return;
     }
     chart = localChart;
+    tickChart = localChart;
 
     try {
       const series = localChart.addSeries(CandlestickSeries, {
@@ -230,6 +277,7 @@ export function AdminPatternChart(props: AdminPatternChartProps) {
       if (chart === localChart) {
         chart = null;
         candleSeries = null;
+        tickChart = null;
       }
     });
   });

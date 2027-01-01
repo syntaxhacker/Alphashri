@@ -1,8 +1,10 @@
 """Unit tests for the admin pattern-params API (catalog, overrides, causal preview)."""
 from __future__ import annotations
 
+import math
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import pandas as pd
@@ -161,9 +163,16 @@ def test_preview_includes_shape_and_levels(admin_client):
             assert 0 <= shape[key] < n
         for key in ("l_y", "b1_y", "p_y", "b2_y", "r_y"):
             assert isinstance(shape[key], (int, float))
-        assert {lvl["label"] for lvl in data["levels"]} >= {
-            "NECKLINE", "ENTRY", "STOP", "0.5R", "TGT"
-        }
+        labels = {lvl["label"] for lvl in data["levels"]}
+        assert labels >= {"NECKLINE", "ENTRY", "STOP", "TGT 1R"}
+        assert "0.5R" not in labels
+        values = {lvl["label"]: lvl["value"] for lvl in data["levels"]}
+        assert math.isclose(
+            values["TGT 1R"] - values["ENTRY"],
+            2.0 * (values["ENTRY"] - values["STOP"]),
+            rel_tol=1e-9,
+            abs_tol=1e-9,
+        )
 
 
 def test_preview_causality_as_of(admin_client):
@@ -186,3 +195,68 @@ def test_preview_levels_marker_only(admin_client):
     for lvl in resp.json()["levels"]:
         assert {"label", "value"} <= set(lvl)
         assert not {"line", "start", "end", "x", "y"} & set(lvl)
+
+
+def _fake_telegram_adapter():
+    alerts = [{
+        "symbol": "NIFTY", "tf": "1m", "kind": "W", "grade": "GOLD",
+        "decision_ts": "2026-12-31T09:25:00+05:30",
+    }]
+    hits = [{
+        "symbol": "NIFTY", "tf": "1m", "kind": "W", "grade": "GOLD",
+        "time": "2026-12-31T09:25:00+05:30", "price": 25000.0, "source": "telegram",
+    }]
+    return SimpleNamespace(
+        load_telegram_alerts=lambda symbols, since=None, until=None: (
+            alerts if "NIFTY" in symbols else []
+        ),
+        to_preview_hits=lambda rows: [dict(h) for h in hits] if rows else [],
+    )
+
+
+def test_preview_telegram_source(admin_client, monkeypatch):
+    import api.admin_pattern_params as mod
+
+    dates = pd.date_range("2026-12-31 09:15", periods=30, freq="1min", tz="Asia/Kolkata")
+    frame = pd.DataFrame({
+        "open": [100.0] * 30, "high": [101.0] * 30,
+        "low": [99.0] * 30, "close": [100.0] * 30, "volume": [1000.0] * 30,
+    }, index=dates)
+    monkeypatch.setattr(mod, "_fetch_1m_candles", lambda symbol, as_of=None: (frame, "unit-test"))
+    monkeypatch.setattr(mod, "_load_telegram_wm_adapter", _fake_telegram_adapter)
+
+    resp = admin_client.post("/api/admin/pattern-params/preview", json={
+        "symbol": "NIFTY", "timeframe": "1m", "pattern_key": "wm_structure",
+        "source": "telegram",
+    })
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["source"] == "telegram-wm-alerts"
+    assert data["params_used"] == {}
+    assert data["count"] == 1
+    assert data["hits"][0]["source"] == "telegram"
+    assert len(data["candles"]) == 30
+
+    bad_symbol = admin_client.post("/api/admin/pattern-params/preview", json={
+        "symbol": "RELIANCE", "timeframe": "1m", "pattern_key": "wm_structure",
+        "source": "telegram",
+    })
+    assert bad_symbol.status_code == 400
+    bad_source = admin_client.post("/api/admin/pattern-params/preview", json={
+        "symbol": "NIFTY", "timeframe": "1m", "pattern_key": "wm_structure",
+        "source": "bogus",
+    })
+    assert bad_source.status_code == 400
+
+
+def test_telegram_alerts_endpoint(admin_client, monkeypatch):
+    import api.admin_pattern_params as mod
+
+    monkeypatch.setattr(mod, "_load_telegram_wm_adapter", _fake_telegram_adapter)
+    resp = admin_client.get("/api/admin/pattern-params/telegram-alerts?symbol=NIFTY")
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["symbol"] == "NIFTY"
+    assert data["count"] == 1
+    assert data["hits"][0]["source"] == "telegram"
+    assert admin_client.get("/api/admin/pattern-params/telegram-alerts?symbol=RELIANCE").status_code == 400

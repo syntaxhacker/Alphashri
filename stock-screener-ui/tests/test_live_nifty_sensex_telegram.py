@@ -206,7 +206,7 @@ def test_message_fields_and_markdown_safety(workdir, frame, monkeypatch):
         '',
         f'*CE {strike:.0f}* × 65',
         (f'ENTRY *{spot:.2f}*   STOP {spot - 10.0:.2f}   '
-         f'TGT {spot + 30.0:.2f}'),
+         f'TGT {spot + 20.0:.2f}'),
         'REAL PREMIUM UNAVAILABLE',
         '────────────────────',
         '_Advisory · no orders_',
@@ -228,7 +228,7 @@ def test_format_signal_alert_v3_template_with_real_premium_and_proxy():
         't_breakout': '2026-12-30T15:10:00+05:30',
         'source': 'upstox (live)',
         'option': {'type': 'CE', 'strike': 25000.0, 'lot': 65, 'moneyness': 'ITM (1 step)'},
-        'spot': 25047.30, 'stop': 25037.10, 'partial': 25057.50, 'runner': 25077.90,
+        'spot': 25047.30, 'stop': 25032.00, 'target': 25077.90, 'depth': 30.60,
         'premium': {'entry': {
             'ask': 145.20, 'bid': 144.35, 'delta': 0.62, 'iv': 11.8, 'oi': 210000.0,
             'expiry': '2027-01-05', 'ts_ist': '30 Dec 2026, 3:11 PM IST',
@@ -242,7 +242,7 @@ def test_format_signal_alert_v3_template_with_real_premium_and_proxy():
         '30 Dec 2026 · 3:10 PM IST',
         '',
         '*CE 25000* × 65',
-        'ENTRY *25047.30*   STOP 25037.10   TGT 25077.90',
+        'ENTRY *25047.30*   STOP 25032.00   TGT 25077.90',
         'REAL ₹145.20 / ₹144.35',
         '────────────────────',
         '_Advisory · no orders_',
@@ -264,7 +264,7 @@ def test_format_signal_alert_escapes_markdown_in_dynamic_fields():
         't_breakout': '2026-12-30T15:10:00+05:30',
         'source': 'feed_*[1]`',
         'option': {'type': 'CE', 'strike': 25000.0, 'lot': 65, 'moneyness': 'ITM (1 step)'},
-        'spot': 25047.30, 'stop': 25037.10, 'partial': 25057.50, 'runner': 25077.90,
+        'spot': 25047.30, 'stop': 25032.00, 'target': 25077.90, 'depth': 30.60,
         'premium': {'entry': {
             'ask': 145.20, 'bid': 144.35, 'delta': 0.62, 'iv': 11.8, 'oi': 210000.0,
             'expiry': 'n/a', 'ts_ist': '30 Dec 2026, 3:*[11]` PM IST',
@@ -286,7 +286,7 @@ def test_format_signal_alert_long_payload_falls_back_to_single_line():
         't_breakout': '2026-12-30T15:10:00+05:30',
         'source': 'x' * 700,
         'option': {'type': 'PE', 'strike': 25050.0, 'lot': 65, 'moneyness': 'ITM (1 step)'},
-        'spot': 25047.30, 'stop': 25057.50, 'partial': 25037.10, 'runner': 25016.70,
+        'spot': 25047.30, 'stop': 25062.60, 'target': 25016.70, 'depth': 30.60,
         'premium': {'entry': None},
     }
     text = mod.format_signal_alert(s)

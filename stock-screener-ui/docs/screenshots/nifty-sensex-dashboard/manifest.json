@@ -1,7 +1,7 @@
 {
   "feature": "nifty-sensex-dashboard",
   "route": "/today-w-patterns/nifty-sensex-tomorrow.html",
-  "head": "44efe24c221ede377c0b3aeb86c0e12494b15f87",
+  "head": "27f000bf20aa2b96c51165fb2b36f2b2a20d46f7",
   "theme": "night",
   "viewports": [
     1600

@@ -2952,6 +2952,11 @@ components:
         pattern_key:
           title: Pattern Key
           type: string
+        source:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source
         symbol:
           title: Symbol
           type: string
@@ -6601,6 +6606,51 @@ paths:
       security:
       - bearerAuth: []
       summary: Causally preview a pattern parameter set on one symbol/timeframe
+      tags:
+      - admin
+  /api/admin/pattern-params/telegram-alerts:
+    get:
+      operationId: get_telegram_alerts_api_admin_pattern_params_telegram_alerts_get
+      parameters:
+      - description: NIFTY or SENSEX
+        in: query
+        name: symbol
+        required: true
+        schema:
+          description: NIFTY or SENSEX
+          title: Symbol
+          type: string
+      - in: query
+        name: since
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Since
+      - in: query
+        name: until
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Until
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Read Telegram W/M alert hits for NIFTY or SENSEX
       tags:
       - admin
   /api/admin/pattern-timeframes:

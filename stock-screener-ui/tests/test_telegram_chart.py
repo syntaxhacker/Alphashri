@@ -90,9 +90,9 @@ def sample_row(sample_frame):
         'structural': {'grade': 'EDGE', 'base': 24984.0, 'neckline': 25001.0,
                        'depth': 17.0, 't1': 25018.0, 't2': 25026.0,
                        't_breakout': sample_frame.index[dec].isoformat()},
-        'outcomes': {'50%@0.5R + 50%@1.5R': {
-            'entry': 25000.0, 'stop': 24992.0, 'target': 25024.0,
-            'partial_target': 25008.0, 'status': 'OPEN'}},
+        'outcomes': {'100%@1.0R (1:2)': {
+            'entry': 25000.0, 'stop': 24991.50, 'target': 25017.00,
+            'status': 'OPEN'}},
         'gates': [], 'rejection': None,
     }
 
@@ -275,8 +275,8 @@ def test_compact_shape_rejects_stretched_pair_and_uses_non_compact_badge(monkeyp
         'quality': {'neck': 27781.25, 'conf_close': None, 'score': 40,
                     'tier': 'C', 'grade': 'STANDARD'},
         'structural': {'grade': 'STANDARD', 'neckline': 27781.25},
-        'outcomes': {'50%@0.5R + 50%@1.5R': {
-            'entry': 27776.75, 'stop': 27807.62, 'target': 27684.12, 'partial_target': 27745.88}},
+        'outcomes': {'100%@1.0R (1:2)': {
+            'entry': 27776.75, 'stop': 27807.62, 'target': 27715.01}},
         'rejection': 'non-compact',
     }
     assert tc._compact_shape(row, frame, 225, 'M', 27781.25) is None
@@ -393,7 +393,7 @@ def test_pivot_labels_do_not_overlap_each_other_or_level_column(sample_row, samp
     monkeypatch.setattr(matplotlib.axes.Axes, 'text', spy_text)
     png = tc.render_chart(sample_row, sample_frame, out_dir / 'labels.png')
     assert png.exists()
-    assert len(pivots) == 5 and len(levels) >= 4
+    assert len(pivots) == 5 and len(levels) == 3
 
     ax = pivots[0][2]
     renderer = renderers[0]
@@ -457,6 +457,44 @@ def test_badge_override_pre_forming_with_empty_outcomes(sample_row, sample_frame
     assert tc.LINE in plotted  # compact W/M polyline still drawn
     assert len(ticks) == 5 and all(t.endswith('IST') for t in ticks)
     assert any('IST' in t for t in texts)
+
+
+def test_outcome_levels_full_size_1_to_2_no_partial(sample_row, sample_frame,
+                                                     monkeypatch, out_dir):
+    """1:2 policy: R=0.5*depth, single TGT=entry+/-2R; ENTRY/STOP/TGT only."""
+    import matplotlib.axes
+    texts = []
+    original_text = matplotlib.axes.Axes.text
+
+    def spy_text(self, x, y, s, *args, **kwargs):
+        texts.append(str(s))
+        return original_text(self, x, y, s, *args, **kwargs)
+
+    monkeypatch.setattr(matplotlib.axes.Axes, 'text', spy_text)
+    assert tc.OUTCOME_ORDER[0] == '100%@1.0R (1:2)'
+    assert (tc.COMPACT_LOOKBACK, tc.FORWARD_CONTEXT) == (100, 6)
+
+    entry = 25000.0
+    r_unit = 0.5 * float(sample_row['structural']['depth'])
+    row = dict(sample_row, outcomes={'100%@1.0R (1:2)': {
+        'entry': entry, 'stop': entry - r_unit, 'target': entry + 2.0 * r_unit}})
+    levels = tc._outcome_levels(row)
+    assert [(label, val) for label, val, _, _ in levels] == [
+        ('ENTRY', entry), ('STOP', entry - r_unit), ('TGT', entry + 2.0 * r_unit)]
+
+    png = tc.render_chart(row, sample_frame, out_dir / '1to2.png')
+    assert png.exists()
+    assert any(f'ENTRY {entry:.2f}' in t for t in texts)
+    assert any(f'STOP {entry - r_unit:.2f}' in t for t in texts)
+    assert any(f'TGT {entry + 2.0 * r_unit:.2f}' in t for t in texts)
+    assert not any('0.5R' in t or 'PARTIAL' in t for t in texts)
+
+    # A legacy row carrying partial_target must not draw a 0.5R marker either.
+    legacy = dict(sample_row, outcomes={'50%@0.5R + 50%@1.5R': {
+        'entry': entry, 'stop': entry - r_unit, 'target': entry + 2.0 * r_unit,
+        'partial_target': entry + r_unit}})
+    assert [label for label, _, _, _ in tc._outcome_levels(legacy)] == [
+        'ENTRY', 'STOP', 'TGT']
 
 
 def test_shape_override_drives_drawn_geometry(tmp_path, monkeypatch):

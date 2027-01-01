@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import importlib
+import importlib.util
 import json
 import logging
 import math
@@ -31,7 +32,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from api.auth import get_current_user
@@ -366,6 +367,7 @@ class PreviewRequest(BaseModel):
     pattern_key: str
     overrides: Dict[str, Any] = Field(default_factory=dict)
     as_of: Optional[str] = None
+    source: Optional[str] = None
 
 
 class PreviewResponse(BaseModel):
@@ -672,6 +674,29 @@ def _wm_artifact_root() -> Path:
     module = importlib.import_module("_artifact_paths")
     root = Path(module.wm_artifact_root())
     return root
+
+
+_TELEGRAM_WM_ADAPTER_PATH = _REPORTS_DIR / "telegram_wm_adapter.py"
+_TELEGRAM_WM_ADAPTER: Optional[Any] = None
+
+
+def _load_telegram_wm_adapter():
+    global _TELEGRAM_WM_ADAPTER
+    if _TELEGRAM_WM_ADAPTER is not None:
+        return _TELEGRAM_WM_ADAPTER
+    name = "_admin_pattern_params_telegram_wm_adapter"
+    module = sys.modules.get(name)
+    if module is None:
+        spec = importlib.util.spec_from_file_location(name, _TELEGRAM_WM_ADAPTER_PATH)
+        if spec is None or spec.loader is None:
+            raise HTTPException(
+                status_code=503, detail="Telegram W/M alert adapter is unavailable."
+            )
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    _TELEGRAM_WM_ADAPTER = module
+    return module
 
 
 _FALLBACK_PATHS: Dict[str, Path] = {}
@@ -1425,6 +1450,33 @@ def _fetch_1m_candles(symbol: str, as_of: Optional[str] = None) -> Tuple[pd.Data
     return _fetch_upstox_1m(sym, as_of)
 
 
+def _fetch_preview_candles(symbol: str, as_of: Optional[str]) -> Tuple[pd.DataFrame, str]:
+    try:
+        fetched = _fetch_1m_candles(symbol, as_of)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning(
+            "Pattern preview candle fetch failed for %s (%s)",
+            symbol,
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="1-minute candle data could not be loaded for preview.",
+        ) from None
+    if isinstance(fetched, tuple) and len(fetched) == 2:
+        raw_frame, source = fetched
+    elif isinstance(fetched, dict) and "df" in fetched:
+        raw_frame = fetched.get("df")
+        source = fetched.get("source")
+    else:
+        raw_frame, source = fetched, None
+    if not source:
+        source = _default_source(symbol)
+    return raw_frame, str(source)
+
+
 def _resample_causal(frame: pd.DataFrame, minutes: int) -> pd.DataFrame:
     """IST-aligned completed higher-timeframe bars from completed 1m bars."""
     if frame is None or frame.empty:
@@ -1544,14 +1596,14 @@ def _preview_chart_payload(
             "depth": depth,
         }
         entry = r_y
-        stop = entry - (0.5 * depth if up else -0.5 * depth)
-        tgt = entry + (depth if up else -depth)
+        dirn = 1.0 if up else -1.0
+        stop = entry - dirn * 0.5 * depth
+        tgt = entry + dirn * depth
         levels = [
             {"label": "NECKLINE", "value": neck},
             {"label": "ENTRY", "value": entry},
             {"label": "STOP", "value": stop},
-            {"label": "0.5R", "value": (entry + tgt) / 2.0},
-            {"label": "TGT", "value": tgt},
+            {"label": "TGT 1R", "value": tgt},
         ]
         break
     return {"candles": candles, "shape": shape, "levels": levels}
@@ -1816,6 +1868,32 @@ def get_pattern_params_meta(current_user=Depends(get_current_user)):
 
 
 @router.get(
+    "/pattern-params/telegram-alerts",
+    summary="Read Telegram W/M alert hits for NIFTY or SENSEX",
+)
+def get_telegram_alerts(
+    symbol: str = Query(..., description="NIFTY or SENSEX"),
+    since: Optional[str] = None,
+    until: Optional[str] = None,
+    current_user=Depends(get_current_user),
+):
+    _require_admin(current_user)
+    sym = str(symbol or "").strip().upper()
+    if sym not in ("NIFTY", "SENSEX"):
+        raise HTTPException(status_code=400, detail="symbol must be NIFTY or SENSEX")
+    adapter = _load_telegram_wm_adapter()
+    try:
+        alerts = adapter.load_telegram_alerts(symbols=[sym], since=since, until=until)
+    except Exception:
+        logger.exception("Telegram W/M alert read failed for %s", sym)
+        raise HTTPException(
+            status_code=502, detail="Telegram W/M alerts could not be loaded."
+        ) from None
+    hits = _json_safe(adapter.to_preview_hits(alerts))
+    return {"symbol": sym, "count": len(hits), "hits": hits}
+
+
+@router.get(
     "/pattern-params",
     response_model=PatternParamsResponse,
     summary="Get pattern parameter catalog and saved overrides",
@@ -1889,6 +1967,35 @@ def preview_pattern_params(
             status_code=400, detail=f"Unknown timeframe: {timeframe_raw!r}"
         ) from None
 
+    source_mode = str(payload.source or "").strip().lower()
+    if source_mode and source_mode != "telegram":
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported preview source: {payload.source!r}"
+        )
+    if source_mode == "telegram" and symbol not in ("NIFTY", "SENSEX"):
+        raise HTTPException(
+            status_code=400,
+            detail="Telegram alerts are only available for NIFTY and SENSEX",
+        )
+
+    if source_mode == "telegram":
+        as_of_ts = _parse_as_of(payload.as_of)
+        raw_frame, _source = _fetch_preview_candles(symbol, payload.as_of)
+        frame = _normalize_frame(raw_frame, naive_tz=_IST, target_tz=_IST)
+        if as_of_ts is not None and not frame.empty:
+            frame = frame[frame.index <= as_of_ts]
+        tf_frame = _resample_causal(frame, spec.minutes)
+        adapter = _load_telegram_wm_adapter()
+        alerts = adapter.load_telegram_alerts(symbols=[symbol], since=payload.as_of)
+        hits = _json_safe(adapter.to_preview_hits(alerts))
+        return {
+            "count": len(hits),
+            "hits": hits,
+            "params_used": {},
+            "source": "telegram-wm-alerts",
+            **_preview_chart_payload(tf_frame, hits),
+        }
+
     pattern_key_raw = str(payload.pattern_key or "").strip()
     group, _specific = _resolve_pattern_key(pattern_key_raw)
     if group is None:
@@ -1909,31 +2016,7 @@ def preview_pattern_params(
 
     as_of_ts = _parse_as_of(payload.as_of)
 
-    try:
-        fetched = _fetch_1m_candles(symbol, payload.as_of)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.warning(
-            "Pattern preview candle fetch failed for %s (%s)",
-            symbol,
-            type(exc).__name__,
-        )
-        raise HTTPException(
-            status_code=502,
-            detail="1-minute candle data could not be loaded for preview.",
-        ) from None
-
-    if isinstance(fetched, tuple) and len(fetched) == 2:
-        raw_frame, source = fetched
-    elif isinstance(fetched, dict) and "df" in fetched:
-        raw_frame = fetched.get("df")
-        source = fetched.get("source")
-    else:
-        raw_frame, source = fetched, None
-    if not source:
-        source = _default_source(symbol)
-    source = str(source)
+    raw_frame, source = _fetch_preview_candles(symbol, payload.as_of)
 
     frame = _normalize_frame(raw_frame, naive_tz=_IST, target_tz=_IST)
     if as_of_ts is not None and not frame.empty:

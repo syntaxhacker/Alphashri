@@ -527,4 +527,32 @@ describe("AdminPatternParamsPanel", () => {
     const chart = await screen.findByTestId("admin-params-chart");
     expect(chart.textContent).toContain("16:02:00 IST");
   });
+
+  it("telegram data source select includes source: telegram in the preview POST body", async () => {
+    renderPanel();
+    await waitForLoaded();
+
+    const sourceSelect = within(screen.getByTestId("admin-params-source")).getByRole("combobox") as HTMLSelectElement;
+    expect(sourceSelect.value).toBe("catalog");
+    sourceSelect.value = "telegram";
+    fireEvent.change(sourceSelect);
+    fireEvent.input(sourceSelect);
+    await waitFor(() => expect(sourceSelect.value).toBe("telegram"));
+
+    mockFetchWithAuth.mockClear();
+    fireEvent.click(screen.getByTestId("admin-params-preview"));
+
+    await waitFor(() =>
+      expect(mockFetchWithAuth).toHaveBeenCalledWith(
+        expect.stringContaining("/api/admin/pattern-params/preview"),
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+    const postCall = mockFetchWithAuth.mock.calls.find(
+      ([url, opts]) => String(url).endsWith("/pattern-params/preview") && opts.method === "POST",
+    );
+    expect(bodyOf(postCall!)).toEqual(
+      expect.objectContaining({ symbol: "NIFTY", source: "telegram" }),
+    );
+  });
 });

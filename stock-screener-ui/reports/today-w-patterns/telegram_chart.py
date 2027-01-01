@@ -41,7 +41,8 @@ SWING_RADIUS = 2
 MIN_PIVOT_GAP = 3
 IST = ZoneInfo('Asia/Kolkata')
 ET = ZoneInfo('America/New_York')
-OUTCOME_ORDER = ('50%@0.5R + 50%@1.5R', '0.5R/1.5R (full size)', '1:4')
+OUTCOME_ORDER = ('100%@1.0R (1:2)', '0.5R/1.5R (full size)',
+                 '50%@0.5R + 50%@1.5R', '1:4')
 
 
 def _num(value: Any) -> float | None:
@@ -128,7 +129,6 @@ def _outcome_levels(row: dict) -> list[tuple[str, float, str, str]]:
         ('ENTRY', 'entry', '#ffffff', '--'),
         ('STOP', 'stop', DOWN, '--'),
         ('TGT', 'target', UP, '-.'),
-        ('0.5R', 'partial_target', '#22d3ee', ':'),
     )
     return [(label, val, col, ls)
             for label, key, col, ls in specs
