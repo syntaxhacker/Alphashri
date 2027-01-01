@@ -226,16 +226,17 @@ def _shape_from_rec(
     b2_y = float(frame[outer_col].iloc[i2])
     p_y = float(rec.neckline)
     tol = NECK_TOL_ATR * (_last_atr(frame) or 0.0)
-    # L must be a NEARBY reversal extreme, not the start of a long rally:
-    # <=30 real minutes before B1, leg <=4x depth, and at/beyond the neckline
-    # within 0.1 ATR (a near-equal prior high/low is valid reversal context).
+    # L must be an IMMEDIATE reversal extreme: <=6 real minutes before B1 and
+    # leg <=2x the W/M depth, at/beyond P within 0.1 ATR. Otherwise omit L
+    # rather than drawing a far-away diagonal trend line.
+    near_tol = max(tol, 0.3 * max(float(rec.depth), 1e-9))
     l_idx, l_y = i1, b1_y
-    for k in range(i1 - 1, max(-1, i1 - 31), -1):
-        if (frame.index[i1] - frame.index[k]).total_seconds() > 1800:
+    for k in range(i1 - 1, max(-1, i1 - 7), -1):
+        if (frame.index[i1] - frame.index[k]).total_seconds() > 360:
             break
         v = float(frame[prior_col].iloc[k])
-        beyond = (v >= p_y - tol) if up else (v <= p_y + tol)
-        short_leg = abs(v - b1_y) <= 4.0 * max(float(rec.depth), 1e-9)
+        beyond = (v >= p_y - near_tol) if up else (v <= p_y + near_tol)
+        short_leg = abs(v - b1_y) <= 2.0 * max(float(rec.depth), 1e-9)
         if beyond and short_leg:
             l_idx, l_y = k, v
             break

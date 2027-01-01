@@ -198,12 +198,12 @@ def _compact_shape(
     # Prior trend extreme L must be beyond the neckline P for a simple W/M
     # reversal; otherwise omit the L leg rather than drawing a misleading
     # rising-base / falling-top zigzag (display-only, detector unchanged).
-    lead_tol = 0.15 * depth
-    lead = [i for i in range(b1 - 1, max(-1, b1 - 31), -1)
-            if (f.index[b1] - f.index[i]).total_seconds() <= 1800
+    lead_tol = 0.3 * depth
+    lead = [i for i in range(b1 - 1, max(-1, b1 - 7), -1)
+            if (f.index[b1] - f.index[i]).total_seconds() <= 360
             and ((highs[i] >= p_v - lead_tol) if kind == 'W'
                  else (lows[i] <= p_v + lead_tol))
-            and abs((highs[i] if kind == 'W' else lows[i]) - b1_v) <= 4.0 * depth]
+            and abs((highs[i] if kind == 'W' else lows[i]) - b1_v) <= 2.0 * depth]
     if lead:
         l = lead[0]
         l_v = float(highs[l] if kind == 'W' else lows[l])
