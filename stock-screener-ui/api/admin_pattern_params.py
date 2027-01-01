@@ -229,6 +229,10 @@ _GROUP_SPECS: Dict[str, Dict[str, Any]] = {
         "label": "Pre-Market Watch",
         "source_file": "reports/today-w-patterns/live_ws_wm.py",
         "module": "live_ws_wm",
+        "description": (
+            "PRE_FLIP_BUFFER_ATR = 0.15: ATR buffer before opposite-kind PRE; "
+            "POST_SIGNAL_PRE_QUIET_SEC = 180.0: quiet after a real signal."
+        ),
         "params": [
             "MIN_DEPTH_ATR",
             "NECK_TOL_PCT",

@@ -337,9 +337,10 @@ def detect_pre_formation(
     Genuine reversal from a prior trend extreme L (higher high for W, lower low
     for M) into B1, then two similar outer pivots B1/B2 with neckline pivot P
     strictly BETWEEN them (P lower than L for W / higher than L for M),
-    ``|B1-B2| <= 0.15 * depth``, ``depth >= 0.8 * ATR(14)``, no causal close
-    beyond P after max(B2, P), and LTP within ``0.35 * ATR`` of P without
-    crossing. No lookahead. A two-bar pullback inside an ongoing trend is not
+    ``|B1-B2| <= PRE_SIM_TOL * depth`` (``PRE_SIM_TOL = 0.18``),
+    ``depth >= 0.8 * ATR(14)``, no causal close beyond P after max(B2, P), and
+    LTP within ``PRE_APPROACH_ATR * ATR`` (``PRE_APPROACH_ATR = 1.0``) of P
+    without crossing. No lookahead. A two-bar pullback inside an ongoing trend is not
     a W/M.
     """
     if frame is None or len(frame) < 15 or ltp <= 0:
@@ -1144,7 +1145,7 @@ class WmWsEngine:
         self, sym: str, ltp: float, tick_dt: datetime, *, tf: str = TF,
         frame: pd.DataFrame | None = None,
     ) -> int:
-        """One PRE-FORMING watch per symbol per 15 min, never after a real signal."""
+        """One PRE-FORMING watch per symbol per 15 min; 180s quiet after a real signal (``POST_SIGNAL_PRE_QUIET_SEC``)."""
         frame = frame if frame is not None else (
             self._frames_by_tf[tf].get(sym) if tf in self._frames_by_tf else None
         )

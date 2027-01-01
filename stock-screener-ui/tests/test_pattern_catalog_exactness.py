@@ -55,7 +55,9 @@ REQUIRED_PARAMS = {
         "PRE_SIM_TOL",
         "PRE_DEPTH_ATR",
         "PRE_APPROACH_ATR",
+        "PRE_FLIP_BUFFER_ATR",
         "PRE_COOLDOWN_SEC",
+        "POST_SIGNAL_PRE_QUIET_SEC",
     ),
     # Structure / pattern families
     "reversal": ("LOOKBACK", "MIN_DEPTH_ATR", "WEDGE_WINDOWS"),

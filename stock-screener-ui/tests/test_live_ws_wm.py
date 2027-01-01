@@ -899,9 +899,12 @@ def test_pre_cooldown_prevents_duplicate_and_post_signal_flood(engine):
     engine._last_pre_ts.clear()
     engine._last_signal_ts["KOTAKBANK"] = now - timedelta(seconds=60)
     assert engine._check_pre_formation("KOTAKBANK", 516.0, now) == 0
-    assert wm.POST_SIGNAL_PRE_QUIET_SEC <= 180.0
+    assert wm.POST_SIGNAL_PRE_QUIET_SEC == 180.0
     engine._last_signal_ts.clear()
-    assert wm.PRE_COOLDOWN_SEC >= 900.0
+    assert wm.PRE_COOLDOWN_SEC == 900.0
+    assert wm.PRE_SIM_TOL == 0.18
+    assert wm.PRE_APPROACH_ATR == 1.0
+    assert wm.PRE_FLIP_BUFFER_ATR == 0.15
 
 
 def test_pre_formation_rejects_uptrend_pullback_and_post_b2_peak():
