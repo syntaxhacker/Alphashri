@@ -1,34 +1,59 @@
 {
   "feature": "admin-pattern-parameters",
   "route": "/admin",
-  "head": "27f000bf20aa2b96c51165fb2b36f2b2a20d46f7",
+  "head": "cf76fb0907c029c88f0015f2e4ff648eca4186c3",
   "viewports": [1600],
   "sha256": {
-    "admin-pattern-parameters-chart-1600.png": "be902e9c2def9530d436e4217d440c252e0d6066dbf5ca4b1e5b1a91c3df021e",
-    "admin-pattern-parameters-empty-1600.png": "d488f0bc1e55924545a39cc5c184b4249d278601c3e8d3a303076ba16405b894",
-    "admin-pattern-parameters-loaded-1600.png": "074a94981f9fd61f365922397cd43d0c81447b9c415992bdec0187539f4f10ff"
+    "admin-pattern-parameters-catalog-1600.png": "cf5797448892f662c5558e1388aa5f94aa44fbd8eb1daf9c9d9d7d374421826a",
+    "admin-pattern-parameters-chart-1600.png": "3b47ad39691bfab5fcd3a332061165979f92e9af0cef8fec85bf8976bf829a87",
+    "admin-pattern-parameters-error-1600.png": "4ccec2346a0e3c39a65ecbd84332c91a8b96f424fc82bc99b1bee839fd7afb6e",
+    "admin-pattern-parameters-loading-1600.png": "70ff86dd861e27c44f5b9e16680f98cb8ee9af575cc3cae58ece237d0aa3a167",
+    "admin-pattern-parameters-override-1600.png": "b3f9835a70fef6cea61b1a372616c7d988013f78ef289e41d3f1bb7e1902537b",
+    "admin-pattern-parameters-telegram-1600.png": "d98c1f5868bc0c969a05d325e0dd292a6807e37fe386cd21526777153dcb738f"
   },
   "states": [
     {
-      "id": "catalog-loaded",
+      "id": "catalog",
       "files": {
-        "1600": "admin-pattern-parameters-loaded-1600.png"
+        "1600": "admin-pattern-parameters-catalog-1600.png"
       },
-      "covers": "Admin Pattern Parameters with W/M structure family selected: symbol, timeframe and family controls plus source-backed numeric parameter inputs, sliders and default badges."
+      "covers": "Catalog loaded with 12 patterns, symbol/timeframe/data-source/family controls, sticky action toolbar and visible 'Scroll parameter list for more ↓' cue; no preview."
     },
     {
-      "id": "preview-chart",
+      "id": "chart",
       "files": {
         "1600": "admin-pattern-parameters-chart-1600.png"
       },
-      "covers": "Preview / Test results with inline 15m NIFTY candlestick and W/M chart, marker-only levels and IST hit list."
+      "covers": "Catalog Preview / Test on NIFTY 5m W/M structure: inline candlestick chart with W geometry, IST HH:MM ticks, four marker-only levels in the right gutter and IST hit list."
     },
     {
-      "id": "empty",
+      "id": "telegram",
       "files": {
-        "1600": "admin-pattern-parameters-empty-1600.png"
+        "1600": "admin-pattern-parameters-telegram-1600.png"
       },
-      "covers": "All-families catalog and TF/symbol controls before Preview, with no inline chart rendered."
+      "covers": "Data source switched to Telegram alerts for NIFTY 5m: 38 Telegram hits, inline candlestick/W geometry chart, IST HH:MM ticks and four marker-only levels."
+    },
+    {
+      "id": "override",
+      "files": {
+        "1600": "admin-pattern-parameters-override-1600.png"
+      },
+      "covers": "MIN GAP BARS edited from 3 to 4: OVERRIDE badge, per-parameter reset icon, '1 edit(s) pending' and enabled Reset to defaults."
+    },
+    {
+      "id": "loading",
+      "files": {
+        "1600": "admin-pattern-parameters-loading-1600.png"
+      },
+      "covers": "Loading spinner and 'Loading pattern parameters…' while GET /api/admin/pattern-params is throttled (browser network delay, no app mock)."
+    },
+    {
+      "id": "error",
+      "files": {
+        "1600": "admin-pattern-parameters-error-1600.png"
+      },
+      "covers": "Inline preview error alert after a simulated HTTP 500 from POST /api/admin/pattern-params/preview (live app error state, response mocked in browser).",
+      "mocked": "POST /api/admin/pattern-params/preview 500"
     }
   ]
 }
