@@ -351,3 +351,46 @@ def test_no_legacy_monitor_imports():
     src = MODULE_PATH.read_text(encoding="utf-8")
     assert "live_nifty_sensex" not in src
     assert "nifty-sensex-tomorrow.html" not in src
+
+
+def test_until_rejects_a_future_tick_even_when_alert_is_before_cutoff(tmp_path):
+    rec = _alert(
+        decision="01 Jan 2027, 2:12:00 PM IST",
+        alert_ts="01 Jan 2027, 2:12:05 PM IST",
+        sent_ts="01 Jan 2027, 2:12:05 PM IST",
+    )
+    rec["tick_ts_ist"] = "01 Jan 2027, 2:13:45 PM IST"
+    _write_ledger(tmp_path, [rec])
+
+    assert adapter.load_telegram_alerts(
+        until="2027-01-01T14:13:00+05:30", root=tmp_path,
+    ) == []
+
+
+def test_until_fails_closed_on_invalid_causal_timestamps(tmp_path):
+    rec = _alert(
+        decision="01 Jan 2027, 2:12:00 PM IST",
+        alert_ts="01 Jan 2027, 2:12:05 PM IST",
+        sent_ts="01 Jan 2027, 2:12:05 PM IST",
+    )
+    rec["telegram_sent_ts_ist"] = "not-a-timestamp"
+    _write_ledger(tmp_path, [rec])
+
+    assert adapter.load_telegram_alerts(
+        until="2027-01-01T14:13:00+05:30", root=tmp_path,
+    ) == []
+
+
+def test_exact_pre_key_wins_over_a_newer_different_formation(tmp_path):
+    _write_pre(tmp_path, {
+        "PRE|NIFTY|1m|W|2027-01-01T14:13:00+05:30": {
+            "message_id": 100, "ts_ist": "01 Jan 2027, 2:12:30 PM IST",
+        },
+        "PRE|NIFTY|1m|W|2027-01-01T14:12:00+05:30": {
+            "message_id": 999, "ts_ist": "01 Jan 2027, 2:12:45 PM IST",
+        },
+    })
+    _write_ledger(tmp_path, [_alert(decision="01 Jan 2027, 2:13:00 PM IST")])
+
+    rows = adapter.load_telegram_alerts(root=tmp_path)
+    assert rows[0]["pre_ref"] == 100

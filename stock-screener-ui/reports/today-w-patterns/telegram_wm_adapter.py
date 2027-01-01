@@ -197,23 +197,35 @@ def _resolve_pre_ref(
     kind: str,
     decision_dt: datetime | None,
 ) -> int | None:
-    """Find the latest preceding PRE message id within the causal age window."""
+    """Prefer the exact decision key; use the legacy preceding-PRE fallback otherwise."""
     if decision_dt is None:
         return None
     prefix = f"PRE|{symbol}|{tf}|{kind}|"
     candidates = []
+    exact_present = False
     for key, val in pre_msgs.items():
         if not isinstance(key, str) or not key.startswith(prefix):
             continue
+        key_dt = _to_dt(parse_ist(key[len(prefix):]))
+        exact = key_dt is not None and key_dt == decision_dt
+        exact_present = exact_present or exact
         when_dt = _to_dt(parse_ist(val.get("ts_ist"))) if isinstance(val, dict) else None
         if when_dt is None:
             continue
-        age = (decision_dt - when_dt).total_seconds()
+        try:
+            age = (decision_dt - when_dt).total_seconds()
+        except (TypeError, ValueError, OverflowError):
+            continue
         if 0 <= age <= _PRE_REF_MAX_AGE_SEC:
-            candidates.append((when_dt, key, val))
+            candidates.append((when_dt, key, val, exact))
+    exact_candidates = [candidate for candidate in candidates if candidate[3]]
+    if exact_candidates:
+        candidates = exact_candidates
+    elif exact_present:
+        return None
     if not candidates:
         return None
-    _, _, entry = max(candidates, key=lambda item: (item[0], item[1]))
+    _, _, entry, _ = max(candidates, key=lambda item: (item[0], item[1]))
     mid = entry.get("message_id") if isinstance(entry, dict) else entry
     if not isinstance(mid, (int, str)):
         return None
@@ -309,6 +321,7 @@ def load_telegram_alerts(
                     continue
 
                 rec = dict(row)
+                invalid_timestamps = set()
                 for field in _TIMESTAMP_FIELDS:
                     if field in rec:
                         parsed = parse_ist(rec[field])
@@ -316,6 +329,7 @@ def load_telegram_alerts(
                             rec[field] = parsed
                         elif rec[field] is not None:
                             rec[field] = None
+                            invalid_timestamps.add(field)
                 decision_ts = rec.get("decision_ts_ist")
                 if not decision_ts:
                     continue
@@ -323,11 +337,14 @@ def load_telegram_alerts(
                 if since_iso and decision_ts < since_iso:
                     continue
                 if until_iso:
-                    if decision_ts > until_iso:
+                    if decision_ts > until_iso or invalid_timestamps:
                         continue
                     if any(
                         rec.get(field) and rec[field] > until_iso
-                        for field in ("alert_ts_ist", "telegram_sent_ts_ist")
+                        for field in (
+                            "breakout_ts_ist", "tick_ts_ist",
+                            "alert_ts_ist", "telegram_sent_ts_ist",
+                        )
                     ):
                         continue
 

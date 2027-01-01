@@ -555,3 +555,21 @@ def test_shape_override_drives_drawn_geometry(tmp_path, monkeypatch):
     assert png.exists() and png.stat().st_size > 10000
     assert plotted and plotted[0] == [1619.9, 1619.70, 1620.90, 1619.50, 1620.40]
     assert 'P · NECK 1620.90' in texts and 'NECKLINE' not in texts
+
+
+def test_render_chart_rejects_out_of_range_decision_index(sample_row, sample_frame, out_dir):
+    row = dict(sample_row, decision_idx=len(sample_frame))
+    with pytest.raises(ValueError, match='decision_idx'):
+        tc.render_chart(row, sample_frame, out_dir / 'bad-index.png')
+
+
+def test_render_chart_rejects_decision_timestamp_mismatch(sample_row, sample_frame, out_dir):
+    dec = sample_row['decision_idx']
+    row = dict(sample_row, decision_ts=sample_frame.index[dec - 1].isoformat())
+    with pytest.raises(ValueError, match='decision_ts'):
+        tc.render_chart(row, sample_frame, out_dir / 'mismatched-decision.png')
+
+
+def test_render_chart_rejects_empty_frame_with_typed_error(sample_row, sample_frame, out_dir):
+    with pytest.raises(ValueError, match='empty'):
+        tc.render_chart(sample_row, sample_frame.iloc[:0], out_dir / 'empty.png')

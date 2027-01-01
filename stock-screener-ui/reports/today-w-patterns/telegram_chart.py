@@ -229,7 +229,27 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
     import matplotlib.pyplot as plt
     from matplotlib.patches import Rectangle
 
-    dec_idx = max(0, min(int(row['decision_idx']), len(frame) - 1))
+    if frame.empty:
+        raise ValueError('cannot render a chart from an empty frame')
+    try:
+        dec_idx = int(row['decision_idx'])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise ValueError('invalid decision_idx') from None
+    if not 0 <= dec_idx < len(frame):
+        raise ValueError(f'decision_idx {dec_idx} outside {len(frame)}-bar frame')
+    decision_raw = row.get('decision_ts')
+    if decision_raw is not None and str(decision_raw).strip():
+        try:
+            expected = pd.Timestamp(decision_raw)
+            actual = pd.Timestamp(frame.index[dec_idx])
+            expected = (expected.tz_localize('UTC') if expected.tz is None
+                        else expected.tz_convert('UTC'))
+            actual = (actual.tz_localize('UTC') if actual.tz is None
+                      else actual.tz_convert('UTC'))
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError('invalid decision_ts') from None
+        if pd.isna(expected) or pd.isna(actual) or expected != actual:
+            raise ValueError('decision_ts does not match frame decision_idx')
     kind = 'M' if str(row.get('kind', 'W')).upper() == 'M' else 'W'
     q = row.get('quality') if isinstance(row.get('quality'), dict) else {}
     st = row.get('structural') if isinstance(row.get('structural'), dict) else {}
