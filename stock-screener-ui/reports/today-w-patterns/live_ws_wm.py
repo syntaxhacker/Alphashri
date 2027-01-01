@@ -361,8 +361,14 @@ def detect_pre_formation(
                  and (window.index[i1] - window.index[i]).total_seconds() <= 900],
                 key=lambda x: -x[0],
             )
+            tf_mins = int(round((window.index[1] - window.index[0]).total_seconds() / 60)) if len(window) > 1 else 1
+            b2_cap = max(600.0, 2 * tf_mins * 60.0)
+            b1_cap = max(1800.0, 6 * tf_mins * 60.0)
             for i2, v2 in outer[ai + 1:]:
                 if i2 - i1 < 3 or i2 > len(window) - 2:
+                    continue
+                if ((window.index[-1] - window.index[i2]).total_seconds() > b2_cap
+                        or (window.index[-1] - window.index[i1]).total_seconds() > b1_cap):
                     continue
                 # Compact W/M: B1..B2 within 15 real minutes; otherwise the
                 # P->B2 leg stretches across a trend, not a forming double bottom.
@@ -958,11 +964,22 @@ class WmWsEngine:
             return False
         # Geometry gate: every live W/M alert must show a simple compact W/M
         # polyline (no "SWING STRUCTURE (non-compact)" fallback on a trend).
-        if telegram_chart._compact_shape(
-            {}, frame, decision_idx, rec.kind, float(rec.neckline)
-        ) is None:
-            logger.info("suppressed non-compact %s %s %s %s (no simple W/M geometry)",
-                        badge, sym, tf, rec.kind)
+        shape_override = _shape_from_rec(frame, rec, decision_idx, conf_close)
+        # End-to-end compactness: the breakout must follow the second outer
+        # pivot promptly, otherwise B2->R stretches into a long diagonal trend
+        # line rather than a simple W/M formation. Scaled by timeframe.
+        tf_mins = _tf_minutes(tf)
+        b2_cap = max(600.0, 2 * tf_mins * 60.0)
+        b1_cap = max(1800.0, 6 * tf_mins * 60.0)
+        t_dec = frame.index[decision_idx]
+        b2_age = (t_dec - frame.index[shape_override["b2"]]).total_seconds()
+        b1_age = (t_dec - frame.index[shape_override["b1"]]).total_seconds()
+        if (b2_age > b2_cap or b1_age > b1_cap
+                or telegram_chart._compact_shape(
+                    {}, frame, decision_idx, rec.kind, float(rec.neckline)
+                ) is None):
+            logger.info("suppressed non-compact %s %s %s %s (b2_age=%.0fs b1_age=%.0fs)",
+                        badge, sym, tf, rec.kind, b2_age, b1_age)
             return False
         self._seen.add(key)
         qc.save_seen(self._seen, self._seen_path)
@@ -1026,9 +1043,8 @@ class WmWsEngine:
                 "target": sig["runner"], "partial_target": sig["partial"],
             }},
             "rejection": None,
-            "shape_override": _shape_from_rec(
-                frame, rec, decision_idx, ltp if badge == "FORMING" else conf_close
-            ),
+            "shape_override": {**shape_override,
+                               "r_y": ltp if badge == "FORMING" else conf_close},
         }
         caption = format_signal_alert(sig)
         ref_id, ref_when = self._pre_ref_for(sym, tf, rec.kind, datetime.now(IST))

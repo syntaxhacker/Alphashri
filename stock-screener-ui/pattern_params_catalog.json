@@ -1,0 +1,989 @@
+{
+  "structure": {
+    "MIN_GAP_BARS": {
+      "value": 3,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/structure.py",
+      "line": 63,
+      "note": "Minimum gap bars between pivots in W/M patterns"
+    },
+    "MAX_GAP_BARS_1M": {
+      "value": 45,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/structure.py",
+      "line": 64,
+      "note": "Max gap bars for 1m timeframe"
+    },
+    "MAX_GAP_BARS_OTHER": {
+      "value": 30,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/structure.py",
+      "line": 65,
+      "note": "Max gap bars for non-1m timeframes"
+    },
+    "MAX_SIMILARITY_PCT": {
+      "value": 1.5,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/structure.py",
+      "line": 66,
+      "note": "Maximum similarity percentage for W/M pattern detection"
+    },
+    "MIN_DEPTH_ATR": {
+      "value": 0.3,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/structure.py",
+      "line": 67,
+      "note": "Minimum depth as fraction of ATR(14)"
+    },
+    "TIGHT_DEPTH_ATR": {
+      "value": 3.0,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/structure.py",
+      "line": 68,
+      "note": "Tight depth threshold: depth/ATR <= 3.0"
+    },
+    "TIGHT_SIMILARITY_PCT": {
+      "value": 0.15,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/structure.py",
+      "line": 69,
+      "note": "Tight similarity threshold: <= 0.15%"
+    },
+    "FVG_GAP_ATR": {
+      "value": 0.25,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/structure.py",
+      "line": 70,
+      "note": "FVG gap must be >= 0.25 ATR for aligned second-leg FVG"
+    },
+    "PLATINUM_BODY_ATR": {
+      "value": 1.0,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/structure.py",
+      "line": 71,
+      "note": "Platinum grade: breakout_body_atr >= 1.0 ATR"
+    },
+    "EDGE_MARGIN_ATR": {
+      "value": 0.3,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/structure.py",
+      "line": 72,
+      "note": "EDGE tier: breakout margin at neckline >= 0.30 ATR"
+    },
+    "EDGE_IMPULSE_RATIO": {
+      "value": 1.5,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/structure.py",
+      "line": 73,
+      "note": "EDGE tier: second-leg impulse ratio >= 1.5"
+    },
+    "APEX_IMPULSE_RATIO": {
+      "value": 1.75,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/structure.py",
+      "line": 74,
+      "note": "APEX tier: second-leg impulse ratio >= 1.75"
+    },
+    "EDGE_RANGE_ATR": {
+      "value": 1.5,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/structure.py",
+      "line": 75,
+      "note": "EDGE tier: breakout range >= 1.5 ATR"
+    },
+    "EDGE_VOL_RATIO": {
+      "value": 1.2,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/structure.py",
+      "line": 76,
+      "note": "EDGE tier: volume ratio >= 1.2"
+    },
+    "EDGE_ADV_WICK_ATR": {
+      "value": 0.25,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/structure.py",
+      "line": 77,
+      "note": "EDGE tier: average wick <= 0.25 ATR"
+    },
+    "EDGE_EXT_RATIO": {
+      "value": 0.5,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/structure.py",
+      "line": 78,
+      "note": "EDGE tier: deep neckline extension ratio >= 0.50"
+    },
+    "BREAKOUT_HORIZON_1M": {
+      "value": 25,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/structure.py",
+      "line": 79,
+      "note": "Breakout horizon bars for 1m timeframe"
+    },
+    "BREAKOUT_HORIZON_OTHER": {
+      "value": 15,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/structure.py",
+      "line": 80,
+      "note": "Breakout horizon bars for other timeframes"
+    }
+  },
+  "reversal": {
+    "LOOKBACK": {
+      "value": 150,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/reversal.py",
+      "line": 51,
+      "note": "Lookback for pivot scanners (W/inverse W)"
+    },
+    "PAIR_LOOKBACK": {
+      "value": 180,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/reversal.py",
+      "line": 54,
+      "note": "Pair lookback: candidate pair and decision bar must fit inside"
+    },
+    "MIN_R2": {
+      "value": 0.45,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/reversal.py",
+      "line": 55,
+      "note": "Minimum R-squared for wedge/diamond detection"
+    },
+    "CONVERGE": {
+      "value": 0.8,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/reversal.py",
+      "line": 56,
+      "note": "End width must be < 80% of start width for wedges"
+    },
+    "MIN_DEPTH_PCT": {
+      "value": 0.015,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/reversal.py",
+      "line": 62,
+      "note": "Minimum depth as percentage of mean price (daily frames)"
+    },
+    "INTRADAY_MIN_DEPTH_PCT": {
+      "value": 0.002,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/reversal.py",
+      "line": 63,
+      "note": "Intraday minimum depth percentage for minute/hour frames"
+    },
+    "SUPPORT_TOL_PCT": {
+      "value": 0.0005,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/reversal.py",
+      "line": 67,
+      "note": "Support/resistance hold tolerance after B2/T2 (0.05% of price)"
+    },
+    "PAIRED_MIN_FRAC": {
+      "value": 0.55,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/reversal.py",
+      "line": 71,
+      "note": "Both paired pivots must sit >= 55% of depth inside neckline"
+    },
+    "MIN_DEPTH_ATR": {
+      "value": 0.5,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/reversal.py",
+      "line": 82,
+      "note": "Minimum depth as fraction of ATR (scales with percentage floor)"
+    },
+    "WEDGE_WINDOWS": {
+      "value": [
+        90,
+        150,
+        200
+      ],
+      "type": "tuple",
+      "source_file": "chart_patterns/detectors/reversal.py",
+      "line": 112,
+      "note": "Wedge search windows: (90, 150, 200) bars"
+    },
+    "WEDGE_ANCHOR_STRIDE": {
+      "value": 4,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/reversal.py",
+      "line": 118,
+      "note": "Wedge anchor stride for sampling end pivots"
+    },
+    "WEDGE_FIT_PIVOTS": {
+      "value": 12,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/reversal.py",
+      "line": 119,
+      "note": "Wedge fit pivots: most recent pivots fed to envelope fit"
+    },
+    "DIAMOND_ANCHOR_STRIDE": {
+      "value": 8,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/reversal.py",
+      "line": 120,
+      "note": "Diamond anchor stride for sampling end pivots"
+    },
+    "DIAMOND_FIT_PIVOTS": {
+      "value": 10,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/reversal.py",
+      "line": 121,
+      "note": "Diamond fit pivots: most recent pivots fed to envelope fit"
+    },
+    "_BOUND_MARGIN": {
+      "value": 0.0001,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/reversal.py",
+      "line": 129,
+      "note": "Line bound margin for envelope serialization at 4 decimals"
+    }
+  },
+  "continuation": {
+    "LOOKBACK": {
+      "value": 150,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/continuation.py",
+      "line": 56,
+      "note": "Trailing window lookback for channel/triangle scanners"
+    },
+    "MIN_R2": {
+      "value": 0.45,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/continuation.py",
+      "line": 57,
+      "note": "Minimum R\u00b2 for channel/triangle detection"
+    },
+    "PENETRATION_MAX": {
+      "value": 0.35,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/continuation.py",
+      "line": 58,
+      "note": "Maximum penetration ratio (35% of window price)"
+    },
+    "WINDOWS": {
+      "value": [
+        150,
+        100,
+        60
+      ],
+      "type": "tuple",
+      "source_file": "chart_patterns/detectors/continuation.py",
+      "line": 62,
+      "note": "Trailing windows for structure scan: (150, 100, 60) bars"
+    },
+    "PENNANT_POLES": {
+      "value": [
+        6,
+        8,
+        10,
+        12,
+        15
+      ],
+      "type": "tuple",
+      "source_file": "chart_patterns/detectors/continuation.py",
+      "line": 69,
+      "note": "Pennant pole bar counts: (6, 8, 10, 12, 15)"
+    },
+    "PENNANT_FLAGS": {
+      "value": [
+        5,
+        7,
+        9,
+        12,
+        15,
+        18
+      ],
+      "type": "tuple",
+      "source_file": "chart_patterns/detectors/continuation.py",
+      "line": 70,
+      "note": "Pennant flag bar counts: (5, 7, 9, 12, 15, 18)"
+    },
+    "PENNANT_MIN_POLE_RET": {
+      "value": 0.03,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/continuation.py",
+      "line": 71,
+      "note": "Minimum pole retracement: 3% for pennant detection"
+    },
+    "PENNANT_MAX_FLAG_FRAC": {
+      "value": 0.65,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/continuation.py",
+      "line": 72,
+      "note": "Max consolidation range vs pole: 65% of pole move"
+    },
+    "PENNANT_MAX_RETR": {
+      "value": 0.7,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/continuation.py",
+      "line": 73,
+      "note": "Max retracement of the pole: 70%"
+    },
+    "PENNANT_CONVERGE": {
+      "value": 0.85,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/continuation.py",
+      "line": 74,
+      "note": "End width must be < 85% of start width for pennant"
+    },
+    "PENNANT_CONVERGE_MID": {
+      "value": 0.85,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/continuation.py",
+      "line": 75,
+      "note": "End width must also be < 85% of the mid-span width"
+    },
+    "PENNANT_MAX_DRIFT": {
+      "value": 0.04,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/continuation.py",
+      "line": 76,
+      "note": "Net consolidation drift vs start price: 4%"
+    }
+  },
+  "consolidation": {
+    "WINDOWS": {
+      "value": [
+        30,
+        60,
+        90,
+        120,
+        180,
+        250
+      ],
+      "type": "tuple",
+      "source_file": "chart_patterns/detectors/consolidation.py",
+      "line": 45,
+      "note": "Trailing windows for base scan: (30, 60, 90, 120, 180, 250) bars"
+    },
+    "MAX_WINDOW_BARS": {
+      "value": 250,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/consolidation.py",
+      "line": 46,
+      "note": "Max window bars: max(WINDOWS)"
+    },
+    "MIN_BARS": {
+      "value": 20,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/consolidation.py",
+      "line": 47,
+      "note": "Minimum bars in a base window"
+    },
+    "RANGE_MAX": {
+      "value": 20.0,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/consolidation.py",
+      "line": 49,
+      "note": "Widest accepted base range: default 20% (env PATTERN_CONSOLIDATION_MAX_RANGE_PCT)"
+    },
+    "INDEX_RANGE_MAX": {
+      "value": 10.0,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/consolidation.py",
+      "line": 54,
+      "note": "Index symbols max range: default 10% (env PATTERN_CONSOLIDATION_INDEX_MAX_RANGE_PCT)"
+    },
+    "MIN_RANGE_PCT": {
+      "value": 1.5,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/consolidation.py",
+      "line": 60,
+      "note": "Minimum range percentage for a base (below this is not a base)"
+    },
+    "NEAR_FLAT_MAX": {
+      "value": 0.12,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/consolidation.py",
+      "line": 62,
+      "note": "Close must not drift more than 12% of price across window"
+    },
+    "POS_MIN": {
+      "value": 15.0,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/consolidation.py",
+      "line": 63,
+      "note": "Minimum close position within box: 15.0%"
+    },
+    "POS_MAX": {
+      "value": 85.0,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/consolidation.py",
+      "line": 63,
+      "note": "Maximum close position within box: 85.0%"
+    },
+    "TOUCH_TOL_ATR": {
+      "value": 0.75,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/consolidation.py",
+      "line": 64,
+      "note": "Touch tolerance: 0.75 ATR for edge retests"
+    },
+    "TOUCH_TOL_BOX_FRAC": {
+      "value": 0.15,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/consolidation.py",
+      "line": 70,
+      "note": "Touch tolerance: 15% of box height for edge retests"
+    },
+    "TOUCH_MIN_ALTERNATIONS": {
+      "value": 3,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/consolidation.py",
+      "line": 79,
+      "note": "Minimum edge-to-edge alternations for genuine base validation"
+    },
+    "PATH_DD_FRAC": {
+      "value": 0.5,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/consolidation.py",
+      "line": 87,
+      "note": "Path drawdown fraction: 50% of box depth"
+    },
+    "PATH_DD_MAX_DUR_FRAC": {
+      "value": 0.25,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/consolidation.py",
+      "line": 88,
+      "note": "Max drawdown duration fraction: 25% of window"
+    },
+    "BREAKOUT_MIN_BARS": {
+      "value": 1,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/consolidation.py",
+      "line": 96,
+      "note": "Minimum bars beyond box for breakout leg"
+    },
+    "BREAKOUT_TOL_ATR": {
+      "value": 0.25,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/consolidation.py",
+      "line": 97,
+      "note": "Breakout tolerance: 0.25 ATR beyond box edges"
+    }
+  },
+  "curve_cup": {
+    "LOOKBACK": {
+      "value": 140,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/curve_cup.py",
+      "line": 23,
+      "note": "Lookback window for curve/cup detection"
+    }
+  },
+  "candlestick": {
+    "MIN_BARS": {
+      "value": 20,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/candlestick.py",
+      "line": 25,
+      "note": "Minimum bars for candlestick readiness"
+    },
+    "LOOKBACK": {
+      "value": 120,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/candlestick.py",
+      "line": 26,
+      "note": "Lookback for candlestick scan"
+    },
+    "TREND_MIN_PCT": {
+      "value": 0.002,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/candlestick.py",
+      "line": 30,
+      "note": "Prior-move filter: net 5-bar move >= 0.2% in reversal direction"
+    },
+    "SHADOW_MULT": {
+      "value": 2.0,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/candlestick.py",
+      "line": 33,
+      "note": "Dominant tail >= 2x body for hammer/starring star"
+    },
+    "SHADOW_TOL": {
+      "value": 1.05,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/candlestick.py",
+      "line": 34,
+      "note": "Minor shadow <= body * 1.05 tolerance"
+    },
+    "STAR_MAX_BODY_FRAC": {
+      "value": 0.4,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/candlestick.py",
+      "line": 37,
+      "note": "Middle star body <= 40% of first bar's body"
+    },
+    "HARAMI_MAX_BODY_RATIO": {
+      "value": 0.6,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/candlestick.py",
+      "line": 38,
+      "note": "Inside body <= 60% of mother bar's body"
+    },
+    "STRONG_BODY_FRAC": {
+      "value": 0.5,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/candlestick.py",
+      "line": 39,
+      "note": "Long/strong bar body >= 50% of its range"
+    },
+    "NEAR_EXTREME_FRAC": {
+      "value": 0.2,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/candlestick.py",
+      "line": 40,
+      "note": "Soldier/crow close shadow <= 20% of range"
+    },
+    "TOUCHES": {
+      "value": 2,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/candlestick.py",
+      "line": 44,
+      "note": "Default touches count for shared quality score"
+    },
+    "R2": {
+      "value": 0.5,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/candlestick.py",
+      "line": 45,
+      "note": "Default R\u00b2 for shared quality score"
+    },
+    "EPS": {
+      "value": 1e-09,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/candlestick.py",
+      "line": 47,
+      "note": "Epsilon for body/range comparisons (floating point guard)"
+    }
+  },
+  "gaps": {
+    "LOOKBACK": {
+      "value": 120,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/gaps.py",
+      "line": 18,
+      "note": "Lookback for gap pattern scan"
+    },
+    "BASE_BARS": {
+      "value": 10,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/gaps.py",
+      "line": 19,
+      "note": "Minimum 10-bar base/range for breakaway gap"
+    },
+    "ISLAND_MAX_BARS": {
+      "value": 8,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/gaps.py",
+      "line": 20,
+      "note": "Max bars in an island: 8 consecutive bars"
+    },
+    "ISLAND_GAP_PCT": {
+      "value": 0.5,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/gaps.py",
+      "line": 21,
+      "note": "Island gap must be >= 0.5% of price"
+    },
+    "TREND_LOOKBACK": {
+      "value": 10,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/gaps.py",
+      "line": 22,
+      "note": "Trend lookback bars for island reversal confirmation"
+    },
+    "TREND_MIN_PCT": {
+      "value": 2.0,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/gaps.py",
+      "line": 23,
+      "note": "Trend minimum %: 2.0% move over lookback"
+    },
+    "EXHAUST_TREND_BARS": {
+      "value": 30,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/gaps.py",
+      "line": 24,
+      "note": "Exhaustion trend lookback: 30 bars"
+    },
+    "EXHAUST_MIN_MOVE": {
+      "value": 0.1,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/gaps.py",
+      "line": 25,
+      "note": "Exhaustion minimum move: 10% over prior bars"
+    }
+  },
+  "harmonic": {
+    "LOOKBACK": {
+      "value": 200,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/harmonics.py",
+      "line": 83,
+      "note": "Zigzag trailing window: 200 bars"
+    },
+    "MIN_BARS": {
+      "value": 50,
+      "type": "int",
+      "source_file": "chart_patterns/detectors/harmonics.py",
+      "line": 84,
+      "note": "Minimum bars for harmonic detection"
+    },
+    "ZIGZAG_PCT": {
+      "value": 0.025,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/harmonics.py",
+      "line": 87,
+      "note": "Zigzag reversal threshold: max(2.5% local price, 0.5*ATR)"
+    },
+    "ZIGZAG_ATR_MULT": {
+      "value": 0.5,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/harmonics.py",
+      "line": 88,
+      "note": "Zigzag ATR multiplier: 0.5 * ATR(14)"
+    },
+    "FORMING_PCT": {
+      "value": 1.5,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/harmonics.py",
+      "line": 91,
+      "note": "Pending completion: distance from ideal D within forming pct"
+    },
+    "B_TOL": {
+      "value": 0.05,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/harmonics.py",
+      "line": 94,
+      "note": "B/XA ratio tolerance for std patterns: \u00b10.05"
+    },
+    "D_TOL_STD": {
+      "value": 0.05,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/harmonics.py",
+      "line": 95,
+      "note": "D/XA ratio tolerance for std patterns: \u00b10.05"
+    },
+    "D_TOL_EXT": {
+      "value": 0.08,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/harmonics.py",
+      "line": 96,
+      "note": "D/XA ratio tolerance for ext patterns: \u00b10.08"
+    },
+    "ABCD_CD_TOL": {
+      "value": 0.2,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/harmonics.py",
+      "line": 97,
+      "note": "ABCD CD/AB tolerance: \u00b120% (AB \u2248 CD)"
+    },
+    "C_MIN": {
+      "value": 0.382,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/harmonics.py",
+      "line": 98,
+      "note": "C/AB shared min: 0.382 for all harmonic patterns"
+    },
+    "C_MAX": {
+      "value": 0.886,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/harmonics.py",
+      "line": 99,
+      "note": "C/AB shared max: 0.886 for all harmonic patterns"
+    },
+    "STOP_ATR_MULT": {
+      "value": 0.5,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/harmonics.py",
+      "line": 102,
+      "note": "Stop buffer beyond D: 0.5 * ATR(14)"
+    },
+    "_BOUND_MARGIN": {
+      "value": 0.0001,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/harmonics.py",
+      "line": 105,
+      "note": "Overlay true-envelope margin after 4-decimal rounding"
+    },
+    "_BC_MIN": {
+      "value": 0.382,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/harmonics.py",
+      "line": 107,
+      "note": "Shared BC range min: 0.382 for ABCD pattern"
+    },
+    "_BC_MAX": {
+      "value": 0.886,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/harmonics.py",
+      "line": 108,
+      "note": "Shared BC range max: 0.886 for ABCD pattern"
+    }
+  },
+  "common": {
+    "PROXIMITY_PCT": {
+      "value": 2.0,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/common.py",
+      "line": 23,
+      "note": "% distance to breakout line treated as 'forming'"
+    },
+    "VOLUME_MULT": {
+      "value": 1.2,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/common.py",
+      "line": 24,
+      "note": "Volume confirmation mult: end swing vs mean(prior 20)"
+    },
+    "ATR_STOP_K": {
+      "value": 1.5,
+      "type": "float",
+      "source_file": "chart_patterns/detectors/common.py",
+      "line": 25,
+      "note": "ATR stop is never wider than k * ATR(14)"
+    }
+  },
+  "local_wm": {
+    "QUALITY_TIERS": {
+      "A+": {
+        "tier": "PLATINUM",
+        "meaning": "tight, symmetric, clean-wick",
+        "min_score": 90
+      },
+      "A": {
+        "tier": "GOLD",
+        "meaning": "strong geometry",
+        "min_score": 80
+      },
+      "B": {
+        "tier": "STANDARD",
+        "meaning": "clean tradable structure",
+        "min_score": 65
+      },
+      "C": {
+        "tier": "WEAK",
+        "meaning": "loose/marginal",
+        "min_score": 50
+      },
+      "D": {
+        "tier": "REJECT",
+        "meaning": "wick-dominated or poor geometry",
+        "min_score": 0
+      }
+    },
+    "_PAIR_SPAN_CAP": {
+      "value": 180,
+      "type": "int",
+      "source_file": "chart_patterns/local_wm.py",
+      "line": 74,
+      "note": "Capped pair span for W/Inverse-W enumeration"
+    },
+    "_MAX_WAIT": {
+      "value": 179,
+      "type": "int",
+      "source_file": "chart_patterns/local_wm.py",
+      "line": 75,
+      "note": "Max wait bars for confirmation horizon"
+    },
+    "_WINDOW_LOOKBACK": {
+      "value": 180,
+      "type": "int",
+      "source_file": "chart_patterns/local_wm.py",
+      "line": 76,
+      "note": "Window lookback for local WM scan"
+    },
+    "_WINDOW_MIN_BARS": {
+      "value": 40,
+      "type": "int",
+      "source_file": "chart_patterns/local_wm.py",
+      "line": 77,
+      "note": "Minimum bars in window for local WM scan"
+    },
+    "_OUTER_MIN_BARS": {
+      "value": 20,
+      "type": "int",
+      "source_file": "chart_patterns/local_wm.py",
+      "line": 78,
+      "note": "Minimum outer bars before B1/T1"
+    },
+    "_OUTER_SPAN_MULT": {
+      "value": 2,
+      "type": "int",
+      "source_file": "chart_patterns/local_wm.py",
+      "line": 79,
+      "note": "Outer span multiplier: 2 * paired_span"
+    },
+    "_CONFIRM_MIN_BARS": {
+      "value": 25,
+      "type": "int",
+      "source_file": "chart_patterns/local_wm.py",
+      "line": 80,
+      "note": "Minimum confirmation bars"
+    },
+    "_CONFIRM_SPAN_MULT": {
+      "value": 3,
+      "type": "int",
+      "source_file": "chart_patterns/local_wm.py",
+      "line": 81,
+      "note": "Confirm span multiplier: 3 * paired_span"
+    },
+    "_SIM_MAX_PCT": {
+      "value": 4.0,
+      "type": "float",
+      "source_file": "chart_patterns/local_wm.py",
+      "line": 82,
+      "note": "Max similarity % for W/Inverse-W: 4.0%"
+    },
+    "_MIN_SIDE_FRAC": {
+      "value": 0.55,
+      "type": "float",
+      "source_file": "chart_patterns/local_wm.py",
+      "line": 83,
+      "note": "Min side fraction: both legs must be >= 55% of depth"
+    },
+    "_COOLDOWN_BARS": {
+      "value": 10,
+      "type": "int",
+      "source_file": "chart_patterns/local_wm.py",
+      "line": 84,
+      "note": "10-bar cooldown per variant (W/Inverse-W)"
+    }
+  },
+  "live_ws_wm": {
+    "QUALIFYING_GRADES": {
+      "value": [
+        "APEX",
+        "EDGE",
+        "PLATINUM",
+        "GOLD"
+      ],
+      "type": "tuple",
+      "source_file": "reports/today-w-patterns/live_ws_wm.py",
+      "line": 154,
+      "note": "Qualifying grades for structure: APEX, EDGE, PLATINUM, GOLD"
+    },
+    "MIN_DEPTH_ATR": {
+      "value": 1.0,
+      "type": "float",
+      "source_file": "reports/today-w-patterns/live_ws_wm.py",
+      "line": 157,
+      "note": "Minimum depth at ATR: depth >= 1.0 * ATR(14 at decision)"
+    },
+    "NECK_TOL_PCT": {
+      "value": 0.0005,
+      "type": "float",
+      "source_file": "reports/today-w-patterns/live_ws_wm.py",
+      "line": 169,
+      "note": "PCT neckline tolerance: 0.05% of neck price"
+    },
+    "NECK_TOL_ATR": {
+      "value": 0.1,
+      "type": "float",
+      "source_file": "reports/today-w-patterns/live_ws_wm.py",
+      "line": 170,
+      "note": "ATR neckline tolerance: 0.1 * ATR"
+    },
+    "PRE_LOOKBACK_BARS": {
+      "value": 20,
+      "type": "int",
+      "source_file": "reports/today-w-patterns/live_ws_wm.py",
+      "line": 172,
+      "note": "PRE lookback bars: 20 bars <= decision bar"
+    },
+    "PRE_SIM_TOL": {
+      "value": 0.15,
+      "type": "float",
+      "source_file": "reports/today-w-patterns/live_ws_wm.py",
+      "line": 173,
+      "note": "PRE similarity tol: |B1-B2| <= 0.15 * depth"
+    },
+    "PRE_DEPTH_ATR": {
+      "value": 0.8,
+      "type": "float",
+      "source_file": "reports/today-w-patterns/live_ws_wm.py",
+      "line": 174,
+      "note": "PRE depth ATR: depth >= 0.8 * ATR(14)"
+    },
+    "PRE_APPROACH_ATR": {
+      "value": 0.35,
+      "type": "float",
+      "source_file": "reports/today-w-patterns/live_ws_wm.py",
+      "line": 175,
+      "note": "PRE approach ATR: LTP within 0.35*ATR of neckline, not crossed"
+    },
+    "PRE_COOLDOWN_SEC": {
+      "value": 900.0,
+      "type": "float",
+      "source_file": "reports/today-w-patterns/live_ws_wm.py",
+      "line": 176,
+      "note": "PRE cooldown: 900 sec (15 min) per symbol per 15 min window"
+    }
+  },
+  "telegram_chart": {
+    "FORWARD_CONTEXT": {
+      "value": 6,
+      "type": "int",
+      "source_file": "reports/today-w-patterns/telegram_chart.py",
+      "line": 36,
+      "note": "Forward context bars for chart rendering"
+    },
+    "COMPACT_LOOKBACK": {
+      "value": 40,
+      "type": "int",
+      "source_file": "reports/today-w-patterns/telegram_chart.py",
+      "line": 37,
+      "note": "Compact lookback bars: 40 bars"
+    },
+    "COMPACT_MAX_SPAN": {
+      "value": 24,
+      "type": "int",
+      "source_file": "reports/today-w-patterns/telegram_chart.py",
+      "line": 38,
+      "note": "Compact max span bars: 24 bars"
+    },
+    "COMPACT_SIM_TOL": {
+      "value": 0.3,
+      "type": "float",
+      "source_file": "reports/today-w-patterns/telegram_chart.py",
+      "line": 39,
+      "note": "Compact similarity tolerance: 0.30 * depth"
+    },
+    "SWING_RADIUS": {
+      "value": 2,
+      "type": "int",
+      "source_file": "reports/today-w-patterns/telegram_chart.py",
+      "line": 40,
+      "note": "Swing reference radius: 2 bars"
+    },
+    "MIN_PIVOT_GAP": {
+      "value": 3,
+      "type": "int",
+      "source_file": "reports/today-w-patterns/telegram_chart.py",
+      "line": 41,
+      "note": "Minimum pivot gap: 3 bars"
+    }
+  },
+  "quick_check": {
+    "QUALITY_SETTINGS": {
+      "value": {
+        "min_span": 4,
+        "neckline_tol": "auto",
+        "conf_delay_grace": 2,
+        "outer_pct_max": 0.35
+      },
+      "type": "dict",
+      "source_file": "reports/today-w-patterns/quick_check.py",
+      "line": 104,
+      "note": "Canonical quality scorer settings (MNQ report mirror)"
+    },
+    "GEOMETRY_MIN_DEPTH_ATR": {
+      "value": 1.0,
+      "type": "float",
+      "source_file": "reports/today-w-patterns/quick_check.py",
+      "line": 211,
+      "note": "Geometry minimum depth ATR: 1.0x ATR at decision (31 Dec 2026 audit value)"
+    }
+  }
+}
