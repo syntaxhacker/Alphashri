@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import logging
 import os
 import shutil
 import sys
 import tempfile
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -30,6 +32,8 @@ from _artifact_paths import wm_artifact_root  # noqa: E402
 
 pytestmark = [pytest.mark.unit]
 ARTIFACT_ROOT = wm_artifact_root()
+NOW = datetime(2027, 1, 1, 14, 30, tzinfo=mod.IST).timestamp()
+NOW_MS = int(NOW * 1000)
 
 
 @pytest.fixture
@@ -52,9 +56,11 @@ def _signal(
     lot=65,
     costs_rs=12.5,
     margin_used_rs=6500.0,
+    exit_t=None,
 ):
     return {
         "status": status,
+        "exit_t": exit_t,
         "symbol": symbol,
         "tf": tf,
         "kind": kind,
@@ -117,6 +123,47 @@ def test_load_live_positions_extracts_entry_leg_and_skips_non_live(signals_file)
     assert positions[1]["instrument_key"] == "BSE_FO|832349"
 
 
+def test_load_live_positions_excludes_closed_and_elapsed_exits(workdir):
+    path = workdir / "exits.json"
+    path.write_text(json.dumps({"signals": [
+        _signal(symbol="ACTIVE", instrument_key="ACTIVE", exit_t="2027-01-01T14:31:00+05:30"),
+        _signal(symbol="EQUAL", instrument_key="EQUAL", exit_t="2027-01-01T14:30:00+05:30"),
+        _signal(symbol="PAST", instrument_key="PAST", exit_t="2027-01-01T14:29:59+05:30"),
+        _signal(symbol="CLOSED", instrument_key="CLOSED", status="CLOSED",
+                exit_t="2027-01-01T14:31:00+05:30"),
+    ]}), encoding="utf-8")
+    counts = mod._new_warning_counts()
+
+    positions = mod.load_live_positions(
+        path, now_fn=lambda: NOW, warning_counts=counts,
+    )
+
+    assert [p["symbol"] for p in positions] == ["ACTIVE"]
+    assert positions[0]["exit_t"] == "2027-01-01T14:31:00+05:30"
+    assert counts["closed_position"] == 3
+
+
+def test_write_ticks_excludes_closed_positions(workdir, one_signal_file):
+    active = mod.load_live_positions(one_signal_file, now_fn=lambda: NOW)[0]
+    closed = dict(active)
+    closed.update(status="CLOSED", symbol="CLOSED", instrument_key="CLOSED",
+                  key="CLOSED|15m|M|2027-01-01T13:45:00+05:30")
+    out = workdir / "closed.json"
+
+    payload = mod.write_ticks(
+        out, [active, closed],
+        {
+            active["instrument_key"]: {"instrument_key": active["instrument_key"],
+                                       "ltp": 110.0, "ts": NOW_MS},
+            "CLOSED": {"instrument_key": "CLOSED", "ltp": 110.0, "ts": NOW_MS},
+        },
+        now_fn=lambda: NOW,
+    )
+
+    assert set(payload["positions"]) == {active["key"]}
+    assert set(json.loads(out.read_text(encoding="utf-8"))["positions"]) == {active["key"]}
+
+
 @pytest.fixture
 def one_signal_file(workdir):
     path = workdir / "one.json"
@@ -128,7 +175,7 @@ def test_compute_tick_pnl_uses_cost_fn_and_market_to_markup(one_signal_file):
     position = mod.load_live_positions(one_signal_file)[0]
     cost_fn = MagicMock(wraps=calculate_trading_costs)
     row = mod.compute_tick_pnl(position, {"instrument_key": "NSE_FO|44013", "ltp": 110.0,
-                                          "ts": 1767240000000}, cost_fn)
+                                          "ts": NOW_MS}, cost_fn, now_fn=lambda: NOW)
     expected_costs = calculate_trading_costs(100.0, 110.0, 65)["total_costs"]
     assert row == {
         "symbol": "NIFTY",
@@ -140,7 +187,8 @@ def test_compute_tick_pnl_uses_cost_fn_and_market_to_markup(one_signal_file):
         "costs_rs": expected_costs,
         "tick_ltp_pnl_rs": round(650.0 - expected_costs, 2),
         "roi_pct": round((650.0 - expected_costs) / 6500.0 * 100, 2),
-        "ts_ist": mod._ist_human(1767240000000),
+        "ts_ist": mod._ist_human(NOW_MS),
+        "tick_ts": NOW,
         "source": "upstox_ws_ltpc",
     }
     cost_fn.assert_called_once_with(100.0, 110.0, 65)
@@ -172,6 +220,40 @@ def test_compute_tick_pnl_guards_scalar_tick_with_explicit_instrument_key(one_si
                                 instrument_key="NSE_FO|44042") is None
 
 
+@pytest.mark.parametrize("offset", [-31, 31])
+def test_compute_tick_pnl_rejects_timestamp_skew(one_signal_file, offset):
+    position = mod.load_live_positions(one_signal_file, now_fn=lambda: NOW)[0]
+    tick = {"instrument_key": position["instrument_key"], "ltp": 110.0,
+            "ts": (NOW + offset) * 1000}
+    counts = mod._new_warning_counts()
+    assert mod.compute_tick_pnl(position, tick, calculate_trading_costs,
+                                now_fn=lambda: NOW, warning_counts=counts) is None
+    assert counts["stale_tick"] == 1
+
+
+def test_write_ticks_rejects_stale_and_out_of_order_ticks(workdir, one_signal_file):
+    position = mod.load_live_positions(one_signal_file, now_fn=lambda: NOW)[0]
+    ik = position["instrument_key"]
+
+    def write(ltp, offset, name="ordered.json"):
+        return mod.write_ticks(
+            workdir / name, [position],
+            {ik: {"instrument_key": ik, "ltp": ltp, "ts": (NOW + offset) * 1000}},
+            now_fn=lambda: NOW,
+        )
+
+    assert write(110.0, 0)["positions"][position["key"]]["ltp"] == 110.0
+    older = write(105.0, -10)
+    assert older["positions"][position["key"]]["ltp"] == 110.0
+    assert older["warnings"]["out_of_order_tick"] == 1
+    stale = write(120.0, -31)
+    assert stale["positions"][position["key"]]["ltp"] == 110.0
+    assert stale["warnings"]["stale_tick"] == 1
+    fresh_out = write(120.0, -31, name="stale.json")
+    assert fresh_out["positions"] == {}
+    assert json.loads((workdir / "stale.json").read_text(encoding="utf-8"))["positions"] == {}
+
+
 def test_compute_tick_pnl_handles_loss_and_missing_margin(one_signal_file):
     position = mod.load_live_positions(one_signal_file)[0]
     position["margin_used_rs"] = None
@@ -194,7 +276,7 @@ def test_write_ticks_atomic_shape_and_size_bound(workdir, signals_file):
     payload = mod.write_ticks(out, positions, tick_map, now_fn=lambda: "2027-01-01T14:30:00+05:30")
     disk = json.loads(out.read_text(encoding="utf-8"))
     assert disk == payload
-    assert set(disk) == {"generated_at_ist", "source", "label", "positions"}
+    assert set(disk) == {"generated_at_ist", "source", "label", "positions", "warnings"}
     assert disk["source"] == "upstox_ws_ltpc"
     assert disk["label"] == "LIVE TICK LTP P&L (mark-to-market, not bid fill)"
     assert " IST" in disk["generated_at_ist"]
@@ -205,7 +287,7 @@ def test_write_ticks_atomic_shape_and_size_bound(workdir, signals_file):
     row = disk["positions"]["NIFTY|15m|M|2027-01-01T13:45:00+05:30"]
     assert set(row) == {
         "symbol", "t_breakout", "ltp", "entry_ask", "lot", "gross_rs",
-        "costs_rs", "tick_ltp_pnl_rs", "roi_pct", "ts_ist", "source",
+        "costs_rs", "tick_ltp_pnl_rs", "roi_pct", "ts_ist", "tick_ts", "source",
     }
     assert out.stat().st_size < 100 * 1024
     assert not list(out.parent.glob("*.tmp"))
@@ -234,6 +316,60 @@ def test_write_ticks_enforces_byte_budget(workdir, signals_file):
     assert len(payload["positions"]) <= 2
 
 
+def test_write_ticks_prunes_oldest_and_stays_strictly_below_100_kb(workdir):
+    positions = []
+    tick_map = {}
+    for i in range(500):
+        symbol = f"SYM{i:04d}"
+        key = f"{symbol}|15m|M|2027-01-01T13:45:00+05:30"
+        ik = f"TEST|{i}"
+        positions.append({
+            "status": "LIVE", "key": key, "symbol": symbol, "tf": "15m", "kind": "M",
+            "t_breakout": "2027-01-01T13:45:00+05:30", "instrument_key": ik,
+            "entry_ask": 100.0, "lot": 65, "margin_used_rs": 6500.0, "exit_t": None,
+        })
+        tick_map[ik] = {
+            "instrument_key": ik, "ltp": 110.0,
+            "ts": (NOW - 30 + i * 0.01) * 1000,
+        }
+    out = workdir / "bounded.json"
+
+    payload = mod.write_ticks(
+        out, positions, tick_map, now_fn=lambda: NOW,
+        cost_fn=lambda _entry, _ltp, _lot: {"total_costs": 1.0},
+    )
+
+    assert 0 < len(payload["positions"]) < len(positions)
+    assert out.stat().st_size < 100 * 1024
+    assert payload["warnings"]["pruned_position"] == len(positions) - len(payload["positions"])
+    assert positions[0]["key"] not in payload["positions"]
+    assert positions[-1]["key"] in payload["positions"]
+
+
+def test_main_once_dry_run_computes_without_writing(workdir, signals_file, monkeypatch):
+    out = workdir / "live_data" / "live_pnl_ticks.json"
+    captured = {}
+    real_write = mod.write_ticks
+
+    def spy_write(*args, **kwargs):
+        payload = real_write(*args, **kwargs)
+        captured["payload"] = payload
+        captured["dry_run"] = kwargs.get("dry_run")
+        return payload
+
+    monkeypatch.setattr(mod, "write_ticks", spy_write)
+    monkeypatch.setattr(mod, "load_once_ticks", lambda positions, **kwargs: {
+        "NSE_FO|44013": {"instrument_key": "NSE_FO|44013", "ltp": 105.0, "ts": NOW_MS},
+    })
+
+    assert mod.main(["--once", "--dry-run", "--signals", str(signals_file),
+                     "--out", str(out)], now_fn=lambda: NOW) == 0
+    assert captured["dry_run"] is True
+    assert len(captured["payload"]["positions"]) == 1
+    assert not out.exists()
+    assert not out.parent.exists()
+
+
 def test_main_once_with_mocked_tick_map(workdir, signals_file, monkeypatch):
     out = workdir / "live_data" / "live_pnl_ticks.json"
     fake_ticks = {
@@ -243,7 +379,8 @@ def test_main_once_with_mocked_tick_map(workdir, signals_file, monkeypatch):
     }
     monkeypatch.setattr(mod, "load_once_ticks",
                         lambda positions, **kwargs: fake_ticks)
-    assert mod.main(["--once", "--signals", str(signals_file), "--out", str(out)]) == 0
+    assert mod.main(["--once", "--signals", str(signals_file), "--out", str(out)],
+                    now_fn=lambda: NOW) == 0
     disk = json.loads(out.read_text(encoding="utf-8"))
     assert disk["source"] == "upstox_ws_ltpc"
     assert len(disk["positions"]) == 2
@@ -349,6 +486,45 @@ def test_tick_pnl_loop_throttles_writes_and_stops_cleanly(workdir, signals_file,
     assert disk["positions"]["NIFTY|15m|M|2027-01-01T13:45:00+05:30"]["ltp"] == 101.0
     assert len(writes) == 1
     stop.set()
+
+
+def test_tick_pnl_loop_throttle_uses_monotonic_clock_and_cannot_be_forced(workdir, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(mod, "write_ticks", lambda *args, **kwargs: {"positions": {}})
+    loop = mod.TickPnlLoop(
+        signals_path=workdir / "signals.json",
+        out_path=workdir / "ticks.json",
+        write_interval=0.01,
+        monotonic_fn=lambda: clock[0],
+        now_fn=lambda: NOW,
+    )
+
+    assert loop.write_interval == mod.MIN_WRITE_INTERVAL
+    assert loop._maybe_write() is not None
+    assert loop._maybe_write(force=True) is None
+    clock[0] += 0.24
+    assert loop._maybe_write() is None
+    clock[0] += 0.01
+    assert loop._maybe_write() is not None
+
+
+def test_warning_counts_are_structured_and_never_log_tick_secrets(
+    workdir, one_signal_file, caplog,
+):
+    position = mod.load_live_positions(one_signal_file, now_fn=lambda: NOW)[0]
+    secret = "tick-secret-token"
+    with caplog.at_level(logging.WARNING, logger=mod.__name__):
+        payload = mod.write_ticks(
+            workdir / "warnings.json", [position],
+            {position["instrument_key"]: {
+                "instrument_key": secret, "ltp": 110.0, "ts": NOW_MS,
+            }},
+            now_fn=lambda: NOW,
+        )
+
+    assert payload["warnings"]["instrument_key_mismatch"] == 1
+    assert '"instrument_key_mismatch": 1' in caplog.text
+    assert secret not in caplog.text
 
 
 def test_reconnect_backoff_is_bounded():

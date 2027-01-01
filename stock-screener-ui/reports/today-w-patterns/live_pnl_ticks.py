@@ -54,11 +54,33 @@ DEFAULT_SIGNALS = HERE / "signals.json"
 DEFAULT_OUT = HERE / "live_data" / "live_pnl_ticks.json"
 SOURCE = "upstox_ws_ltpc"
 LABEL = "LIVE TICK LTP P&L (mark-to-market, not bid fill)"
-MAX_BYTES = 100 * 1024
+MAX_BYTES = 100 * 1024  # exclusive: encoded output must be strictly smaller
 MIN_WRITE_INTERVAL = 0.25  # <=4 atomic JSON writes/sec
+MAX_TICK_SKEW_SECONDS = 30.0
+POSITION_REFRESH_INTERVAL = 1.0
 QUEUE_MAXSIZE = 1024
 REST_TIMEOUT_SEC = 3.0
 REST_LTP_URL = "https://api.upstox.com/v2/market-quote/ltp"
+WARNING_CODES = (
+    "closed_position",
+    "invalid_exit_t",
+    "invalid_position",
+    "duplicate_position",
+    "instrument_key_mismatch",
+    "invalid_ltp",
+    "invalid_timestamp",
+    "stale_tick",
+    "out_of_order_tick",
+    "cost_calculation_failed",
+    "inactive_position",
+    "pruned_position",
+    "invalid_existing_row",
+    "inactive_tick",
+)
+ROW_FIELDS = (
+    "symbol", "t_breakout", "ltp", "entry_ask", "lot", "gross_rs",
+    "costs_rs", "tick_ltp_pnl_rs", "roi_pct", "ts_ist", "tick_ts", "source",
+)
 
 
 def _num(value: Any) -> float | None:
@@ -69,6 +91,118 @@ def _num(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return out if math.isfinite(out) else None
+
+
+def _new_warning_counts() -> dict[str, int]:
+    return {code: 0 for code in WARNING_CODES}
+
+
+def _count_warning(counts: dict[str, int] | None, code: str, amount: int = 1) -> None:
+    if counts is not None:
+        counts[code] = counts.get(code, 0) + amount
+
+
+def _compact_warning_counts(counts: Mapping[str, int]) -> dict[str, int]:
+    return {code: counts.get(code, 0) for code in WARNING_CODES if counts.get(code, 0)}
+
+
+def _log_warning_counts(counts: Mapping[str, int]) -> None:
+    compact = _compact_warning_counts(counts)
+    if compact:
+        logger.warning("tick P&L warning counts: %s",
+                       json.dumps(compact, sort_keys=True))
+
+
+def _epoch_seconds(value: Any) -> float | None:
+    """Convert feed epoch seconds/ms/us/ns or an IST/ISO timestamp to epoch seconds."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, datetime):
+        dt = value
+    elif isinstance(value, (int, float)):
+        sec = float(value)
+        if not math.isfinite(sec):
+            return None
+        magnitude = abs(sec)
+        if magnitude >= 1e17:
+            sec /= 1e9
+        elif magnitude >= 1e14:
+            sec /= 1e6
+        elif magnitude >= 1e11:
+            sec /= 1e3
+        return sec
+    else:
+        text = str(value).strip()
+        if not text:
+            return None
+        try:
+            return _epoch_seconds(float(text))
+        except ValueError:
+            pass
+        normalized = text.replace(" IST", "").strip()
+        try:
+            dt = datetime.fromisoformat(normalized[:-1] + "+00:00" if normalized.endswith("Z")
+                                        else normalized)
+        except ValueError:
+            import pandas as pd
+
+            try:
+                parsed = pd.Timestamp(normalized)
+            except (ValueError, TypeError):
+                return None
+            if pd.isna(parsed):
+                return None
+            dt = parsed.to_pydatetime()
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=IST)
+    try:
+        return dt.timestamp()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _now_epoch(now_fn: Callable[[], Any] | None = None) -> float:
+    value = now_fn() if now_fn is not None else time.time()
+    parsed = _epoch_seconds(value)
+    if parsed is None:
+        raise ValueError("now_fn returned an invalid timestamp")
+    return parsed
+
+
+def _exit_value(position: Mapping[str, Any]) -> Any:
+    if position.get("exit_t") is not None:
+        return position.get("exit_t")
+    premium = position.get("premium")
+    if not isinstance(premium, Mapping):
+        return None
+    exit_leg = premium.get("exit")
+    if not isinstance(exit_leg, Mapping):
+        return None
+    for key in ("exit_t", "ts_ist", "ts", "timestamp"):
+        if exit_leg.get(key) is not None:
+            return exit_leg.get(key)
+    return None
+
+
+def _position_is_active(
+    position: Mapping[str, Any],
+    now_epoch: float,
+    warning_counts: dict[str, int] | None = None,
+) -> bool:
+    if str(position.get("status", "")).upper() != "LIVE":
+        _count_warning(warning_counts, "closed_position")
+        return False
+    raw_exit = _exit_value(position)
+    if raw_exit is None:
+        return True
+    exit_epoch = _epoch_seconds(raw_exit)
+    if exit_epoch is None:
+        _count_warning(warning_counts, "invalid_exit_t")
+        return False
+    if exit_epoch <= now_epoch:
+        _count_warning(warning_counts, "closed_position")
+        return False
+    return True
 
 
 def _safe_err(exc: BaseException) -> str:
@@ -112,14 +246,30 @@ def position_key(position: Mapping[str, Any]) -> str:
     )
 
 
-def load_live_positions(signals_path: str | Path) -> list[dict[str, Any]]:
-    """Load LIVE rows with their entry ask, lot and option instrument key."""
+def load_live_positions(
+    signals_path: str | Path,
+    *,
+    now_fn: Callable[[], Any] | None = None,
+    warning_counts: dict[str, int] | None = None,
+) -> list[dict[str, Any]]:
+    """Load currently LIVE rows; an elapsed or invalid exit fails closed."""
+    counts = warning_counts if warning_counts is not None else _new_warning_counts()
+    before = dict(counts)
+    now_epoch = _now_epoch(now_fn)
     raw = json.loads(Path(signals_path).read_text(encoding="utf-8"))
     signals = raw.get("signals", []) if isinstance(raw, Mapping) else raw
     positions: list[dict[str, Any]] = []
     seen: set[str] = set()
+    if not isinstance(signals, list):
+        _count_warning(counts, "invalid_position")
+        _log_warning_counts({code: counts.get(code, 0) - before.get(code, 0)
+                             for code in WARNING_CODES})
+        return positions
     for sig in signals:
-        if not isinstance(sig, Mapping) or str(sig.get("status", "")).upper() != "LIVE":
+        if not isinstance(sig, Mapping):
+            _count_warning(counts, "invalid_position")
+            continue
+        if not _position_is_active(sig, now_epoch, counts):
             continue
         prem = sig.get("premium") if isinstance(sig.get("premium"), Mapping) else {}
         entry = prem.get("entry") if isinstance(prem.get("entry"), Mapping) else {}
@@ -130,10 +280,11 @@ def load_live_positions(signals_path: str | Path) -> list[dict[str, Any]]:
             entry_ask = _num(entry.get("fill"))
         lot = _num(opt.get("lot"))
         if not instrument_key or entry_ask is None or entry_ask <= 0 or lot is None or lot <= 0:
-            logger.warning("skipping LIVE signal without usable option leg: %s %s",
-                           sig.get("symbol"), sig.get("t_breakout"))
+            _count_warning(counts, "invalid_position")
             continue
         pos = {
+            "status": "LIVE",
+            "exit_t": _exit_value(sig),
             "symbol": sig.get("symbol"),
             "tf": sig.get("tf"),
             "kind": sig.get("kind"),
@@ -149,10 +300,56 @@ def load_live_positions(signals_path: str | Path) -> list[dict[str, Any]]:
         }
         pos["key"] = position_key(pos)
         if pos["key"] in seen:
+            _count_warning(counts, "duplicate_position")
             continue
         seen.add(pos["key"])
         positions.append(pos)
+    _log_warning_counts({code: counts.get(code, 0) - before.get(code, 0)
+                         for code in WARNING_CODES})
     return positions
+
+
+def _validated_tick(
+    position: Mapping[str, Any],
+    tick_ltp: Any,
+    *,
+    instrument_key: str | None,
+    ts_ist: Any,
+    now_epoch: float,
+    warning_counts: dict[str, int] | None,
+) -> tuple[float, float] | None:
+    tick_ik = None
+    raw_ts = ts_ist
+    if isinstance(tick_ltp, Mapping):
+        tick_ik = tick_ltp.get("instrument_key")
+        ltp = _num(tick_ltp.get("ltp"))
+        if raw_ts is None:
+            for key in ("tick_ts", "ts_ist", "ltt", "ts", "timestamp"):
+                if tick_ltp.get(key) is not None:
+                    raw_ts = tick_ltp.get(key)
+                    break
+    else:
+        ltp = _num(tick_ltp)
+
+    instrument_keys = {
+        str(value) for value in (position.get("instrument_key"), instrument_key, tick_ik)
+        if value is not None
+    }
+    if len(instrument_keys) > 1:
+        _count_warning(warning_counts, "instrument_key_mismatch")
+        return None
+    if ltp is None or ltp <= 0:
+        _count_warning(warning_counts, "invalid_ltp")
+        return None
+
+    tick_epoch = now_epoch if raw_ts is None else _epoch_seconds(raw_ts)
+    if tick_epoch is None:
+        _count_warning(warning_counts, "invalid_timestamp")
+        return None
+    if abs(tick_epoch - now_epoch) > MAX_TICK_SKEW_SECONDS:
+        _count_warning(warning_counts, "stale_tick")
+        return None
+    return ltp, tick_epoch
 
 
 def compute_tick_pnl(
@@ -162,42 +359,40 @@ def compute_tick_pnl(
     *,
     instrument_key: str | None = None,
     ts_ist: Any = None,
+    now_fn: Callable[[], Any] | None = None,
+    warning_counts: dict[str, int] | None = None,
+    previous_tick_ts: Any = None,
 ) -> dict[str, Any] | None:
-    """Mark-to-market LTP P&L estimate; ``None`` on mismatched/invalid ticks.
-
-    ``ltpc`` provides LTP only: the result is labelled ``tick_ltp_pnl_rs`` and
-    must never be presented as a bid-fill settlement (``real_net_rs``).
-    """
-    tick_ik: str | None = None
-    tick_ts = ts_ist
-    if isinstance(tick_ltp, Mapping):
-        tick_ik = tick_ltp.get("instrument_key")
-        ltp = _num(tick_ltp.get("ltp"))
-        if tick_ts is None:
-            tick_ts = (
-                tick_ltp.get("ts_ist") or tick_ltp.get("ltt")
-                or tick_ltp.get("ts") or tick_ltp.get("timestamp")
-            )
-    else:
-        ltp = _num(tick_ltp)
-
-    guard_ik = instrument_key if instrument_key is not None else tick_ik
-    pos_ik = position.get("instrument_key")
-    if guard_ik is not None and pos_ik is not None and str(guard_ik) != str(pos_ik):
+    """Mark-to-market LTP P&L estimate; ``None`` on closed/stale/invalid input."""
+    now_epoch = _now_epoch(now_fn)
+    if not _position_is_active(position, now_epoch, warning_counts):
         return None
-    if ltp is None or ltp <= 0:
+    validated = _validated_tick(
+        position, tick_ltp, instrument_key=instrument_key, ts_ist=ts_ist,
+        now_epoch=now_epoch, warning_counts=warning_counts,
+    )
+    if validated is None:
         return None
+    ltp, tick_epoch = validated
+    if previous_tick_ts is not None:
+        previous_epoch = _epoch_seconds(previous_tick_ts)
+        if previous_epoch is not None and tick_epoch < previous_epoch:
+            _count_warning(warning_counts, "out_of_order_tick")
+            return None
 
     entry_ask = _num(position.get("entry_ask"))
     lot = _num(position.get("lot"))
     if entry_ask is None or entry_ask <= 0 or lot is None or lot <= 0:
+        _count_warning(warning_counts, "invalid_position")
         return None
     try:
         costs = _num(cost_fn(entry_ask, ltp, lot)["total_costs"])
-    except (KeyError, TypeError, ValueError) as exc:
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        _count_warning(warning_counts, "cost_calculation_failed")
         logger.warning("cost calculation failed (%s)", _safe_err(exc))
         return None
     if costs is None:
+        _count_warning(warning_counts, "cost_calculation_failed")
         return None
 
     gross = round((ltp - entry_ask) * lot, 2)
@@ -207,6 +402,10 @@ def compute_tick_pnl(
     if margin is None or margin <= 0:
         margin = entry_ask * lot
     roi = round(net / margin * 100, 2) if margin > 0 else None
+    if (not all(math.isfinite(value) for value in (gross, costs, net))
+            or (roi is not None and not math.isfinite(roi))):
+        _count_warning(warning_counts, "invalid_position")
+        return None
     lot_out: int | float = int(lot) if float(lot).is_integer() else lot
     return {
         "symbol": position.get("symbol"),
@@ -218,7 +417,8 @@ def compute_tick_pnl(
         "costs_rs": costs,
         "tick_ltp_pnl_rs": net,
         "roi_pct": roi,
-        "ts_ist": _ist_human(tick_ts),
+        "ts_ist": _ist_human(tick_epoch),
+        "tick_ts": tick_epoch,
         "source": SOURCE,
     }
 
@@ -231,47 +431,124 @@ def write_ticks(
     cost_fn: Callable[[float, float, float], Mapping[str, Any]] = calculate_trading_costs,
     now_fn: Callable[[], Any] | None = None,
     max_bytes: int = MAX_BYTES,
+    dry_run: bool = False,
+    warning_counts: dict[str, int] | None = None,
 ) -> dict[str, Any]:
-    """Atomically write the bounded LTP P&L snapshot JSON."""
-    rows: dict[str, dict[str, Any]] = {}
-    for pos in positions:
-        ik = pos.get("instrument_key")
-        if ik is None or ik not in tick_map:
-            continue
-        row = compute_tick_pnl(pos, tick_map[ik], cost_fn)
-        if row is not None:
-            rows[str(pos.get("key") or position_key(pos))] = row
+    """Build an active-only bounded snapshot and atomically replace the file."""
+    counts = warning_counts if warning_counts is not None else _new_warning_counts()
+    before = dict(counts)
+    now_epoch = _now_epoch(now_fn)
+    budget = min(int(max_bytes), MAX_BYTES)
+    if budget <= 0:
+        raise ValueError("max_bytes must be positive")
+    path = Path(out_path)
 
-    payload = {
-        "generated_at_ist": _ist_human(now_fn() if now_fn is not None else None),
+    active: dict[str, Mapping[str, Any]] = {}
+    for pos in positions:
+        if not _position_is_active(pos, now_epoch, counts):
+            continue
+        try:
+            key = str(pos.get("key") or position_key(pos))
+        except (KeyError, TypeError):
+            _count_warning(counts, "invalid_position")
+            continue
+        if key in active:
+            _count_warning(counts, "duplicate_position")
+            continue
+        active[key] = pos
+
+    rows: dict[str, dict[str, Any]] = {}
+    if path.exists():
+        try:
+            previous_payload = json.loads(path.read_text(encoding="utf-8"))
+            previous_rows = (previous_payload.get("positions", {})
+                             if isinstance(previous_payload, Mapping) else {})
+            if not isinstance(previous_rows, Mapping):
+                raise ValueError("invalid positions")
+            for key, previous in previous_rows.items():
+                key = str(key)
+                if key not in active:
+                    _count_warning(counts, "inactive_position")
+                    continue
+                if not isinstance(previous, Mapping):
+                    _count_warning(counts, "invalid_existing_row")
+                    continue
+                tick_epoch = _epoch_seconds(previous.get("tick_ts"))
+                if tick_epoch is None:
+                    tick_epoch = _epoch_seconds(previous.get("ts_ist"))
+                if tick_epoch is None:
+                    _count_warning(counts, "invalid_existing_row")
+                    continue
+                row = {field: previous[field] for field in ROW_FIELDS if field in previous}
+                row["tick_ts"] = tick_epoch
+                rows[key] = row
+        except (OSError, ValueError, TypeError):
+            _count_warning(counts, "invalid_existing_row")
+
+    for key, pos in active.items():
+        ik = pos.get("instrument_key")
+        if ik is None or str(ik) not in tick_map:
+            continue
+        previous = rows.get(key)
+        row = compute_tick_pnl(
+            pos, tick_map[str(ik)], cost_fn,
+            instrument_key=str(ik),
+            now_fn=lambda: now_epoch,
+            warning_counts=counts,
+            previous_tick_ts=previous.get("tick_ts") if previous else None,
+        )
+        if row is not None:
+            rows[key] = row
+
+    payload: dict[str, Any] = {
+        "generated_at_ist": _ist_human(now_epoch),
         "source": SOURCE,
         "label": LABEL,
         "positions": rows,
+        "warnings": _compact_warning_counts(counts),
     }
-    encoded = json.dumps(payload, ensure_ascii=False)
-    truncated = False
-    while len(encoded.encode("utf-8")) >= max_bytes and rows:
-        rows.pop(max(rows))
-        payload["positions"] = rows
-        encoded = json.dumps(payload, ensure_ascii=False)
-        truncated = True
-    if truncated:
-        logger.warning("tick P&L payload exceeded %d bytes; trimmed to %d rows",
-                       max_bytes, len(rows))
 
-    path = Path(out_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.parent / f".{path.name}.{os.getpid()}.tmp"
-    try:
-        tmp.write_text(encoded, encoding="utf-8")
-        os.replace(tmp, path)
-    finally:
-        if tmp.exists():
-            tmp.unlink(missing_ok=True)
+    def encode() -> bytes:
+        payload["positions"] = rows
+        payload["warnings"] = _compact_warning_counts(counts)
+        return json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+    encoded = encode()
+    ordered_keys = sorted(rows, key=lambda key: (rows[key]["tick_ts"], key))
+    pruned = 0
+    while len(encoded) >= budget and rows:
+        del rows[ordered_keys[pruned]]
+        pruned += 1
+        _count_warning(counts, "pruned_position")
+        encoded = encode()
+    if len(encoded) >= budget:
+        raise ValueError(f"max_bytes={budget} is too small for an empty tick snapshot")
+    if pruned:
+        rows = {key: rows[key] for key in ordered_keys[pruned:]}
+        encoded = encode()
+
+    _log_warning_counts({code: counts.get(code, 0) - before.get(code, 0)
+                         for code in WARNING_CODES})
+    if not dry_run:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.parent / f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp"
+        try:
+            with tmp.open("wb") as handle:
+                handle.write(encoded)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, path)
+        finally:
+            if tmp.exists():
+                tmp.unlink(missing_ok=True)
     return payload
 
 
-def _parse_ws_frame(data: Any) -> list[dict[str, Any]]:
+def _parse_ws_frame(
+    data: Any,
+    *,
+    warning_counts: dict[str, int] | None = None,
+) -> list[dict[str, Any]]:
     """Extract ``instrument_key`` + LTP from an Upstox v3 ltpc ``feeds`` frame."""
     if not isinstance(data, Mapping):
         return []
@@ -289,8 +566,13 @@ def _parse_ws_frame(data: Any) -> list[dict[str, Any]]:
         if not isinstance(feed, Mapping):
             continue
         ltpc = feed.get("ltpc") if isinstance(feed.get("ltpc"), Mapping) else feed
+        inner_ik = ltpc.get("instrument_key") or feed.get("instrument_key")
+        if inner_ik is not None and str(inner_ik) != str(ik):
+            _count_warning(warning_counts, "instrument_key_mismatch")
+            continue
         ltp = _num(ltpc.get("ltp"))
         if ltp is None or ltp <= 0:
+            _count_warning(warning_counts, "invalid_ltp")
             continue
         ts = ltpc.get("ltt") or ltpc.get("ts") or feed.get("ltt") or envelope_ts
         out.append({"instrument_key": str(ik), "ltp": ltp, "ts": ts})
@@ -335,6 +617,7 @@ def load_once_ticks(
     *,
     ticks_path: str | Path | None = None,
     token_provider: Callable[[], str] = get_upstox_token,
+    now_fn: Callable[[], Any] | None = None,
 ) -> dict[str, Any]:
     """One-shot LTP snapshot for ``--once`` (offline file or GET-only REST)."""
     keys = list(dict.fromkeys(str(p["instrument_key"]) for p in positions))
@@ -360,6 +643,7 @@ def load_once_ticks(
     )
     resp.raise_for_status()
     data = (resp.json() or {}).get("data") or {}
+    received_epoch = _now_epoch(now_fn)
     out: dict[str, Any] = {}
     for ik in keys:
         feed = data.get(ik)
@@ -368,7 +652,9 @@ def load_once_ticks(
         ltpc = feed.get("ltpc") if isinstance(feed.get("ltpc"), Mapping) else feed
         ltp = _num(ltpc.get("ltp"))
         if ltp is not None and ltp > 0:
-            out[ik] = {"instrument_key": ik, "ltp": ltp, "ts_ist": _ist_human()}
+            ts = next((ltpc.get(key) for key in ("ltt", "ts", "timestamp")
+                       if ltpc.get(key) is not None), received_epoch)
+            out[ik] = {"instrument_key": ik, "ltp": ltp, "ts": ts}
     return out
 
 
@@ -385,13 +671,21 @@ class TickPnlLoop:
         write_interval: float = MIN_WRITE_INTERVAL,
         token_provider: Callable[[], str] = get_upstox_token,
         streamer_factory: Callable[..., Any] = _make_streamer,
+        monotonic_fn: Callable[[], float] | None = None,
+        now_fn: Callable[[], Any] | None = None,
+        dry_run: bool = False,
     ) -> None:
         self.signals_path = Path(signals_path)
         self.out_path = Path(out_path)
         self.cost_fn = cost_fn
-        self.write_interval = max(0.0, float(write_interval))
+        interval = float(write_interval)
+        self.write_interval = (max(MIN_WRITE_INTERVAL, interval)
+                               if math.isfinite(interval) else MIN_WRITE_INTERVAL)
         self._token_provider = token_provider
         self._streamer_factory = streamer_factory
+        self._monotonic = monotonic_fn or time.monotonic
+        self._now_fn = now_fn
+        self.dry_run = dry_run
         self._stop = stop_event or threading.Event()
         self._disconnected = threading.Event()
         self._queue: queue.Queue = queue.Queue(maxsize=QUEUE_MAXSIZE)
@@ -399,15 +693,19 @@ class TickPnlLoop:
         self._streamer: Any = None
         self._positions: list[dict[str, Any]] = []
         self._tick_map: dict[str, dict[str, Any]] = {}
-        self._last_write = 0.0
+        self._warning_counts = _new_warning_counts()
+        self._last_write: float | None = None
         self._thread = threading.Thread(target=self._run, name="tick-pnl-ws", daemon=True)
 
     def refresh_positions(self) -> list[dict[str, Any]]:
         try:
-            positions = load_live_positions(self.signals_path)
+            positions = load_live_positions(
+                self.signals_path, now_fn=self._now_fn,
+                warning_counts=self._warning_counts,
+            )
         except (OSError, ValueError, json.JSONDecodeError) as exc:
-            logger.warning("signals read failed (%s); keeping previous positions", _safe_err(exc))
-            return self._positions
+            logger.warning("signals read failed (%s); failing closed", _safe_err(exc))
+            positions = []
         with self._lock:
             self._positions = positions
             active = {str(p["instrument_key"]) for p in positions}
@@ -436,8 +734,9 @@ class TickPnlLoop:
         if not (_is_recognized_feed(data) or normalize_ticks(data)):
             return
         active = set(self.subscribed_keys())
-        for tick in _parse_ws_frame(data):
+        for tick in _parse_ws_frame(data, warning_counts=self._warning_counts):
             if tick["instrument_key"] not in active:
+                _count_warning(self._warning_counts, "inactive_tick")
                 continue
             try:
                 if self._queue.full():
@@ -447,6 +746,41 @@ class TickPnlLoop:
                 pass
             except queue.Full:
                 pass
+
+    def _store_tick(self, tick: Mapping[str, Any]) -> bool:
+        ik = str(tick.get("instrument_key", ""))
+        with self._lock:
+            candidates = [p for p in self._positions
+                          if str(p.get("instrument_key")) == ik]
+            if not candidates:
+                _count_warning(self._warning_counts, "inactive_tick")
+                return False
+            now_epoch = _now_epoch(self._now_fn)
+            position = next((p for p in candidates
+                             if _position_is_active(p, now_epoch, self._warning_counts)), None)
+            if position is None:
+                return False
+            validated = _validated_tick(
+                position, tick, instrument_key=ik, ts_ist=None,
+                now_epoch=now_epoch, warning_counts=self._warning_counts,
+            )
+            if validated is None:
+                return False
+            ltp, tick_epoch = validated
+            previous = self._tick_map.get(ik)
+            previous_epoch = None
+            if previous is not None:
+                for key in ("tick_ts", "ts_ist", "ltt", "ts", "timestamp"):
+                    if previous.get(key) is not None:
+                        previous_epoch = _epoch_seconds(previous.get(key))
+                        break
+            if previous_epoch is not None and tick_epoch < previous_epoch:
+                _count_warning(self._warning_counts, "out_of_order_tick")
+                return False
+            normalized = dict(tick)
+            normalized.update(instrument_key=ik, ltp=ltp, tick_ts=tick_epoch)
+            self._tick_map[ik] = normalized
+            return True
 
     def _token(self) -> str:
         try:
@@ -495,30 +829,40 @@ class TickPnlLoop:
                 break
 
     def _maybe_write(self, *, force: bool = False) -> dict[str, Any] | None:
-        now = time.monotonic()
+        now = self._monotonic()
         with self._lock:
-            if not force and now - self._last_write < self.write_interval:
+            if (self._last_write is not None
+                    and now - self._last_write < self.write_interval):
                 return None
-            self._last_write = now
-            return write_ticks(
+            payload = write_ticks(
                 self.out_path,
                 list(self._positions),
                 dict(self._tick_map),
                 cost_fn=self.cost_fn,
+                now_fn=self._now_fn,
+                dry_run=self.dry_run,
+                warning_counts=self._warning_counts,
             )
+            self._last_write = now
+            return payload
 
     def run(self) -> None:
         self.refresh_positions()
         if not self._thread.is_alive():
             self._thread.start()
+        last_refresh = self._monotonic()
         try:
             while not self._stop.is_set():
+                if self._monotonic() - last_refresh >= POSITION_REFRESH_INTERVAL:
+                    self.refresh_positions()
+                    last_refresh = self._monotonic()
+                    if self.out_path.exists():
+                        self._maybe_write()
                 try:
-                    tick = self._queue.get(timeout=min(0.25, self.write_interval or 0.25))
+                    tick = self._queue.get(timeout=min(0.25, self.write_interval))
                 except queue.Empty:
                     continue
-                with self._lock:
-                    self._tick_map[tick["instrument_key"]] = tick
+                self._store_tick(tick)
                 self._maybe_write()
         finally:
             self._stop.set()
@@ -531,7 +875,11 @@ class TickPnlLoop:
                 self._maybe_write(force=True)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    *,
+    now_fn: Callable[[], Any] | None = None,
+) -> int:
     parser = argparse.ArgumentParser(
         description="Write LTP mark-to-market P&L ticks for LIVE W/M option rows (no orders)."
     )
@@ -541,26 +889,44 @@ def main(argv: list[str] | None = None) -> int:
                         help="JSON file mapping instrument_key -> ltp (or tick dict) for --once")
     parser.add_argument("--signals", type=Path, default=DEFAULT_SIGNALS)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--dry-run", action="store_true",
+                        help="compute snapshots without writing; combine with --once for one shot")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
-    positions = load_live_positions(args.signals)
+    warning_counts = _new_warning_counts()
+    positions = load_live_positions(
+        args.signals, now_fn=now_fn, warning_counts=warning_counts,
+    )
     if args.once:
-        tick_map = load_once_ticks(positions, ticks_path=args.once_ticks)
-        payload = write_ticks(args.out, positions, tick_map)
-        logger.info("wrote %d tick LTP P&L rows -> %s",
-                    len(payload["positions"]), args.out)
+        tick_map = load_once_ticks(
+            positions, ticks_path=args.once_ticks, now_fn=now_fn,
+        )
+        payload = write_ticks(
+            args.out, positions, tick_map, now_fn=now_fn,
+            dry_run=args.dry_run, warning_counts=warning_counts,
+        )
+        if args.dry_run:
+            logger.info("dry-run computed %d tick LTP P&L rows; no file written",
+                        len(payload["positions"]))
+        else:
+            logger.info("wrote %d tick LTP P&L rows -> %s",
+                        len(payload["positions"]), args.out)
         return 0
 
+    loop = TickPnlLoop(
+        signals_path=args.signals, out_path=args.out,
+        now_fn=now_fn, dry_run=args.dry_run,
+    )
+
     def _on_sigterm(_signum, _frame):
-        loop.stop.set()
+        loop._stop.set()
 
     signal.signal(signal.SIGTERM, _on_sigterm)
     try:
         signal.signal(signal.SIGINT, _on_sigterm)
     except ValueError:
         pass
-    loop = TickPnlLoop(signals_path=args.signals, out_path=args.out)
     loop.run()
     return 0
 
