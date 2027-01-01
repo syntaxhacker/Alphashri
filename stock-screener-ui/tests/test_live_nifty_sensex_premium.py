@@ -937,3 +937,28 @@ def test_ledger_tf_symbol_status_filter_controls_and_logic(workdir, frame, monke
                 'tot-gross', 'tot-net', 'tot-roi', 'tot-ltp'):
         assert f'id="{tid}"' in html
     assert 'function updateTotals()' in html and 'updateTotals();' in html
+
+
+def test_date_picker_archive_index_and_date_scoped_data_path(workdir, frame, monkeypatch):
+    _install(monkeypatch, frame, {}, {})
+    _run_once()
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert '<input type="date" id="date-picker"' in html
+    assert 'onchange="loadDate()"' in html
+    assert 'function loadDate()' in html
+    assert "fetch('history/index.json')" in html
+    assert "var base = 'history/' + date + '/'" in html
+    assert "'signals.json'" in html and "'option_quotes.json'" in html
+    assert "'telegram_alerts.json'" in html and "'NIFTY.json'" in html and "'SENSEX.json'" in html
+    assert 'No archived trades for ' in html
+    assert 'function renderArchivedRows(' in html
+    assert 'function applySymData(' in html
+    hist = Path(__file__).resolve().parents[1] / 'reports' / 'today-w-patterns' / 'history'
+    assert (hist / 'index.json').exists()
+    idx = json.loads((hist / 'index.json').read_text())
+    dates = idx.get('dates', []) if isinstance(idx, dict) else idx
+    assert '2027-01-01' in dates
+    day = hist / '2027-01-01'
+    for name in ('signals.json', 'option_quotes.json', 'telegram_alerts.json',
+                 'NIFTY.json', 'SENSEX.json'):
+        assert (day / name).exists()

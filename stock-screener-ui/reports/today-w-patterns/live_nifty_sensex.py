@@ -21,6 +21,7 @@ import json
 import logging
 import math
 import os
+import shutil
 import sys
 import time
 from datetime import datetime, timedelta
@@ -423,6 +424,36 @@ CHART_DIR = HERE / 'live_charts'
 CHART_DIR.mkdir(exist_ok=True)
 DATA_DIR = HERE / 'live_data'
 DATA_DIR.mkdir(exist_ok=True)
+HISTORY_DIR = HERE / 'history'
+HISTORY_DIR.mkdir(exist_ok=True)
+_archived_dates: set[str] = set()
+
+
+def history_dates() -> list[str]:
+    idx = HISTORY_DIR / 'index.json'
+    try:
+        saved = json.loads(idx.read_text()) if idx.exists() else []
+        dates = saved.get('dates', []) if isinstance(saved, dict) else saved
+        return sorted(d for d in dates if isinstance(d, str))
+    except Exception:
+        return []
+
+
+def archive_session(date_str: str) -> None:
+    """Copy the day's full artifacts into history/<date>/ without deleting originals."""
+    dest = HISTORY_DIR / date_str
+    dest.mkdir(parents=True, exist_ok=True)
+    for src, name in ((JSON_OUT, 'signals.json'),
+                      (DATA_DIR / 'option_quotes.json', 'option_quotes.json'),
+                      (DATA_DIR / 'telegram_alerts.json', 'telegram_alerts.json'),
+                      (DATA_DIR / 'NIFTY.json', 'NIFTY.json'),
+                      (DATA_DIR / 'SENSEX.json', 'SENSEX.json')):
+        if src.exists():
+            shutil.copy2(src, dest / name)
+    dates = history_dates()
+    if date_str not in dates:
+        dates.append(date_str)
+    (HISTORY_DIR / 'index.json').write_text(json.dumps({'dates': sorted(dates)}, indent=2))
 
 def draw_signal_chart(rec, frame, s: dict) -> str:
     """Simple updating chart: candles, W/M line, entry + exit levels."""
@@ -741,6 +772,9 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
     base_plain = first_prem_plain or 'REAL PREMIUM · real bid/ask unavailable · real premium unavailable'
     base_prem = first_prem_html or base_plain
     now = datetime.now(IST)
+    today_iso = now.date().isoformat()
+    date_choices = sorted(set(history_dates()) | {today_iso})
+    min_date, max_date = date_choices[0], date_choices[-1]
     session_open = (now.weekday() < 5
                     and pd.Timestamp('09:15').time() <= now.time() < pd.Timestamp('15:30').time())
     default_sym = esc(signals[0]['symbol'] if signals else 'NIFTY')
@@ -790,7 +824,8 @@ button.clr{padding:4px 8px}
 .filter-bar{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex:0 0 auto;padding:4px 10px;border-bottom:1px solid #2c313b;background:#13161c;font-size:12px;white-space:nowrap;overflow:hidden}
 .flt-lead{color:#9ba3af;font-weight:600;letter-spacing:.4px}
 select{font-family:inherit;font-size:12px;line-height:1.25;color:#e8e8e8;background:#1f242d;border:1px solid #2c313b;border-radius:4px;height:24px;padding:0 6px;cursor:pointer}
-select:focus{outline:1px solid #38bdf8}
+select:focus,input[type=date]:focus{outline:1px solid #38bdf8}
+input[type=date]{font-family:inherit;font-size:12px;color:#e8e8e8;background:#1f242d;border:1px solid #2c313b;border-radius:4px;height:24px;padding:0 6px;color-scheme:dark}
 .flt-count{margin-left:auto;color:#38bdf8}
 a{color:#38bdf8;text-decoration:none}
 a:hover{text-decoration:underline}
@@ -862,6 +897,8 @@ td.stop{color:#fb7185}
   <section class="pane pane-ledger">
     <div class="pane-hd"><span class="pane-title">TRADE LEDGER</span><div class="hd-info"><span class="seg"><button class="src active" onclick="setLedgerSource('monitor')">Monitor</button><button class="src" onclick="setLedgerSource('telegram')">Telegram alerts</button></span><span id="source-badge" class="source-badge">Source: monitor</span><span id="pane-count">{len(signals)} TRADES · {len(live_rows)} LIVE / {len(closed_rows)} CLOSED · SCROLL →</span></div></div>
     <div class="filter-bar" id="filter-bar">
+      <span class="flt-lead">DATE</span>
+      <input type="date" id="date-picker" min="{min_date}" max="{max_date}" value="{today_iso}" onchange="loadDate()">
       <span class="flt-lead">FILTER</span>
       <span id="filter-count" class="flt-count"></span>
       <select id="tf-filter" onchange="applyFilters()"><option value="ALL">TF ALL</option><option value="1m">TF 1m</option><option value="5m">TF 5m</option><option value="15m">TF 15m</option><option value="30m">TF 30m</option></select>
@@ -910,6 +947,7 @@ td.stop{color:#fb7185}
 var basePrem = {json.dumps(base_plain, ensure_ascii=False)};
 var defaultSym = '{default_sym}';
 var monitorCountText = '{len(signals)} TRADES · {len(live_rows)} LIVE / {len(closed_rows)} CLOSED · SCROLL →';
+var todayIso = '{today_iso}', archiveData = null, setupMap = {json.dumps(SETUP_LABELS, ensure_ascii=False)};
 var chart = LightweightCharts.createChart('lc-chart', {{
   autoSize: true,
   layout: {{ background: {{ color: '#0b0e14' }}, textColor: '#9ba3af', fontFamily: 'system-ui, sans-serif', fontSize: 12 }},
@@ -926,6 +964,114 @@ var mk = null, selSym = null, selBo = null, selKey = null, selTf = '5m', selOptT
     focusRange = null, symRequestSeq = 0, optRequestSeq = 0;
 function escHtml(v) {{
   return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}}
+function cellNum(v, dec, money, signed) {{
+  if (v == null) return '—';
+  var n = Number(v);
+  if (!isFinite(n)) return '—';
+  if (money) return (n < 0 ? '-' : (signed ? '+' : '')) + '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN');
+  return (signed && n > 0 ? '+' : '') + n.toFixed(dec);
+}}
+function showDateEmpty(date) {{
+  archiveData = null;
+  document.querySelectorAll('tbody.monitor-rows').forEach(t => t.innerHTML = '');
+  document.getElementById('telegram-rows').innerHTML = '<tr class="group"><td colspan="17">No archived trades for ' + escHtml(date) + '</td></tr>';
+  document.getElementById('pane-count').textContent = 'No archived trades for ' + date;
+  document.getElementById('prem-line').textContent = 'No archived trades for ' + date;
+  applyFilters();
+  loadOptionChart(null, null, null);
+}}
+function renderArchivedRows(sigs, date) {{
+  var live = [], closed = [];
+  (sigs || []).slice().reverse().forEach(function(s) {{
+    var p = s.premium || {{}}, o = s.option || {{}};
+    var isLive = s.status === 'LIVE', st = isLive ? 'LIVE' : 'CLOSED';
+    var tf = s.tf || '1m', kind = s.kind || '';
+    var grade = setupMap[String(s.grade || '').toUpperCase()] || s.grade || '';
+    var tIst = String(s.t_breakout || '').slice(11, 16);
+    var label = s.symbol + ' ' + tf + ' · ' + kind + ' ' + grade + ' · ' + tIst;
+    var rowKey = s.symbol + '|' + tf + '|' + kind + '|' + s.t_breakout;
+    var pts = isLive ? (s.live_pts || 0) : (s.realized_pts || 0);
+    var ep = p.entry || {{}}, xp = p.exit || {{}};
+    var a = 'data-symbol="' + escHtml(s.symbol) + '" data-tf="' + escHtml(tf) + '" data-kind="' + escHtml(kind) + '" '
+      + 'data-key="' + escHtml(rowKey) + '" data-breakout="' + escHtml(s.t_breakout) + '" '
+      + 'data-status="' + st + '" data-label="' + escHtml(label) + '" '
+      + 'data-option="' + escHtml(o.type + ' ' + Number(o.strike).toFixed(0) + ' · lot ' + (o.lot || '—')) + '" '
+      + 'data-pts="' + Number(pts).toFixed(1) + '" data-r="' + (s.r_mult != null ? Number(s.r_mult).toFixed(2) : '') + '" '
+      + 'data-entry-ask="' + (ep.ask != null ? n2(ep.ask) : '') + '" '
+      + 'data-entry-ts="' + (ep.ts_ist ? shortIst(ep.ts_ist) : '') + '" data-entry-ts-ist="' + escHtml(ep.ts_ist || '') + '" '
+      + 'data-exit-bid="' + (xp.fill != null ? n2(xp.fill) : '') + '" '
+      + 'data-exit-bid-ts="' + (xp.ts_ist ? shortIst(xp.ts_ist) : '') + '" data-exit-ts-ist="' + escHtml(xp.ts_ist || p.best_bid_ts_ist || '') + '" '
+      + 'data-best-bid="' + (p.best_bid != null ? n2(p.best_bid) : '') + '" '
+      + 'data-real-net="' + (p.real_net_rs != null ? rs0(p.real_net_rs) : '') + '" '
+      + 'data-entry-ltp="' + (p.entry_ltp != null ? n2(p.entry_ltp) : '') + '" '
+      + 'data-exit-ltp="' + (p.exit_ltp != null ? n2(p.exit_ltp) : '') + '" '
+      + 'data-entry-ltp-ts-ist="' + escHtml(p.ltp_entry_ts_ist || '') + '" '
+      + 'data-exit-ltp-ts-ist="' + escHtml(p.ltp_exit_ts_ist || '') + '" '
+      + 'data-ltp-net-rs="' + (p.ltp_net_rs != null ? rs0(p.ltp_net_rs) : '') + '" '
+      + 'data-ltp-roi-pct="' + (p.ltp_roi_pct != null ? roiS(p.ltp_roi_pct) : '') + '" '
+      + 'data-ltp-gross-rs="' + (p.ltp_gross_rs != null ? rs0(p.ltp_gross_rs) : '') + '" '
+      + 'data-ltp-costs-rs="' + (p.ltp_costs_rs != null ? n2(p.ltp_costs_rs) : '') + '" '
+      + 'data-premium="' + escHtml(p.label || 'REAL PREMIUM UNAVAILABLE') + '"';
+    var pc = Number(pts) >= 0 ? '#4ade80' : '#fb7185';
+    var nc = p.real_net_rs != null ? (Number(p.real_net_rs) >= 0 ? '#4ade80' : '#fb7185') : '#9ba3af';
+    var row = '<tr class="card ' + (isLive ? 'is-live' : 'is-closed') + '" ' + a
+      + ' title="' + escHtml(s.exit_reason || '') + '" onclick="selectTrade(&quot;' + escHtml(s.symbol)
+      + '&quot;,&quot;' + escHtml(tf) + '&quot;,&quot;' + escHtml(kind)
+      + '&quot;,&quot;' + escHtml(s.t_breakout) + '&quot;,this)">'
+      + '<td class="c"><span class=\\'badge ' + (isLive ? 'live' : 'closed') + '\\'>' + st + '</span></td>'
+      + '<td class="t">' + escHtml(tIst) + '</td>'
+      + '<td>' + escHtml(s.symbol + ' ' + tf) + '</td>'
+      + '<td>' + escHtml(kind + ' · ' + grade) + '</td>'
+      + '<td>' + escHtml(o.type + ' ' + Number(o.strike).toFixed(0)) + '</td>'
+      + '<td class="n">' + n2(s.spot) + '</td>'
+      + '<td class="n stop">' + n2(s.stop) + '</td>'
+      + '<td class="n">' + n2(s.target) + '</td>'
+      + '<td class="n">' + n2(isLive ? s.spot_now : s.exit_price) + '</td>'
+      + '<td class="n" style="color:' + pc + '">' + (Number(pts) >= 0 ? '+' : '') + Number(pts).toFixed(1) + '</td>'
+      + '<td class="n" style="color:' + pc + '">' + (s.r_mult != null ? Number(s.r_mult).toFixed(2) : '—') + '</td>'
+      + '<td class="n">' + rs0(p.margin_used_rs) + '</td>'
+      + '<td class="n">' + rs0(p.costs_rs) + '</td>'
+      + '<td class="n">' + rs0(p.gross_rs) + '</td>'
+      + '<td class="n" style="color:' + nc + '" title="' + escHtml(p.label || '') + '">' + rs0(p.real_net_rs) + '</td>'
+      + '<td class="n" style="color:' + nc + '">' + roiS(p.roi_pct) + '</td>'
+      + '<td class="n">' + rs0(p.ltp_net_rs) + '</td></tr>';
+    (isLive ? live : closed).push(row);
+  }});
+  var tb = document.querySelectorAll('tbody.monitor-rows');
+  if (tb[0]) tb[0].innerHTML = '<tr class="group"><td colspan="17">LIVE · ' + live.length + '</td></tr>' + live.join('');
+  if (tb[1]) tb[1].innerHTML = '<tr class="group"><td colspan="17">CLOSED · ' + closed.length + '</td></tr>' + closed.join('');
+}}
+function loadDate() {{
+  var date = document.getElementById('date-picker').value;
+  if (!date) return;
+  selBo = null; selKey = null; focusRange = null; lastOptSelection = null;
+  document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
+  loadOptionChart(null, null, null);
+  if (date === todayIso) {{ location.reload(); return; }}
+  fetch('history/index.json').then(r => r.ok ? r.json() : {{ dates: [] }}).then(function(idx) {{
+    var dates = Array.isArray(idx) ? idx : (idx.dates || []);
+    if (dates.indexOf(date) < 0) {{ showDateEmpty(date); return; }}
+    var base = 'history/' + date + '/';
+    return Promise.all([
+      fetch(base + 'signals.json').then(r => r.ok ? r.json() : null),
+      fetch(base + 'option_quotes.json').then(r => r.ok ? r.json() : null),
+      fetch(base + 'telegram_alerts.json').then(r => r.ok ? r.json() : null),
+      fetch(base + 'NIFTY.json').then(r => r.ok ? r.json() : null),
+      fetch(base + 'SENSEX.json').then(r => r.ok ? r.json() : null)
+    ]).then(function(res) {{
+      if (!res[0] || !res[3] || !res[4]) {{ showDateEmpty(date); return; }}
+      archiveData = {{ signals: res[0].signals || [], optionQuotes: res[1],
+                       telegram: res[2], candles: {{ NIFTY: res[3], SENSEX: res[4] }}, date: date }};
+      renderArchivedRows(archiveData.signals, date);
+      telegramAlerts = res[2];
+      if (ledgerSrc === 'telegram') renderTelegramRows(res[2] || {{ alerts: [] }});
+      document.getElementById('pane-count').textContent = archiveData.signals.length + ' TRADES · ' + date;
+      document.getElementById('prem-line').textContent = 'Archived session ' + date + ' · real V3 / chain accounting';
+      applyFilters();
+      loadSym(selSym || defaultSym);
+    }});
+  }}).catch(() => showDateEmpty(date));
 }}
 function rowMatchesFilter(tr, tf, sym, st) {{
   var d = tr.dataset;
@@ -1344,10 +1490,13 @@ function loadOptionChart(sym, option, prem, focusOverride) {{
   var ik = ((prem && prem.entry && prem.entry.instrument_key) || (o && o.instrument_key) || '');
   var baseKey = sym + '|' + o.type + '|' + Number(o.strike);
   var keys = ik ? [baseKey + '|' + ik, baseKey] : [baseKey];
-  fetch('live_data/option_quotes.json').then(function(r) {{
-    if (!r.ok) throw new Error('feed');
-    return r.json();
-  }}).then(d => {{
+  var quotePromise = (archiveData && archiveData.optionQuotes)
+    ? Promise.resolve(archiveData.optionQuotes)
+    : fetch('live_data/option_quotes.json').then(function(r) {{
+        if (!r.ok) throw new Error('feed');
+        return r.json();
+      }});
+  quotePromise.then(d => {{
     if (req !== optRequestSeq) return;
     var series = d.series || {{}}, pts = [];
     for (var ki = 0; ki < keys.length; ki++) {{
@@ -1427,40 +1576,47 @@ function clearTrade() {{
   loadSym(selSym || defaultSym);
   loadOptionChart(selSym || defaultSym, null, null);
 }}
+function applySymData(sym, wantTf, wantBo, wantKey, afterFocus, d) {{
+  var candles = wantTf === '5m' ? d.candles : (d['candles_' + wantTf] || d.candles);
+  var sigs = (wantTf === '5m' ? d.signals : (d['signals_' + wantTf] || d.signals)) || [];
+  series.setData(candles);
+  var match = sigs.find(x => (x.symbol + '|' + (x.tf || '1m') + '|' + x.kind + '|' + x.t_breakout) === wantKey)
+           || (wantBo ? sigs.find(x => x.t_breakout === wantBo) : null);
+  selBo = match ? wantBo : null;
+  selKey = match ? wantKey : null;
+  var n = candles ? candles.length : 1;
+  if (!match && wantBo) {{
+    var wt = istTsToEpoch(wantBo);
+    focusRange = wt ? {{ entry: wt, exit: wt, key: 'watch|' + wantBo }} : null;
+  }}
+  var markers = match ? (match.markers || []) : [];
+  if (mk) mk.setMarkers(markers); else mk = LightweightCharts.createSeriesMarkers(series, markers);
+  if (match && wantKey) {{
+    // Focus strictly from underlying trade entry_t / exit_t, not option fill timestamps.
+    focusRange = {{
+      entry: match.entry_t ? istTsToEpoch(match.entry_t) : null,
+      exit: match.exit_t ? istTsToEpoch(match.exit_t) : (n ? candles[n - 1].time : null),
+      key: wantKey
+    }};
+  }}
+  var range = focusRange ? focusLogicalRange(candles, focusRange.entry, focusRange.exit) : null;
+  if (range) chart.timeScale().setVisibleLogicalRange(range);
+  else chart.timeScale().fitContent();
+  if (afterFocus) afterFocus(focusRange);
+}}
 function loadSym(sym, boOverride, keyOverride, afterFocus) {{
   ++symRequestSeq;
-  var req = symRequestSeq, wantSym = sym, wantTf = selTf;
+  var req = symRequestSeq, wantTf = selTf;
   var wantBo = boOverride !== undefined ? boOverride : selBo;
   var wantKey = keyOverride !== undefined ? keyOverride : selKey;
   selSym = sym; syncSymButtons(sym);
+  if (archiveData && archiveData.candles && archiveData.candles[sym]) {{
+    applySymData(sym, wantTf, wantBo, wantKey, afterFocus, archiveData.candles[sym]);
+    return;
+  }}
   fetch('live_data/' + sym + '.json').then(r => r.json()).then(d => {{
     if (req !== symRequestSeq) return;
-    var candles = wantTf === '5m' ? d.candles : (d['candles_' + wantTf] || d.candles);
-    var sigs = (wantTf === '5m' ? d.signals : (d['signals_' + wantTf] || d.signals)) || [];
-    series.setData(candles);
-    var match = sigs.find(x => (x.symbol + '|' + (x.tf || '1m') + '|' + x.kind + '|' + x.t_breakout) === wantKey)
-             || (wantBo ? sigs.find(x => x.t_breakout === wantBo) : null);
-    selBo = match ? wantBo : null;
-    selKey = match ? wantKey : null;
-    var n = candles ? candles.length : 1;
-    if (!match && boOverride) {{
-      var wt = istTsToEpoch(boOverride);
-      focusRange = wt ? {{ entry: wt, exit: wt, key: 'watch|' + boOverride }} : null;
-    }}
-    var markers = match ? (match.markers || []) : [];
-    if (mk) mk.setMarkers(markers); else mk = LightweightCharts.createSeriesMarkers(series, markers);
-    if (match && wantKey) {{
-      // Focus strictly from underlying trade entry_t / exit_t, not option fill timestamps.
-      focusRange = {{
-        entry: match.entry_t ? istTsToEpoch(match.entry_t) : null,
-        exit: match.exit_t ? istTsToEpoch(match.exit_t) : (n ? candles[n - 1].time : null),
-        key: wantKey
-      }};
-    }}
-    var range = focusRange ? focusLogicalRange(candles, focusRange.entry, focusRange.exit) : null;
-    if (range) chart.timeScale().setVisibleLogicalRange(range);
-    else chart.timeScale().fitContent();
-    if (afterFocus) afterFocus(focusRange);
+    applySymData(sym, wantTf, wantBo, wantKey, afterFocus, d);
   }}).catch(() => {{ if (req === symRequestSeq) chart.timeScale().fitContent(); }});
 }}
 applyFilters();
@@ -2218,6 +2374,13 @@ def main():
                                         'signals': signals}, indent=2, default=str))
         export_telegram_alerts(signals)
         render_html(signals, status, charts)
+        if (DATA_DIR == HERE / 'live_data' and os.getenv('CI_MODE') != '1'
+                and now.time() >= pd.Timestamp('15:30').time() and today not in _archived_dates):
+            try:
+                archive_session(today)
+                _archived_dates.add(today)
+            except Exception as exc:
+                logger.warning("session archive failed for %s: %s", today, type(exc).__name__)
         if args.once:
             print('updated', HTML_OUT, 'signals=', len(signals), 'feed=', status['feed'])
             return
