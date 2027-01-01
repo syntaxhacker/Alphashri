@@ -322,8 +322,14 @@ def load_telegram_alerts(
                 rec["decision_ts"] = decision_ts
                 if since_iso and decision_ts < since_iso:
                     continue
-                if until_iso and decision_ts > until_iso:
-                    continue
+                if until_iso:
+                    if decision_ts > until_iso:
+                        continue
+                    if any(
+                        rec.get(field) and rec[field] > until_iso
+                        for field in ("alert_ts_ist", "telegram_sent_ts_ist")
+                    ):
+                        continue
 
                 key = (
                     symbol,

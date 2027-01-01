@@ -304,6 +304,93 @@ def test_preview_telegram_source_sensex(admin_client, monkeypatch):
     _assert_1to2_levels(data["levels"])
 
 
+def test_preview_telegram_as_of_excludes_future_hits(admin_client, monkeypatch):
+    import api.admin_pattern_params as mod
+
+    as_of = "2026-12-31T09:30:30+05:30"
+    alerts = [
+        {
+            "symbol": "NIFTY", "tf": "1m", "kind": "W", "grade": grade,
+            "decision_ts": decision, "alert_ts_ist": alert_ts,
+            "telegram_sent_ts_ist": sent_ts,
+            "quality": {"neck": 100.5, "conf_close": 100.0},
+        }
+        for grade, decision, alert_ts, sent_ts in (
+            (
+                "BEFORE",
+                "2026-12-31T09:20:00+05:30",
+                "2026-12-31T09:20:09+05:30",
+                "2026-12-31T09:20:09+05:30",
+            ),
+            (
+                "FUTURE_DECISION",
+                "2026-12-31T09:31:00+05:30",
+                "2026-12-31T09:31:09+05:30",
+                "2026-12-31T09:31:09+05:30",
+            ),
+            (
+                "FUTURE_SEND",
+                "2026-12-31T09:30:00+05:30",
+                "2026-12-31T09:30:45+05:30",
+                "2026-12-31T09:30:45+05:30",
+            ),
+        )
+    ]
+    captured = {}
+
+    def load(symbols, since=None, until=None):
+        captured.update(symbols=symbols, since=since, until=until)
+        # Exercise the preview's own causal guard independently of ledger filtering.
+        return [dict(alert) for alert in alerts]
+
+    real_adapter = mod._load_telegram_wm_adapter()
+    monkeypatch.setattr(mod, "_load_telegram_wm_adapter", lambda: SimpleNamespace(
+        load_telegram_alerts=load,
+        to_preview_hits=real_adapter.to_preview_hits,
+    ))
+    dates = pd.date_range("2026-12-31 09:15", periods=30, freq="1min", tz="Asia/Kolkata")
+    frame = pd.DataFrame({
+        "open": [100.0] * 30, "high": [101.0] * 30,
+        "low": [99.0] * 30, "close": [100.0] * 30, "volume": [1000.0] * 30,
+    }, index=dates)
+    monkeypatch.setattr(mod, "_fetch_1m_candles", lambda symbol, as_of=None: (frame, "unit-test"))
+
+    resp = admin_client.post("/api/admin/pattern-params/preview", json={
+        "symbol": "NIFTY", "timeframe": "1m", "pattern_key": "wm_structure",
+        "source": "telegram", "as_of": as_of,
+    })
+
+    assert resp.status_code == 200, resp.text
+    assert captured == {"symbols": ["NIFTY"], "since": None, "until": as_of}
+    data = resp.json()
+    assert [hit["grade"] for hit in data["hits"]] == ["BEFORE"]
+    assert data["count"] == 1
+    for hit in data["hits"]:
+        assert pd.Timestamp(hit["time"]) <= pd.Timestamp(as_of)
+        assert pd.Timestamp(hit["alert_ts_ist"]) <= pd.Timestamp(as_of)
+
+
+def test_telegram_preview_chart_rejects_future_decision():
+    import api.admin_pattern_params as mod
+
+    dates = pd.date_range("2026-12-31 09:15", periods=30, freq="1min", tz="Asia/Kolkata")
+    frame = pd.DataFrame({
+        "open": [100.0] * 30, "high": [101.0] * 30,
+        "low": [99.0] * 30, "close": [100.0] * 30, "volume": [1000.0] * 30,
+    }, index=dates)
+    hits = [{
+        "symbol": "NIFTY", "tf": "1m", "kind": "W", "grade": "FUTURE",
+        "time": "2026-12-31T09:45:00+05:30", "price": 100.5, "neckline": 100.5,
+        "alert_ts_ist": "2026-12-31T09:45:09+05:30", "source": "telegram",
+    }]
+
+    chart_frame, chart_hits = mod._telegram_preview_chart(frame, hits)
+
+    assert chart_frame.index.equals(frame.index)
+    assert chart_hits == hits
+    assert "breakout" not in chart_hits[0]
+
+
 def test_preview_telegram_derives_neckline_when_absent(admin_client, monkeypatch):
     import api.admin_pattern_params as mod
 

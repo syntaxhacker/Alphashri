@@ -167,6 +167,32 @@ def test_since_until_bounds_iso_and_ist(tmp_path):
     assert adapter.load_telegram_alerts(since="02 Jan 2027", root=tmp_path) == []
 
 
+def test_until_bounds_decision_alert_and_send_timestamps(tmp_path):
+    _write_ledger(tmp_path, [
+        _alert(decision="01 Jan 2027, 2:12:00 PM IST", grade="BEFORE"),
+        _alert(decision="01 Jan 2027, 2:14:00 PM IST", grade="FUTURE_DECISION"),
+        _alert(
+            decision="01 Jan 2027, 2:13:10 PM IST",
+            alert_ts="01 Jan 2027, 2:13:45 PM IST",
+            sent_ts="01 Jan 2027, 2:13:45 PM IST",
+            grade="FUTURE_ALERT",
+        ),
+        _alert(
+            decision="01 Jan 2027, 2:13:00 PM IST",
+            alert_ts="01 Jan 2027, 2:13:09 PM IST",
+            sent_ts="01 Jan 2027, 2:13:45 PM IST",
+            grade="FUTURE_SEND",
+        ),
+    ])
+
+    rows = adapter.load_telegram_alerts(
+        until="2027-01-01T14:13:30+05:30",
+        root=tmp_path,
+    )
+
+    assert [r["grade"] for r in rows] == ["BEFORE"]
+
+
 def test_invalid_bounds_fail_closed(tmp_path):
     _write_ledger(tmp_path, [_alert()])
     for kwargs in (

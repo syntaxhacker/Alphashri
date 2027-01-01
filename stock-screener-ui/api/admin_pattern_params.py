@@ -1605,7 +1605,7 @@ def _telegram_preview_chart(
         except Exception:
             ts = pd.NaT
         neck = _safe_price(hit.get("neckline"))
-        if pd.isna(ts):
+        if pd.isna(ts) or ts > tf_frame.index[-1]:
             continue
         decision_idx = int(tf_frame.index.searchsorted(ts, side="right")) - 1
         if decision_idx < 0 or decision_idx >= len(tf_frame):
@@ -2071,8 +2071,27 @@ def preview_pattern_params(
             frame = frame[frame.index <= as_of_ts]
         tf_frame = _resample_causal(frame, spec.minutes)
         adapter = _load_telegram_wm_adapter()
-        alerts = adapter.load_telegram_alerts(symbols=[symbol], since=payload.as_of)
+        alerts = adapter.load_telegram_alerts(symbols=[symbol], until=payload.as_of)
         hits = _json_safe(adapter.to_preview_hits(alerts))
+        if as_of_ts is not None:
+            causal_hits = []
+            for hit in hits:
+                if not isinstance(hit, dict):
+                    continue
+                decision_raw = hit.get("decision_ts") or hit.get("time")
+                alert_raw = hit.get("alert_ts_ist")
+                if decision_raw is None or alert_raw is None:
+                    continue
+                try:
+                    decision_ts = pd.Timestamp(_to_ist_iso(decision_raw))
+                    alert_ts = pd.Timestamp(_to_ist_iso(alert_raw))
+                except (TypeError, ValueError):
+                    continue
+                if pd.isna(decision_ts) or pd.isna(alert_ts):
+                    continue
+                if decision_ts <= as_of_ts and alert_ts <= as_of_ts:
+                    causal_hits.append(hit)
+            hits = causal_hits
         chart_frame, chart_hits = _telegram_preview_chart(tf_frame, hits)
         return {
             "count": len(hits),
