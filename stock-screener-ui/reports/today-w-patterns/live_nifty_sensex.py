@@ -2,8 +2,8 @@
 """Standby live W/M signal monitor for NIFTY & SENSEX (1m, causal EDGE tier).
 
 Polls Upstox Analytics Token (yfinance fallback) during 09:15-15:30 IST,
-admits new breakouts only in the 09:30-14:55 IST window (LODO 6/6 validated
-guard; the 15:25 relaxation was rejected OOS in reports/today-w-patterns/cutoff-check.md),
+admits new breakouts in the 09:30-15:30 IST window (user override on
+2027-01-01; supersedes the earlier 14:55 LODO cutoff),
 runs chart_patterns.detectors.structure.enumerate_structural_patterns, and maps:
   W (bullish double bottom) -> ITM CE
   M (bearish double top)    -> ITM PE
@@ -58,9 +58,9 @@ SETUP_LABELS = {'PLATINUM': 'A+', 'GOLD': 'A', 'STANDARD': 'B', 'WEAK': 'C',
 def setup_label(grade) -> str:
     return SETUP_LABELS.get(str(grade or '').upper(), str(grade or ''))
 def vg_time_ok(ts: pd.Timestamp) -> bool:
-    """LODO 6/6 validated guard: 09:30 <= t < 14:55 IST (no opening auction or closing-hour churn)."""
+    """User-overridden window on 2027-01-01: 09:30 <= t < 15:30 IST (market close)."""
     t = ts.time()
-    return pd.Timestamp('09:30').time() <= t < pd.Timestamp('14:55').time()
+    return pd.Timestamp('09:30').time() <= t < pd.Timestamp('15:30').time()
 
 def tier(r):
     return 'APEX' if getattr(r, 'apex_confluence', False) else (
@@ -299,7 +299,10 @@ def empty_premium() -> dict:
             'margin_used_rs': None, 'costs_rs': None, 'gross_rs': None, 'roi_pct': None,
             'ltp_basis': None, 'entry_ltp': None, 'exit_ltp': None,
             'ltp_gross_rs': None, 'ltp_costs_rs': None, 'ltp_net_rs': None,
-            'ltp_roi_pct': None, 'ltp_entry_ts_ist': None, 'ltp_exit_ts_ist': None}
+            'ltp_roi_pct': None, 'ltp_entry_ts_ist': None, 'ltp_exit_ts_ist': None,
+            'exit_price_basis': None, 'best_observed_live_bid_net_rs': None,
+            'basis': None, 'label': None,
+            'ltp_entry_candle_t': None, 'ltp_exit_candle_t': None}
 
 
 def premium_exit_is_causal(s: dict, d: pd.DataFrame) -> bool:
@@ -309,6 +312,9 @@ def premium_exit_is_causal(s: dict, d: pd.DataFrame) -> bool:
         return True
     exit_ts = _parse_ts_ist(prem['exit'].get('ts_ist'))
     if exit_ts is None:
+        return False
+    trade_exit = _parse_ts_ist(s.get('exit_t'))
+    if trade_exit is not None and exit_ts > trade_exit:
         return False
     if s.get('status') != 'CLOSED' or s.get('exit_reason') not in ('STOP', 'TARGET 1R'):
         return exit_ts <= d.index[-1] + pd.Timedelta(minutes=2)
@@ -355,7 +361,10 @@ def clear_real_premium(prem: dict) -> None:
                  'roi_pct': None, 'ltp_basis': None, 'entry_ltp': None,
                  'exit_ltp': None, 'ltp_gross_rs': None, 'ltp_costs_rs': None,
                  'ltp_net_rs': None, 'ltp_roi_pct': None,
-                 'ltp_entry_ts_ist': None, 'ltp_exit_ts_ist': None})
+                 'ltp_entry_ts_ist': None, 'ltp_exit_ts_ist': None,
+                 'exit_price_basis': None, 'best_observed_live_bid_net_rs': None,
+            'basis': None, 'label': None,
+            'ltp_entry_candle_t': None, 'ltp_exit_candle_t': None})
 
 
 def update_real_premium(s: dict, quotes: dict, cost_fn) -> None:
@@ -377,6 +386,17 @@ def update_real_premium(s: dict, quotes: dict, cost_fn) -> None:
     if now_bid is None or entry_ask is None or entry_ask <= 0:
         clear_real_premium(prem)
         return
+    obs_ts = _parse_ts_ist(now_bid.get('ts_ist'))
+    entry_ts = _parse_ts_ist(entry.get('ts_ist'))
+    exit_ts = _parse_ts_ist(s.get('exit_t'))
+    if (exit_ts is not None and obs_ts is not None and obs_ts > exit_ts) or \
+       (entry_ts is not None and obs_ts is not None and obs_ts < entry_ts):
+        # Outside the causal [entry_t, exit_t] window: keep only a labelled observation.
+        clear_real_premium(prem)
+        prem['best_observed_live_bid_net_rs'] = round(
+            (float(now_bid['fill']) - entry_ask) * s['option']['lot']
+            - cost_fn(entry_ask, float(now_bid['fill']), s['option']['lot'])['total_costs'], 1)
+        return
     best = max(_num(prem.get('best_bid')) or 0.0, float(now_bid['fill']))
     prem['best_bid'] = round(best, 2)
     if best == float(now_bid['fill']):
@@ -395,7 +415,9 @@ def update_real_premium(s: dict, quotes: dict, cost_fn) -> None:
     prem['gross_rs'] = gross
     prem['costs_rs'] = costs
     prem['real_net_rs'] = net
-    prem['roi_pct'] = round(net / margin * 100, 2) if margin > 0 else None
+    prem['roi_pct'] = round(net / margin * 100, 2)
+    prem['basis'] = 'upstox_chain_bid_ask'
+    prem['label'] = 'REAL CHAIN BID/ASK' if margin > 0 else None
 
 CHART_DIR = HERE / 'live_charts'
 CHART_DIR.mkdir(exist_ok=True)
@@ -469,11 +491,16 @@ def apply_fill_levels(s: dict, frame: pd.DataFrame, entry_idx: int) -> None:
     r = 0.5 * depth
     s.pop('partial', None)
     s.pop('runner', None)
+    prev_opt = s.get('option') if isinstance(s.get('option'), dict) else {}
+    opt = itm_option(s['symbol'], sig_spot, s['kind'])
+    for k in ('instrument_key', 'expiry', 'trading_symbol'):
+        if prev_opt.get(k):
+            opt[k] = prev_opt[k]
     s.update(spot=sig_spot, entry_idx=entry_idx,
              entry_t=frame.index[entry_idx].isoformat(),
              stop=sig_spot - dirn * r,
              target=sig_spot + dirn * 2 * r,
-             option=itm_option(s['symbol'], sig_spot, s['kind']))
+             option=opt)
 
 def classify_signal(s: dict, d: pd.DataFrame) -> None:
     """Realized outcome under full-size 1:2: stop = -0.5R, target = +1.0R."""
@@ -561,17 +588,20 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
 
     def premium_of(s: dict) -> tuple[str, str, str]:
         prem = s.get('premium') if isinstance(s.get('premium'), dict) else None
-        entry_p = prem.get('entry') if prem else None
-        exit_p = prem.get('exit') if prem else None
+        entry_p = prem.get('entry') if isinstance(prem, dict) else None
+        exit_p = prem.get('exit') if isinstance(prem, dict) else None
+        has_chain = bool(entry_p and entry_p.get('ask') is not None and exit_p)
         ba = (f"real bid/ask ₹{entry_p['bid']:.2f}/{entry_p['ask']:.2f}"
-              if entry_p and entry_p.get('bid') is not None and entry_p.get('ask') is not None
-              else "real bid/ask unavailable")
-        if (prem and prem.get('real_net_rs') is not None and entry_p
-                and entry_p.get('ask') is not None and exit_p):
+              if has_chain and entry_p.get('bid') is not None else "V3 OPTION OHLC (not bid/ask fill)")
+        if prem and prem.get('real_net_rs') is not None:
             real = signed_rs(prem['real_net_rs'])
             rcol = UP if prem['real_net_rs'] >= 0 else DOWN
-            head = (f"REAL PREMIUM · {ba} · entry ask ₹{entry_p['ask']:.2f}"
-                    f" → exit bid ₹{exit_p['fill']:.2f} · margin {fmt_rs(prem.get('margin_used_rs'))}"
+            fill_desc = (f"entry ask ₹{entry_p['ask']:.2f} → exit bid ₹{exit_p['fill']:.2f}"
+                         if has_chain else
+                         f"entry LTP ₹{prem.get('entry_ltp', 0):.2f} @{short_ts(prem.get('ltp_entry_ts_ist'))}"
+                         f" → exit LTP ₹{prem.get('exit_ltp', 0):.2f} @{short_ts(prem.get('ltp_exit_ts_ist'))}")
+            head = (f"REAL P&L ({ba}) · {fill_desc}"
+                    f" · margin {fmt_rs(prem.get('margin_used_rs'))}"
                     f" · costs {fmt_rs(prem.get('costs_rs'))}"
                     f" · gross {fmt_rs(prem.get('gross_rs'), signed=True)}"
                     f" · ROI {fmt_roi(prem.get('roi_pct'))}")
@@ -588,7 +618,8 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
                 f" · gross {fmt_rs(prem['ltp_gross_rs'], signed=True)}"
                 f" · costs {fmt_rs(prem['ltp_costs_rs'])}"
                 f" · net {fmt_rs(prem['ltp_net_rs'], signed=True)}"
-                f" · ROI {fmt_roi(prem['ltp_roi_pct'])} · upstox_v3_option_ohlc")
+                f" · ROI {fmt_roi(prem['ltp_roi_pct'])} · upstox_v3_option_ohlc"
+                f" · V3 OPTION OHLC (not bid/ask fill)")
 
     live_rows, closed_rows, real_nets, margins, costs_list, ltp_nets = [], [], [], [], [], []
     first_prem_plain, first_prem_html = None, None
@@ -601,8 +632,8 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
         real_rs, prem_detail, prem_html = premium_of(s)
         if real_rs != 'n/a':
             real_nets.append(s['premium']['real_net_rs'])
-            margins.append(s['premium'].get('margin_used_rs') or 0.0)
-            costs_list.append(s['premium'].get('costs_rs') or 0.0)
+            margins.append(s['premium'].get('margin_used_rs'))
+            costs_list.append(s['premium'].get('costs_rs'))
             rcol = UP if s['premium']['real_net_rs'] >= 0 else DOWN
             rcol_attr = f' style="color:{rcol}"'
             real_cell = f'<span style="color:{rcol}">{real_rs}</span>'
@@ -660,18 +691,20 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
             f'data-ltp-detail="{esc(ltp_note)}" '
             f'data-entry-ltp="{esc(rs_2(prem.get("entry_ltp")) if is_ltp else "")}" '
             f'data-exit-ltp="{esc(rs_2(prem.get("exit_ltp")) if is_ltp else "")}" '
-            f'data-entry-ltp-ts-ist="{esc(short_ts(prem.get("ltp_entry_ts_ist")) if is_ltp else "")}" '
-            f'data-exit-ltp-ts-ist="{esc(short_ts(prem.get("ltp_exit_ts_ist")) if is_ltp else "")}" '
+            f'data-entry-ltp-ts-ist="{esc(prem.get("ltp_entry_ts_ist") or "") if is_ltp else ""}" '
+            f'data-exit-ltp-ts-ist="{esc(prem.get("ltp_exit_ts_ist") or "") if is_ltp else ""}" '
             f'data-ltp-net-rs="{esc(fmt_rs(prem.get("ltp_net_rs"), signed=True) if is_ltp else "")}" '
             f'data-ltp-roi-pct="{esc(fmt_roi(prem.get("ltp_roi_pct")) if is_ltp else "")}" '
             f'data-ltp-gross-rs="{esc(fmt_rs(prem.get("ltp_gross_rs"), signed=True) if is_ltp else "")}" '
             f'data-ltp-costs-rs="{esc(rs_2(prem.get("ltp_costs_rs")) if is_ltp else "")}" '
         )
+        row_key = esc(f'{s["symbol"]}|{tf}|{kind}|{bo}')
         row = (
             f'<tr class="card {"is-live" if is_live else "is-closed"}" data-symbol="{sym}" '
+            f'data-tf="{tf}" data-kind="{kind}" data-key="{row_key}" '
             f'data-breakout="{bo}" data-status="{state}" data-label="{esc(label)}" '
             f'{prem_attrs}data-premium="{esc(prem_detail)}" title="{esc(note)}" '
-            f"onclick=\"selectTrade('{sym}','{bo}',this)\">"
+            f"onclick=\"selectTrade('{sym}','{tf}','{kind}','{bo}',this)\">"
             f'<td class="c">{badge}</td>'
             f'<td class="t">{t_ist}</td>'
             f'<td>{sym} {tf}</td>'
@@ -693,15 +726,18 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
         )
         (live_rows if is_live else closed_rows).append(row)
 
-    ltp_agg = (f' · V3 LTP NET <b style="color:{UP if sum(ltp_nets) >= 0 else DOWN}">'
+    ltp_agg = (f' · V3 LTP NET (bar-close marks) <b style="color:{UP if sum(ltp_nets) >= 0 else DOWN}">'
                f'{fmt_rs(sum(ltp_nets), signed=True)}</b> · {len(ltp_nets)} LTP')
     if real_nets:
         real_sum = sum(real_nets)
-        real_agg = (f'REAL NET <b style="color:{UP if real_sum >= 0 else DOWN}">'
-                    f'{signed_rs(real_sum)}</b> · MARGIN ₹{sum(margins):,.0f}'
-                    f' · COSTS ₹{sum(costs_list):,.0f} · {len(real_nets)} TRADES' + ltp_agg)
+        m_sum = sum(x for x in margins if x is not None)
+        c_sum = sum(x for x in costs_list if x is not None)
+        real_agg = ('REAL P&L (V3 OHLC) <b style="color:{col}">{val}</b> · MARGIN ₹{m:,.0f}'
+                    ' · COSTS ₹{c:,.0f} · {n} TRADES' + ltp_agg).format(
+                        col=UP if real_sum >= 0 else DOWN, val=signed_rs(real_sum),
+                        m=m_sum, c=c_sum, n=len(real_nets))
     else:
-        real_agg = 'REAL NET n/a · MARGIN n/a · COSTS n/a · 0 TRADES' + ltp_agg
+        real_agg = 'REAL NET n/a · MARGIN n/a · COSTS n/a · 0 QUOTE ROWS' + ltp_agg
     base_plain = first_prem_plain or 'REAL PREMIUM · real bid/ask unavailable · real premium unavailable'
     base_prem = first_prem_html or base_plain
     now = datetime.now(IST)
@@ -722,12 +758,12 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
 html,body{height:100%}
 body{margin:0;background:#0b0e14;color:#e8e8e8;font:12px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-variant-numeric:tabular-nums;overflow:hidden}
 .app{display:flex;flex-direction:column;height:100vh}
-.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:44px;padding:0 16px;background:#13161c;border-bottom:1px solid #2c313b;flex:0 0 auto}
-.brand{display:flex;align-items:center;gap:12px;white-space:nowrap}
-.title{font-size:14px;font-weight:650;letter-spacing:.2px;color:#e8e8e8}
-.tag{font-size:12px;color:#9ba3af;border-left:1px solid #2c313b;padding-left:12px}
-.meta{display:flex;align-items:center;white-space:nowrap}
-.kv{display:flex;align-items:center;gap:6px;padding:0 12px;border-left:1px solid #2c313b;color:#9ba3af}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:0 12px;background:#13161c;border-bottom:1px solid #2c313b;flex:0 0 auto;overflow:hidden}
+.brand{display:flex;align-items:center;gap:8px;white-space:nowrap;min-width:0}
+.title{font-size:13px;font-weight:650;letter-spacing:.2px;color:#e8e8e8}
+.tag{font-size:12px;color:#9ba3af;border-left:1px solid #2c313b;padding-left:8px}
+.meta{display:flex;align-items:center;white-space:nowrap;min-width:0;overflow:hidden}
+.kv{display:flex;align-items:center;gap:4px;padding:0 8px;border-left:1px solid #2c313b;color:#9ba3af}
 .kv:first-child{border-left:0;padding-left:0}
 .kv b{font-weight:600;color:#e8e8e8}
 .dot{display:inline-block;width:6px;height:6px;border-radius:2px;background:#4ade80}
@@ -736,19 +772,19 @@ body{margin:0;background:#0b0e14;color:#e8e8e8;font:12px/1.4 system-ui,-apple-sy
 .pane{display:flex;flex-direction:column;min-height:0;min-width:0}
 .pane-chart{flex:0 0 36%;background:#0b0e14}
 .pane-ledger{flex:1 1 64%;background:#0b0e14;border-left:1px solid #2c313b}
-.pane-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;padding:0 16px;border-bottom:1px solid #2c313b;background:#13161c;flex:0 0 auto}
+.pane-hd{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:40px;padding:0 10px;border-bottom:1px solid #2c313b;background:#13161c;flex:0 0 auto;min-width:0;overflow:hidden}
 .pane-title{font-size:12px;font-weight:650;letter-spacing:.6px;color:#e8e8e8}
-.hd-info{font-size:12px;color:#9ba3af;display:flex;align-items:center;gap:12px;white-space:nowrap}
+.hd-info{font-size:12px;color:#9ba3af;display:flex;align-items:center;gap:6px;white-space:nowrap;min-width:0}
 .seg{display:flex;align-items:center}
 button{font-family:inherit;font-size:12px;line-height:1.4;color:#c9d0d9;background:transparent;border:1px solid #2c313b;border-radius:4px;padding:4px 10px;cursor:pointer}
 button:hover{color:#e8e8e8;background:#1f242d}
 button.sym{border-radius:0;border-right:0}
 button.sym:first-child{border-radius:4px 0 0 4px}
 button.sym:last-child{border-radius:0 4px 4px 0;border-right:1px solid #2c313b}
-button.sym.active,button.tf.active,button.src.active{background:#1f242d;color:#e8e8e8;border-bottom:2px solid #38bdf8}
-button.tf,button.src{border-radius:0;border-right:0;padding:4px 8px}
-button.tf:first-child,button.src:first-child{border-radius:4px 0 0 4px}
-button.tf:last-child,button.src:last-child{border-radius:0 4px 4px 0;border-right:1px solid #2c313b}
+button.sym.active,button.tf.active,button.otf.active,button.src.active{background:#1f242d;color:#e8e8e8;border-bottom:2px solid #38bdf8}
+button.tf,button.otf,button.src{border-radius:0;border-right:0;padding:4px 5px}
+button.tf:first-child,button.otf:first-child,button.src:first-child{border-radius:4px 0 0 4px}
+button.tf:last-child,button.otf:last-child,button.src:last-child{border-radius:0 4px 4px 0;border-right:1px solid #2c313b}
 button.clr{padding:4px 8px}
 .source-badge{color:#38bdf8;border-left:1px solid #2c313b;padding-left:12px}
 a{color:#38bdf8;text-decoration:none}
@@ -757,11 +793,16 @@ a:hover{text-decoration:underline}
 .sw{display:inline-block;width:8px;height:8px;border-radius:2px}
 .chart-meta{display:flex;justify-content:space-between;gap:8px;padding:8px 16px;border-bottom:1px solid #2c313b;color:#9ba3af;font-size:12px;flex:0 0 auto}
 #lc-chart{flex:1 1 auto;min-height:110px;width:100%}
-.opt-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 16px;border-top:1px solid #2c313b;border-bottom:1px solid #1e232c;background:#13161c;color:#e8e8e8;font-size:12px;flex:0 0 auto;white-space:nowrap}
+.opt-hd{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 10px;border-top:1px solid #2c313b;border-bottom:1px solid #1e232c;background:#13161c;color:#e8e8e8;font-size:12px;flex:0 0 auto;white-space:nowrap;overflow:hidden}
+#opt-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.opt-hd .hd-info{flex:0 0 auto}
 #lc-option{height:160px;flex:0 0 160px;width:100%}
 .opt-empty{padding:8px 16px;border-top:1px solid #1e232c;background:#13161c;color:#9ba3af;font-size:12px;flex:0 0 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chart-foot{padding:8px 16px;border-top:1px solid #2c313b;color:#9ba3af;font-size:12px;flex:0 0 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.table-wrap{flex:1 1 auto;min-height:0;overflow:auto}
+.table-wrap{flex:1 1 auto;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#38bdf8 #13161c}
+.table-wrap::-webkit-scrollbar{height:10px;width:10px}
+.table-wrap::-webkit-scrollbar-track{background:#13161c}
+.table-wrap::-webkit-scrollbar-thumb{background:#38bdf8;border-radius:4px}
 table.ledger{border-collapse:collapse;width:100%;min-width:1420px;font-size:12px}
 table.ledger thead th{position:sticky;top:0;z-index:2;background:#13161c;color:#9ba3af;font-weight:600;font-size:12px;text-align:left;padding:8px;border-bottom:1px solid #2c313b;white-space:nowrap}
 table.ledger td{padding:8px;white-space:nowrap;border-bottom:1px solid #1e232c;color:#e8e8e8}
@@ -778,7 +819,7 @@ td.stop{color:#fb7185}
 .badge{display:inline-block;font-size:12px;font-weight:600;line-height:16px;padding:1px 6px;border-radius:4px;letter-spacing:.3px}
 .badge.live{color:#38bdf8;background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.35)}
 .badge.closed{color:#c9d0d9;background:#1f242d;border:1px solid #2c313b}
-.ledger-foot{flex:0 0 auto;padding:8px 16px;border-top:1px solid #2c313b;background:#13161c;color:#9ba3af;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ledger-foot{flex:0 0 auto;padding:8px 12px;border-top:1px solid #2c313b;background:#13161c;color:#9ba3af;font-size:12px;white-space:normal;word-break:break-word;max-height:48px;overflow:auto}
 '''
     HTML_OUT.write_text(f'''<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="60"><title>NIFTY / SENSEX W/M — trade terminal</title>
 <style>{css}</style></head><body>
@@ -799,17 +840,17 @@ td.stop{color:#fb7185}
         <button class="sym" data-sym="NIFTY" onclick="loadSym('NIFTY')">NIFTY</button>
         <button class="sym" data-sym="SENSEX" onclick="loadSym('SENSEX')">SENSEX</button>
       </div>
-      <div class="hd-info"><span class="seg"><button class="tf" onclick="setTf('1m')">1m</button><button class="tf active" onclick="setTf('5m')">5m</button></span><span class="legend"><i class="sw" style="background:#4ade80"></i>UP <i class="sw" style="background:#fb7185"></i>DOWN <i class="sw" style="background:#38bdf8"></i>ENTRY <i class="sw" style="background:#fb7185"></i>STOP</span><button class="clr" onclick="clearTrade()">ALL MARKERS</button></div>
+      <div class="hd-info"><span class="seg"><button class="tf" onclick="setTf('1m')">1m</button><button class="tf active" onclick="setTf('5m')">5m</button><button class="tf" onclick="setTf('15m')">15m</button><button class="tf" onclick="setTf('30m')">30m</button></span><span class="legend"><i class="sw" style="background:#4ade80"></i><i class="sw" style="background:#fb7185"></i><i class="sw" style="background:#38bdf8"></i></span><button class="clr" onclick="clearTrade()">CLEAR</button></div>
     </div>
     <div class="chart-meta"><span id="sel-label">ALL TRADES · latest signal markers</span><span><span id="tf-label">5m</span> CANDLES · IST · LIVE / CLOSED MARKERS</span></div>
     <div id="lc-chart"></div>
-    <div class="opt-hd"><span id="opt-title">REAL OPTION PREMIUM · CE / PE · IST</span><span class="muted">BID / ASK · REAL CHAIN QUOTES ONLY</span></div>
+    <div class="opt-hd"><span id="opt-title">REAL OPTION PREMIUM · CE / PE · IST</span><div class="hd-info"><span class="seg"><button class="otf" onclick="setOptTf('1m')">1m</button><button class="otf active" onclick="setOptTf('5m')">5m</button><button class="otf" onclick="setOptTf('15m')">15m</button></span><span id="opt-provenance" class="muted">V3 OHLC · NOT BID/ASK</span></div></div>
     <div id="lc-option"></div>
-    <div id="opt-empty" class="opt-empty">No recorded chain quotes for this strike — real option quote recording started today</div>
+    <div id="opt-empty" class="opt-empty">Select a ledger row to view real option OHLC candles.</div>
     <div class="chart-foot">CLICK A LEDGER ROW TO ISOLATE ITS ENTRY / EXIT MARKERS · REFRESHES 60S</div>
   </section>
   <section class="pane pane-ledger">
-    <div class="pane-hd"><span class="pane-title">TRADE LEDGER</span><div class="hd-info"><span class="seg"><button class="src active" onclick="setLedgerSource('monitor')">Monitor</button><button class="src" onclick="setLedgerSource('telegram')">Telegram alerts</button></span><span id="source-badge" class="source-badge">Source: monitor</span><span>{len(signals)} TRADES · {len(live_rows)} LIVE / {len(closed_rows)} CLOSED · CLICK ROW TO FILTER CHART</span></div></div>
+    <div class="pane-hd"><span class="pane-title">TRADE LEDGER</span><div class="hd-info"><span class="seg"><button class="src active" onclick="setLedgerSource('monitor')">Monitor</button><button class="src" onclick="setLedgerSource('telegram')">Telegram alerts</button></span><span id="source-badge" class="source-badge">Source: monitor</span><span id="pane-count">{len(signals)} TRADES · {len(live_rows)} LIVE / {len(closed_rows)} CLOSED · SCROLL →</span></div></div>
     <div class="table-wrap">
       <table class="ledger">
         <thead><tr>
@@ -830,31 +871,39 @@ td.stop{color:#fb7185}
 <script>
 var basePrem = {json.dumps(base_plain, ensure_ascii=False)};
 var defaultSym = '{default_sym}';
+var monitorCountText = '{len(signals)} TRADES · {len(live_rows)} LIVE / {len(closed_rows)} CLOSED · SCROLL →';
 var chart = LightweightCharts.createChart('lc-chart', {{
   autoSize: true,
   layout: {{ background: {{ color: '#0b0e14' }}, textColor: '#9ba3af', fontFamily: 'system-ui, sans-serif', fontSize: 12 }},
   grid: {{ vertLines: {{ color: '#1e232c' }}, horzLines: {{ color: '#1e232c' }} }},
   crosshair: {{ vertLine: {{ color: '#4b5563' }}, horzLine: {{ color: '#4b5563' }} }},
   rightPriceScale: {{ borderColor: '#2c313b' }},
-  timeScale: {{ borderColor: '#2c313b', timeVisible: false, secondsVisible: false, rightOffset: 16 }},
+  timeScale: {{ borderColor: '#2c313b', timeVisible: false, secondsVisible: false, rightOffset: 16,
+    tickMarkFormatter: t => new Date(t * 1000).toLocaleString('en-IN', {{ timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }}) + ' IST' }},
   localization: {{ timeFormatter: v => new Date(v * 1000).toLocaleString('en-IN', {{ timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }}) + ' IST' }}
 }});
 var series = chart.addSeries(LightweightCharts.CandlestickSeries, {{ upColor: '#4ade80', downColor: '#fb7185', borderVisible: false, wickUpColor: '#4ade80', wickDownColor: '#fb7185' }});
-var mk = null, selSym = null, selBo = null, selTf = '5m', ledgerSrc = 'monitor', telegramAlerts = null;
+var mk = null, selSym = null, selBo = null, selKey = null, selTf = '5m', selOptTf = '5m',
+    ledgerSrc = 'monitor', telegramAlerts = null, lastOptSelection = null,
+    focusRange = null, symRequestSeq = 0, optRequestSeq = 0;
 function escHtml(v) {{
   return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }}
 function setLedgerSource(src) {{
   ledgerSrc = src;
+  selBo = null; selKey = null; focusRange = null; lastOptSelection = null;
+  document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
   document.querySelectorAll('button.src').forEach(b => b.classList.toggle('active',
     (src === 'monitor' && b.textContent === 'Monitor') || (src === 'telegram' && b.textContent === 'Telegram alerts')));
   document.getElementById('source-badge').textContent = src === 'telegram' ? 'Source: telegram-wm-alerts' : 'Source: monitor';
   document.querySelectorAll('tbody.monitor-rows').forEach(t => t.style.display = src === 'monitor' ? '' : 'none');
   var tg = document.getElementById('telegram-rows');
   tg.style.display = src === 'telegram' ? '' : 'none';
+  loadOptionChart(null, null, null);
+  loadSym(selSym || defaultSym);
   if (src === 'monitor') {{
+    document.getElementById('pane-count').textContent = monitorCountText;
     document.getElementById('prem-line').textContent = basePrem;
-    loadSym(selSym || defaultSym);
     return;
   }}
   if (telegramAlerts) {{ renderTelegramRows(telegramAlerts); return; }}
@@ -873,6 +922,7 @@ function renderTelegramRows(d) {{
   var nLive = all.filter(a => a.status === 'LIVE').length;
   var nClosed = all.filter(a => a.status === 'CLOSED').length;
   var nWatch = all.length - nLive - nClosed;
+  document.getElementById('pane-count').textContent = nLive + ' LIVE / ' + nClosed + ' CLOSED / ' + nWatch + ' WATCH · SCROLL →';
   var out = '<tr class="group"><td colspan="17">Source: telegram-wm-alerts · '
     + nLive + ' LIVE / ' + nClosed + ' CLOSED / ' + nWatch + ' WATCH · ' + escHtml(d.generated_at_ist || '') + '</td></tr>';
   all.slice().reverse().forEach(function(a) {{
@@ -883,7 +933,7 @@ function renderTelegramRows(d) {{
     var st = a.status || 'WATCH', live = st === 'LIVE';
     var pre = a.pre_ref ? escHtml(a.pre_ref) : '—';
     var neck = a.neckline != null ? Number(a.neckline).toFixed(2) : null;
-    var chart = a.chart_path ? '<a href="' + escHtml(a.chart_path) + '" target="_blank">CHART</a>' : '—';
+    var chart = a.chart_path ? '<a href="' + escHtml(a.chart_path) + '" target="_blank" onclick="event.stopPropagation()">CHART</a>' : '—';
     var o = a.option || {{}}, p = (isPos && a.premium) ? a.premium : {{}};
     var ep = p.entry || {{}}, xp = p.exit || {{}};
     var pts = isPos ? (live ? a.live_pts : a.realized_pts) : null;
@@ -907,8 +957,8 @@ function renderTelegramRows(d) {{
       + 'data-real-net="' + (isPos && p.real_net_rs != null ? rs0(p.real_net_rs) : '') + '" '
       + 'data-entry-ltp="' + (isPos && p.entry_ltp != null ? n2(p.entry_ltp) : '') + '" '
       + 'data-exit-ltp="' + (isPos && p.exit_ltp != null ? n2(p.exit_ltp) : '') + '" '
-      + 'data-entry-ltp-ts-ist="' + (isPos && p.ltp_entry_ts_ist ? escHtml(String(p.ltp_entry_ts_ist).split(', ').pop()) : '') + '" '
-      + 'data-exit-ltp-ts-ist="' + (isPos && p.ltp_exit_ts_ist ? escHtml(String(p.ltp_exit_ts_ist).split(', ').pop()) : '') + '" '
+      + 'data-entry-ltp-ts-ist="' + (isPos && p.ltp_entry_ts_ist ? escHtml(p.ltp_entry_ts_ist) : '') + '" '
+      + 'data-exit-ltp-ts-ist="' + (isPos && p.ltp_exit_ts_ist ? escHtml(p.ltp_exit_ts_ist) : '') + '" '
       + 'data-ltp-net-rs="' + (isPos && p.ltp_net_rs != null ? rs0(p.ltp_net_rs) : '') + '" '
       + 'data-ltp-roi-pct="' + (isPos && p.ltp_roi_pct != null ? roiS(p.ltp_roi_pct) : '') + '" '
       + 'data-ltp-gross-rs="' + (isPos && p.ltp_gross_rs != null ? rs0(p.ltp_gross_rs) : '') + '" '
@@ -916,10 +966,12 @@ function renderTelegramRows(d) {{
       + 'data-pre-ref="' + pre + '" '
       + 'data-decision-label="' + escHtml(a.decision_label_ist || dec) + '" '
       + 'data-alert-label="' + escHtml(a.alert_label_ist || a.alert_ts_ist || 'n/a') + '"';
+    var rowKey = escHtml((a.symbol || '') + '|' + (a.tf || '1m') + '|' + (a.kind || '') + '|' + dec);
     out += '<tr class="' + (isPos ? ('card ' + (live ? 'is-live' : 'is-closed')) : 'card is-closed') + '" '
-      + 'data-symbol="' + sym + '" data-breakout="' + dec + '" data-label="' + escHtml(label) + '" '
+      + 'data-symbol="' + sym + '" data-tf="' + tf + '" data-kind="' + escHtml(a.kind || '') + '" '
+      + 'data-key="' + rowKey + '" data-breakout="' + dec + '" data-label="' + escHtml(label) + '" '
       + attrs + ' title="alert ' + escHtml(a.alert_label_ist || a.alert_ts_ist || 'n/a') + '" '
-      + 'onclick="selectTelegramRow(\\'' + sym + '\\',\\'' + dec + '\\',this)">'
+      + 'onclick="selectTelegramRow(\\'' + sym + '\\',\\'' + tf + '\\',\\'' + escHtml(a.kind || '') + '\\',\\'' + dec + '\\',this)">'
       + '<td class="c">' + badge + '</td>'
       + '<td class="t">' + escHtml(a.decision_label_ist || dec) + '</td>'
       + '<td>' + sym + ' ' + tf + '</td>'
@@ -928,7 +980,7 @@ function renderTelegramRows(d) {{
       + '<td class="n">' + (isPos && a.entry != null ? n2(a.entry) : (neck ? 'NECK ' + neck : '—')) + '</td>'
       + '<td class="n">' + (isPos ? n2(a.stop) : '—') + '</td>'
       + '<td class="n">' + (isPos ? n2(a.target) : '—') + '</td>'
-      + '<td class="n">' + (isPos ? n2(live ? a.entry : a.exit) : '—') + '</td>'
+      + '<td class="n">' + (isPos ? n2(live ? a.spot_now : a.exit) : '—') + '</td>'
       + '<td class="n">' + (isPos && pts != null ? (Number(pts) >= 0 ? '+' : '') + Number(pts).toFixed(1) : '—') + '</td>'
       + '<td class="n">' + (isPos && a.r_mult != null ? Number(a.r_mult).toFixed(2) : '—') + '</td>'
       + '<td class="n">' + (isPos ? rs0(p.margin_used_rs) : '—') + '</td>'
@@ -936,47 +988,76 @@ function renderTelegramRows(d) {{
       + '<td class="n">' + (isPos ? rs0(p.gross_rs) : '—') + '</td>'
       + '<td class="n">' + (isPos ? rs0(p.real_net_rs) : '—') + '</td>'
       + '<td class="n">' + (isPos ? roiS(p.roi_pct) : '—') + '</td>'
-      + '<td class="n">' + (isPos ? rs0(p.ltp_net_rs) : chart) + '</td></tr>';
+      + '<td class="n">' + (isPos ? rs0(p.ltp_net_rs) : '—') + '</td></tr>';
   }});
   document.getElementById('telegram-rows').innerHTML = out;
 }}
-function selectTelegramRow(sym, dec, el) {{
+function selectRow(sym, tf, kind, bo, el) {{
+  var d = el.dataset, isWatch = !d.option;
+  selSym = sym; selBo = bo;
+  selKey = sym + '|' + (tf || '1m') + '|' + (kind || '') + '|' + bo;
+  focusRange = null;
   document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
   el.classList.add('active');
-  document.getElementById('sel-label').textContent = 'TELEGRAM · ' + (el.dataset.label || dec);
-  var d = el.dataset;
-  if (d.option) {{
-    setFocusFromRow(el);
-    document.getElementById('prem-line').textContent = premLine(el);
-    loadOptionChart(sym, optionFromAttr(d.option), {{
-      entry: d.entryAsk ? {{ ask: numOfRs(d.entryAsk), ts_ist: d.entryTsIst || null }} : null,
-      exit: d.exitBid ? {{ fill: numOfRs(d.exitBid), ts_ist: d.exitTsIst || null }} : null,
-      best_bid: d.bestBid ? numOfRs(d.bestBid) : null,
-      best_bid_ts_ist: d.exitTsIst || null,
-      ltp: d.entryLtp ? {{
-        entry_ltp: d.entryLtp, exit_ltp: d.exitLtp,
-        ltp_entry_ts_ist: d.entryLtpTsIst || null,
-        ltp_exit_ts_ist: d.exitLtpTsIst || null
-      }} : null
-    }});
-  }} else {{
-    focusRange = null;
-    document.getElementById('prem-line').textContent = 'Source: telegram-wm-alerts · PRE REF ' + (d.preRef || '—')
-      + ' · decision ' + (d.decisionLabel || dec) + ' · alert ' + (d.alertLabel || 'n/a');
-    loadOptionChart(sym, null, null);
-  }}
-  loadSym(sym, dec);
+  document.getElementById('sel-label').textContent = (ledgerSrc === 'telegram' ? 'TELEGRAM · ' : 'SELECTED · ')
+    + (d.label || bo);
+  document.getElementById('prem-line').textContent = isWatch
+    ? ('Source: telegram-wm-alerts · PRE REF ' + (d.preRef || '—')
+       + ' · decision ' + (d.decisionLabel || bo) + ' · alert ' + (d.alertLabel || 'n/a'))
+    : premLine(el);
+  syncSymButtons(sym);
+  var opt = isWatch ? null : optionFromAttr(d.option);
+  var prem = isWatch ? null : telegramPremFromRow(d);
+  lastOptSelection = {{ sym: sym, option: opt, prem: prem, focus: null }};
+  setTf(tf || selTf, function(fr) {{
+    lastOptSelection.focus = fr;
+    loadOptionChart(sym, opt, prem, fr);
+  }});
+}}
+function selectTrade(sym, tf, kind, bo, el) {{ selectRow(sym, tf, kind, bo, el); }}
+function selectTelegramRow(sym, tf, kind, bo, el) {{ selectRow(sym, tf, kind, bo, el); }}
+function telegramPremFromRow(d) {{
+  return {{
+    entry: d.entryAsk ? {{ ask: numOfRs(d.entryAsk), ts_ist: d.entryTsIst || null }} : null,
+    exit: d.exitBid ? {{ fill: numOfRs(d.exitBid), ts_ist: d.exitTsIst || null }} : null,
+    best_bid: d.bestBid ? numOfRs(d.bestBid) : null,
+    best_bid_ts_ist: d.exitTsIst || null,
+    ltp: d.entryLtp ? {{
+      entry_ltp: d.entryLtp, exit_ltp: d.exitLtp,
+      ltp_entry_ts_ist: d.entryLtpTsIst || null,
+      ltp_exit_ts_ist: d.exitLtpTsIst || null
+    }} : null
+  }};
 }}
 function syncSymButtons(sym) {{
   document.querySelectorAll('button.sym').forEach(b => b.classList.toggle('active', b.dataset.sym === sym));
 }}
-function setTf(tf) {{
+function setTf(tf, afterFocus) {{
   selTf = tf;
   document.querySelectorAll('button.tf').forEach(b => {{
     if (b.textContent === tf) b.classList.add('active'); else b.classList.remove('active');
   }});
   document.getElementById('tf-label').textContent = tf;
-  loadSym(selSym || defaultSym);
+  loadSym(selSym || defaultSym, undefined, undefined, afterFocus);
+}}
+function setOptTf(tf) {{
+  selOptTf = tf;
+  document.querySelectorAll('button.otf').forEach(b => b.classList.toggle('active', b.textContent === tf));
+  if (lastOptSelection) loadOptionChart(lastOptSelection.sym, lastOptSelection.option, lastOptSelection.prem, lastOptSelection.focus);
+}}
+function bucketIstMinute(tSec, mins) {{
+  return Math.floor((tSec + 19800) / (mins * 60)) * mins * 60 - 19800;
+}}
+function aggregateOhlc(pts, mins) {{
+  if (mins <= 1) return pts.slice();
+  var buckets = {{}};
+  pts.forEach(function(p) {{
+    if (p.o == null || p.h == null || p.l == null || p.c == null) return;
+    var bt = bucketIstMinute(p.t, mins), b = buckets[bt];
+    if (!b) buckets[bt] = {{ t: bt, o: p.o, h: p.h, l: p.l, c: p.c, v: p.v || 0, instrument_key: p.instrument_key }};
+    else {{ b.h = Math.max(b.h, p.h); b.l = Math.min(b.l, p.l); b.c = p.c; b.v = (b.v || 0) + (p.v || 0); }}
+  }});
+  return Object.keys(buckets).map(k => buckets[k]).sort((a, b) => a.t - b.t);
 }}
 function premLine(el) {{
   var d = el.dataset;
@@ -989,8 +1070,8 @@ function premLine(el) {{
     if (d.realNet) parts.push('REAL NET ' + d.realNet);
   }}
   if (d.entryLtp || d.exitLtp) {{
-    parts.push('ENTRY LTP ' + (d.entryLtp || 'n/a') + (d.entryLtpTsIst ? ' @' + d.entryLtpTsIst : ''));
-    parts.push('→ EXIT LTP ' + (d.exitLtp || 'n/a') + (d.exitLtpTsIst ? ' @' + d.exitLtpTsIst : ''));
+    parts.push('ENTRY LTP ' + (d.entryLtp || 'n/a') + (d.entryLtpTsIst ? ' @' + shortIst(d.entryLtpTsIst) : ''));
+    parts.push('→ EXIT LTP ' + (d.exitLtp || 'n/a') + (d.exitLtpTsIst ? ' @' + shortIst(d.exitLtpTsIst) : ''));
     if (d.ltpGrossRs) parts.push('GROSS ' + d.ltpGrossRs);
     if (d.ltpCostsRs) parts.push('COSTS ' + d.ltpCostsRs);
     if (d.ltpNetRs) parts.push('V3 LTP NET ' + d.ltpNetRs);
@@ -1008,8 +1089,11 @@ function numOfRs(v) {{
   return isFinite(f) ? f : null;
 }}
 function optionFromAttr(v) {{
-  var m = String(v || '').match(/^(CE|PE)\\s+([0-9.]+)\\s*·\\s*lot\\s+([0-9]+)/);
-  return m ? {{ type: m[1], strike: Number(m[2]), lot: Number(m[3]) }} : null;
+  var m = String(v || '').match(/^(CE|PE)\\s+([0-9.]+)(?:\\s*·\\s*lot\\s+([0-9]+))?/);
+  return m ? {{ type: m[1], strike: Number(m[2]), lot: m[3] ? Number(m[3]) : '—' }} : null;
+}}
+function shortIst(v) {{
+  return v ? String(v).split(', ').pop() : '';
 }}
 function istTsToEpoch(s) {{
   if (!s) return null;
@@ -1032,27 +1116,29 @@ function snapMarkerTime(t, pts) {{
   pts.forEach(function(p) {{ var g = Math.abs((t || 0) - p.t); if (g < gap) {{ gap = g; best = p.t; }} }});
   return best;
 }}
-var focusRange = null;
+function focusLogicalRange(data, entryEpoch, exitEpoch) {{
+  var n = data.length;
+  if (!n) return null;
+  // Left-labelled TF buckets: choose latest candle timestamp <= event time.
+  var entryIdx = n - 1, exitIdx = exitEpoch != null ? 0 : n - 1, i;
+  if (entryEpoch != null) {{
+    for (i = 0; i < n; i++) {{
+      if (Number(data[i].time) <= entryEpoch) entryIdx = i; else break;
+    }}
+  }}
+  if (exitEpoch != null) {{
+    for (i = 0; i < n; i++) {{
+      if (Number(data[i].time) <= exitEpoch) exitIdx = i; else break;
+    }}
+    if (exitIdx < entryIdx) exitIdx = entryIdx;
+  }}
+  return {{ from: Math.max(-2, entryIdx - 2), to: Math.min(n + 2, exitIdx + 2) }};
+}}
 function setFocusFromRow(el) {{
   var d = el.dataset;
   var entry = istTsToEpoch(d.entryTsIst || d.entryLtpTsIst);
   var exit = istTsToEpoch(d.exitTsIst || d.exitLtpTsIst);
   focusRange = entry ? {{ entry: entry, exit: exit }} : null;
-}}
-function focusLogicalRange(data, entryEpoch, exitEpoch) {{
-  var n = data.length;
-  if (!n || !entryEpoch) return null;
-  var entryIdx = 0, exitIdx = n - 1, i;
-  for (i = 0; i < n; i++) {{
-    if (Number(data[i].time) >= entryEpoch) {{ entryIdx = i; break; }}
-  }}
-  if (exitEpoch) {{
-    for (i = n - 1; i >= 0; i--) {{
-      if (Number(data[i].time) <= exitEpoch) {{ exitIdx = i; break; }}
-    }}
-  }}
-  if (exitIdx < entryIdx) exitIdx = entryIdx;
-  return {{ from: Math.max(-2, entryIdx - 2), to: Math.min(n + 2, exitIdx + 2) }};
 }}
 function optEmpty(msg) {{
   document.getElementById('opt-empty').style.display = '';
@@ -1065,26 +1151,42 @@ function resetOptChart() {{
   if (optChart) {{ optChart.remove(); optChart = null; }}
   bidSeries = null; askSeries = null; optMk = null; optMode = null;
 }}
-function loadOptionChart(sym, option, prem) {{
+function loadOptionChart(sym, option, prem, focusOverride) {{
+  var req = ++optRequestSeq;
+  var reqFocus = focusOverride !== undefined ? focusOverride
+    : (focusRange ? {{ entry: focusRange.entry, exit: focusRange.exit }} : null);
+  var reqTf = selOptTf;
+  lastOptSelection = {{ sym: sym, option: option || null, prem: prem || null, focus: reqFocus }};
   var o = option || null;
   var label = o ? (o.type + ' ' + Number(o.strike).toFixed(0)) : 'CE / PE';
-  document.getElementById('opt-title').textContent = label + ' · REAL OPTION OHLC (Upstox V3) · IST';
+  document.getElementById('opt-title').textContent = label + ' · REAL OPTION OHLC (Upstox V3) · ' + reqTf + ' · IST';
+  document.getElementById('opt-provenance').textContent = 'V3 OHLC · NOT BID/ASK FILLS';
   if (!o) {{ optEmpty('Select a ledger row to view real option OHLC candles.'); return; }}
-  var key = sym + '|' + o.type + '|' + Number(o.strike);
+  var ik = ((prem && prem.entry && prem.entry.instrument_key) || (o && o.instrument_key) || '');
+  var baseKey = sym + '|' + o.type + '|' + Number(o.strike);
+  var keys = ik ? [baseKey + '|' + ik, baseKey] : [baseKey];
   fetch('live_data/option_quotes.json').then(function(r) {{
     if (!r.ok) throw new Error('feed');
     return r.json();
   }}).then(d => {{
-    var pts = (d.series || {{}})[key] || [];
+    if (req !== optRequestSeq) return;
+    var series = d.series || {{}}, pts = [];
+    for (var ki = 0; ki < keys.length; ki++) {{
+      if (series[keys[ki]]) {{ pts = series[keys[ki]]; break; }}
+    }}
     if (!pts.length) {{
       optEmpty('No recorded chain quotes for this historical ' + o.type + ' ' + Number(o.strike).toFixed(0)
         + ' strike — real option quote recording started ' + (d.first_recorded_ts_ist || 'today'));
       return;
     }}
-    var ohlc = pts.filter(p => p.o != null && p.h != null && p.l != null && p.c != null);
-    var mode = ohlc.length ? 'ohlc' : 'quotes';
+    var ohlcRaw = pts.filter(p => p.o != null && p.h != null && p.l != null && p.c != null);
+    var ohlc = aggregateOhlc(ohlcRaw, parseInt(reqTf, 10));
+    var quotePts = pts.filter(p => p.bid != null || p.ask != null);
+    var mode = ohlcRaw.length ? 'ohlc' : 'quotes';
     document.getElementById('opt-title').textContent = label
-      + (mode === 'ohlc' ? ' · REAL OPTION OHLC (Upstox V3) · IST' : ' · REAL CHAIN BID/ASK · IST');
+      + (mode === 'ohlc' ? ' · REAL OPTION OHLC (Upstox V3) · ' + reqTf + ' · IST' : ' · REAL CHAIN BID/ASK · IST');
+    document.getElementById('opt-provenance').textContent = mode === 'ohlc'
+      ? 'V3 OHLC · NOT BID/ASK' : 'CHAIN BID/ASK';
     if (optMode !== mode) {{ resetOptChart(); optMode = mode; }}
     if (!optChart) {{
       optChart = LightweightCharts.createChart('lc-option', {{
@@ -1092,7 +1194,8 @@ function loadOptionChart(sym, option, prem) {{
         layout: {{ background: {{ color: '#0b0e14' }}, textColor: '#9ba3af', fontFamily: 'system-ui, sans-serif', fontSize: 12 }},
         grid: {{ vertLines: {{ color: '#1e232c' }}, horzLines: {{ color: '#1e232c' }} }},
         rightPriceScale: {{ borderColor: '#2c313b' }},
-        timeScale: {{ borderColor: '#2c313b', timeVisible: true, secondsVisible: false }},
+        timeScale: {{ borderColor: '#2c313b', timeVisible: true, secondsVisible: false,
+          tickMarkFormatter: t => new Date(t * 1000).toLocaleString('en-IN', {{ timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }}) + ' IST' }},
         localization: {{ timeFormatter: v => new Date(v * 1000).toLocaleString('en-IN', {{ timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }}) + ' IST' }}
       }});
       if (mode === 'ohlc') {{
@@ -1100,17 +1203,19 @@ function loadOptionChart(sym, option, prem) {{
           upColor: '#4ade80', downColor: '#fb7185', borderVisible: false,
           wickUpColor: '#4ade80', wickDownColor: '#fb7185', wickWidth: 1
         }});
-        bidSeries.setData(ohlc.map(p => ({{ time: p.t, open: p.o, high: p.h, low: p.l, close: p.c }})));
+        askSeries = null;
       }} else {{
         bidSeries = optChart.addSeries(LightweightCharts.LineSeries, {{ color: '#4ade80', lineWidth: 2 }});
         askSeries = optChart.addSeries(LightweightCharts.LineSeries, {{ color: '#38bdf8', lineWidth: 1 }});
       }}
     }}
-    if (mode === 'quotes') {{
+    if (mode === 'ohlc') {{
+      bidSeries.setData(ohlc.map(p => ({{ time: p.t, open: p.o, high: p.h, low: p.l, close: p.c }})));
+    }} else {{
       bidSeries.setData(pts.filter(p => p.bid != null).map(p => ({{ time: p.t, value: p.bid }})));
       askSeries.setData(pts.filter(p => p.ask != null).map(p => ({{ time: p.t, value: p.ask }})));
     }}
-    var seriesPts = mode === 'ohlc' ? ohlc : pts;
+    var seriesPts = (mode === 'ohlc' ? ohlc.concat(quotePts) : pts).sort((a, b) => a.t - b.t);
     var markers = [];
     var entryAsk = prem && prem.entry ? numOfRs(prem.entry.ask) : null;
     var entryTs = istTsToEpoch(prem && prem.entry ? prem.entry.ts_ist : null);
@@ -1122,40 +1227,20 @@ function loadOptionChart(sym, option, prem) {{
       var ltpEntry = numOfRs(prem.ltp.entry_ltp), ltpExit = numOfRs(prem.ltp.exit_ltp);
       var ltpEntryTs = istTsToEpoch(prem.ltp.ltp_entry_ts_ist);
       var ltpExitTs = istTsToEpoch(prem.ltp.ltp_exit_ts_ist);
-      if (ltpEntry != null) markers.push({{ time: snapMarkerTime(ltpEntryTs, seriesPts), position: 'belowBar', color: '#fde047', shape: 'arrowUp', text: 'ENTRY LTP ₹' + ltpEntry.toFixed(2) }});
-      if (ltpExit != null) markers.push({{ time: snapMarkerTime(ltpExitTs, seriesPts), position: 'aboveBar', color: '#c084fc', shape: 'arrowDown', text: 'EXIT LTP ₹' + ltpExit.toFixed(2) }});
+      var candlePts = ohlc.length ? ohlc : seriesPts;
+      if (ltpEntry != null) markers.push({{ time: snapMarkerTime(ltpEntryTs, candlePts), position: 'belowBar', color: '#fde047', shape: 'arrowUp', text: 'ENTRY LTP ₹' + ltpEntry.toFixed(2) }});
+      if (ltpExit != null) markers.push({{ time: snapMarkerTime(ltpExitTs, candlePts), position: 'aboveBar', color: '#c084fc', shape: 'arrowDown', text: 'EXIT LTP ₹' + ltpExit.toFixed(2) }});
     }}
     if (optMk) optMk.setMarkers(markers); else optMk = LightweightCharts.createSeriesMarkers(bidSeries, markers);
-    var optRange = focusRange ? focusLogicalRange(seriesPts.map(p => ({{ time: p.t }})), focusRange.entry, focusRange.exit) : null;
+    var optRange = focusLogicalRange(seriesPts.map(p => ({{ time: p.t }})), reqFocus && reqFocus.entry, reqFocus && reqFocus.exit);
     if (optRange) optChart.timeScale().setVisibleLogicalRange(optRange);
     else optChart.timeScale().fitContent();
     document.getElementById('opt-empty').style.display = 'none';
-  }}).catch(() => optEmpty('Option chart feed unavailable'));
-}}
-function selectTrade(sym, bo, el) {{
-  selSym = sym; selBo = bo;
-  setFocusFromRow(el);
-  document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
-  el.classList.add('active');
-  document.getElementById('sel-label').textContent = 'SELECTED · ' + (el.dataset.label || bo);
-  document.getElementById('prem-line').textContent = premLine(el);
-  syncSymButtons(sym);
-  loadSym(sym);
-  var d = el.dataset;
-  loadOptionChart(sym, optionFromAttr(d.option), {{
-    entry: d.entryAsk ? {{ ask: numOfRs(d.entryAsk), ts_ist: d.entryTsIst || null }} : null,
-    exit: d.exitBid ? {{ fill: numOfRs(d.exitBid), ts_ist: d.exitTsIst || null }} : null,
-    best_bid: d.bestBid ? numOfRs(d.bestBid) : null,
-    best_bid_ts_ist: d.exitTsIst || null,
-    ltp: d.entryLtp ? {{
-      entry_ltp: d.entryLtp, exit_ltp: d.exitLtp,
-      ltp_entry_ts_ist: d.entryLtpTsIst || null,
-      ltp_exit_ts_ist: d.exitLtpTsIst || null
-    }} : null
-  }});
+  }}).catch(() => {{ if (req === optRequestSeq) optEmpty('Option chart feed unavailable'); }});
 }}
 function clearTrade() {{
-  selBo = null; focusRange = null;
+  selBo = null; selKey = null; focusRange = null; lastOptSelection = null;
+  ++symRequestSeq; ++optRequestSeq;
   document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
   document.getElementById('sel-label').textContent = 'ALL TRADES · latest signal markers';
   document.getElementById('prem-line').textContent = ledgerSrc === 'telegram'
@@ -1163,26 +1248,41 @@ function clearTrade() {{
   loadSym(selSym || defaultSym);
   loadOptionChart(selSym || defaultSym, null, null);
 }}
-function loadSym(sym, boOverride) {{
-  selSym = sym; syncSymButtons(sym);
+function loadSym(sym, boOverride, keyOverride, afterFocus) {{
+  ++symRequestSeq;
+  var req = symRequestSeq, wantSym = sym, wantTf = selTf;
   var wantBo = boOverride !== undefined ? boOverride : selBo;
+  var wantKey = keyOverride !== undefined ? keyOverride : selKey;
+  selSym = sym; syncSymButtons(sym);
   fetch('live_data/' + sym + '.json').then(r => r.json()).then(d => {{
-    var candles = selTf === '1m' ? (d.candles_1m || d.candles) : d.candles;
-    var sigs = (selTf === '1m' ? d.signals_1m : d.signals) || d.signals || [];
+    if (req !== symRequestSeq) return;
+    var candles = wantTf === '5m' ? d.candles : (d['candles_' + wantTf] || d.candles);
+    var sigs = (wantTf === '5m' ? d.signals : (d['signals_' + wantTf] || d.signals)) || [];
     series.setData(candles);
-    var match = sigs.find(x => x.t_breakout === wantBo);
+    var match = sigs.find(x => (x.symbol + '|' + (x.tf || '1m') + '|' + x.kind + '|' + x.t_breakout) === wantKey)
+             || (wantBo ? sigs.find(x => x.t_breakout === wantBo) : null);
     selBo = match ? wantBo : null;
-    var s = match || sigs[sigs.length - 1];
-    var markers = s ? (s.markers || []) : [];
-    if (mk) mk.setMarkers(markers); else mk = LightweightCharts.createSeriesMarkers(series, markers);
+    selKey = match ? wantKey : null;
     var n = candles ? candles.length : 1;
-    if (focusRange) {{
-      if (!focusRange.entry && s) focusRange.entry = istTsToEpoch(s.entry_t);
-      if (!focusRange.exit) focusRange.exit = (s && s.exit_t) ? istTsToEpoch(s.exit_t) : (n ? candles[n - 1].time : null);
+    if (!match && boOverride) {{
+      var wt = istTsToEpoch(boOverride);
+      focusRange = wt ? {{ entry: wt, exit: wt, key: 'watch|' + boOverride }} : null;
+    }}
+    var markers = match ? (match.markers || []) : [];
+    if (mk) mk.setMarkers(markers); else mk = LightweightCharts.createSeriesMarkers(series, markers);
+    if (match && wantKey) {{
+      // Focus strictly from underlying trade entry_t / exit_t, not option fill timestamps.
+      focusRange = {{
+        entry: match.entry_t ? istTsToEpoch(match.entry_t) : null,
+        exit: match.exit_t ? istTsToEpoch(match.exit_t) : (n ? candles[n - 1].time : null),
+        key: wantKey
+      }};
     }}
     var range = focusRange ? focusLogicalRange(candles, focusRange.entry, focusRange.exit) : null;
-    chart.timeScale().setVisibleLogicalRange(range || {{ from: -Math.ceil(n * 0.03), to: n + Math.ceil(n * 0.40) }});
-  }});
+    if (range) chart.timeScale().setVisibleLogicalRange(range);
+    else chart.timeScale().fitContent();
+    if (afterFocus) afterFocus(focusRange);
+  }}).catch(() => {{ if (req === symRequestSeq) chart.timeScale().fitContent(); }});
 }}
 loadSym(defaultSym);
 </script></body></html>''', encoding='utf-8')
@@ -1194,14 +1294,22 @@ def export_live_data(signals: list[dict], frames_map: dict) -> None:
                  'high': round(float(r['high']), 2), 'low': round(float(r['low']), 2),
                  'close': round(float(r['close']), 2)} for ts, r in frame.iterrows()]
 
+    def aligned_time(frame, event_ts):
+        """Latest bar timestamp <= event time (left-labelled TF buckets)."""
+        if frame.empty:
+            return int(pd.Timestamp(event_ts).timestamp())
+        pos = int(frame.index.searchsorted(pd.Timestamp(event_ts), side='right')) - 1
+        return int(frame.index[max(0, pos)].timestamp())
+
     def with_markers(sigs, frame):
         out = []
         for s in sigs:
             dirn = 1 if s['kind'] == 'W' else -1
             entry_t = pd.Timestamp(s['t_breakout'])
+            entry_bar_t = aligned_time(frame, s.get('entry_t') or entry_t)
             marks, hit = [], set()
             for ts, r in frame.iterrows():
-                if ts < entry_t:
+                if int(ts.timestamp()) < entry_bar_t:
                     continue
                 t = int(ts.timestamp())
                 hi, lo = float(r['high']), float(r['low'])
@@ -1218,7 +1326,7 @@ def export_live_data(signals: list[dict], frames_map: dict) -> None:
                                   'text': f"TGT 1R {s['target']:.2f}"})
             marks.sort(key=lambda m: m['time'])
             item = dict(s)
-            item['markers'] = [{'time': int(entry_t.timestamp()),
+            item['markers'] = [{'time': entry_bar_t,
                                'position': 'belowBar' if dirn == 1 else 'aboveBar',
                                'color': '#4ade80' if dirn == 1 else '#fb7185',
                                'shape': 'arrowUp' if dirn == 1 else 'arrowDown',
@@ -1228,14 +1336,18 @@ def export_live_data(signals: list[dict], frames_map: dict) -> None:
 
     syms = {k[0] for k in frames_map}
     for sym in syms:
-        f1, f5 = frames_map.get((sym, '1m')), frames_map.get((sym, '5m'))
+        f5 = frames_map.get((sym, '5m'))
         if f5 is None:
             continue
         sigs = [x for x in signals if x['symbol'] == sym]
-        payload = {'candles': to_candles(f5), 'signals': with_markers(sigs, f5)}
-        if f1 is not None:
-            payload['candles_1m'] = to_candles(f1)
-            payload['signals_1m'] = with_markers(sigs, f1)
+        payload = {'candles': to_candles(f5),
+                   'signals': with_markers([x for x in sigs if x.get('tf', '1m') == '5m'], f5)}
+        for tf in ('1m', '15m', '30m'):
+            frame = frames_map.get((sym, tf))
+            if frame is not None:
+                payload[f'candles_{tf}'] = to_candles(frame)
+                payload[f'signals_{tf}'] = with_markers(
+                    [x for x in sigs if x.get('tf', '1m') == tf], frame)
         (DATA_DIR / f'{sym}.json').write_text(json.dumps(payload))
 
 _V3_CANDLE_CACHE: dict[str, tuple[float, list[dict]]] = {}
@@ -1298,10 +1410,8 @@ def backfill_option_v3_ohlc(signals: list[dict]) -> None:
         o = s.get('option') or {}
         if not ik or not o.get('type') or o.get('strike') is None:
             continue
-        key = f"{s['symbol']}|{o['type']}|{o['strike']:g}"
+        key = option_series_keys(s['symbol'], o['type'], o['strike'], ik)[0]
         pts = series.get(key) or []
-        if any(isinstance(p, dict) and p.get('o') is not None for p in pts):
-            continue
         try:
             candles = fetch_option_v3_candles(ik)
         except Exception as exc:
@@ -1328,7 +1438,7 @@ def clear_ltp(prem: dict) -> None:
                  'ltp_gross_rs': None, 'ltp_costs_rs': None, 'ltp_net_rs': None,
                  'ltp_roi_pct': None, 'ltp_entry_candle_t': None,
                  'ltp_exit_candle_t': None, 'ltp_entry_ts_ist': None,
-                 'ltp_exit_ts_ist': None})
+                 'ltp_exit_ts_ist': None, 'exit_price_basis': None})
 
 
 def derive_exit_ts(s: dict, d: pd.DataFrame | None):
@@ -1355,8 +1465,14 @@ def derive_exit_ts(s: dict, d: pd.DataFrame | None):
     return None
 
 
+def option_series_keys(sym: str, typ, strike, ik=None) -> list[str]:
+    """Expiry-safe series key first, with legacy strike-only key as fallback."""
+    base = f"{sym}|{typ}|{strike:g}"
+    return [f"{base}|{ik}", base] if ik else [base]
+
+
 def realize_v3_ltp(signals: list[dict], frames_by_sym: dict[str, pd.DataFrame]) -> int:
-    """Realize CLOSED trades from real Upstox V3 option 1m OHLC closes (never bid/ask)."""
+    """Realize CLOSED trades from exact-contract V3 1m OHLC marks (entry open, exit close)."""
     from backtest.costs import calculate_trading_costs
     path = DATA_DIR / 'option_quotes.json'
     try:
@@ -1368,27 +1484,65 @@ def realize_v3_ltp(signals: list[dict], frames_by_sym: dict[str, pd.DataFrame]) 
         return 0
     count = 0
     for s in signals:
-        if s.get('status') != 'CLOSED':
-            continue
         prem = s.get('premium') if isinstance(s.get('premium'), dict) else None
         o = s.get('option') or {}
         if prem is None or o.get('strike') is None:
             continue
-        key = f"{s['symbol']}|{o.get('type')}|{o['strike']:g}"
-        pts = [p for p in (series.get(key) or [])
-               if isinstance(p, dict) and _num(p.get('c')) is not None]
+        closed = s.get('status') == 'CLOSED'
+        entry_p = prem.get('entry') if isinstance(prem.get('entry'), dict) else {}
+        ik = entry_p.get('instrument_key') or o.get('instrument_key')
+        expiry = entry_p.get('expiry') or o.get('expiry')
+        pts = []
+        if ik:
+            exact = [p for p in (series.get(option_series_keys(s['symbol'], o.get('type'),
+                                                               o['strike'], ik)[0]) or [])
+                     if isinstance(p, dict) and _num(p.get('c')) is not None
+                     and (not p.get('instrument_key') or p['instrument_key'] == ik)]
+            if exact:
+                pts = exact
+            else:
+                try:
+                    pts = fetch_option_v3_candles(ik)
+                except Exception as exc:
+                    logger.warning("v3 exact-contract candles failed for %s: %s", ik, type(exc).__name__)
+                    pts = []
+        if not pts:
+            for key in option_series_keys(s['symbol'], o.get('type'), o['strike']):
+                cand = [p for p in (series.get(key) or [])
+                        if isinstance(p, dict) and _num(p.get('c')) is not None]
+                if cand:
+                    pts = cand
+                    break
+        d = frames_by_sym.get(s['symbol'])
         entry_ts = _parse_ts_ist(s.get('entry_t'))
-        exit_ts = derive_exit_ts(s, frames_by_sym.get(s['symbol']))
+        exit_ts = derive_exit_ts(s, d) if closed else (
+            _parse_ts_ist(s.get('exit_t')) or (d.index[-1] if d is not None and len(d) else None))
         if not pts or entry_ts is None or exit_ts is None:
             clear_ltp(prem)
             continue
-        ec = min(pts, key=lambda p: abs(p['t'] - int(entry_ts.timestamp())))
-        xc = min(pts, key=lambda p: abs(p['t'] - int(exit_ts.timestamp())))
-        # Never substitute the entry candle for a missing exit candle.
-        if xc['t'] <= ec['t']:
+        e_epoch, x_epoch = int(entry_ts.timestamp()), int(exit_ts.timestamp())
+        ec = next((p for p in pts if p.get('t') == e_epoch), None)
+        xc = next((p for p in pts if p.get('t') == x_epoch), None)
+        basis = 'intrabar_trigger' if s.get('exit_reason') in ('STOP', 'TARGET 1R') else 'bar_close_mark'
+        if xc is None and not closed:
+            # Open LIVE position: latest available real V3 bar-close mark, explicitly labelled.
+            eligible = [p for p in pts if p.get('t') <= x_epoch]
+            xc = max(eligible, key=lambda p: p['t']) if eligible else None
+            basis = 'bar_close_mark'
+        # Same-bar exit is allowed: candle open precedes its close within the bar.
+        if ec is None or xc is None or xc['t'] < ec['t']:
             clear_ltp(prem)
             continue
-        entry_ltp, exit_ltp = round(float(ec['c']), 2), round(float(xc['c']), 2)
+        c_ik, x_ik = ec.get('instrument_key'), xc.get('instrument_key')
+        if (c_ik and x_ik and c_ik != x_ik) or \
+                (ik and ((c_ik and c_ik != ik) or (x_ik and x_ik != ik))):
+            clear_ltp(prem)
+            continue
+        contract = ik or c_ik or x_ik
+        if contract:
+            o['instrument_key'] = contract
+            s['option'] = o
+        entry_ltp, exit_ltp = round(float(ec['o']), 2), round(float(xc['c']), 2)
         lot = int(o.get('lot') or 0)
         if entry_ltp <= 0 or exit_ltp <= 0 or lot <= 0:
             clear_ltp(prem)
@@ -1396,13 +1550,25 @@ def realize_v3_ltp(signals: list[dict], frames_by_sym: dict[str, pd.DataFrame]) 
         gross = round((exit_ltp - entry_ltp) * lot, 2)
         costs = round(calculate_trading_costs(entry_ltp, exit_ltp, lot)['total_costs'], 2)
         net = round(gross - costs, 1)
+        margin = round(entry_ltp * lot, 2)
         prem.update(ltp_basis='upstox_v3_option_ohlc',
                     entry_ltp=entry_ltp, exit_ltp=exit_ltp,
                     ltp_gross_rs=gross, ltp_costs_rs=costs, ltp_net_rs=net,
-                    ltp_roi_pct=round(net / (entry_ltp * lot) * 100, 2),
+                    ltp_roi_pct=round(net / margin * 100, 2),
                     ltp_entry_candle_t=ec['t'], ltp_exit_candle_t=xc['t'],
                     ltp_entry_ts_ist=hdt(pd.Timestamp(ec['t'], unit='s', tz=IST)),
-                    ltp_exit_ts_ist=hdt(pd.Timestamp(xc['t'], unit='s', tz=IST)))
+                    ltp_exit_ts_ist=hdt(pd.Timestamp(xc['t'], unit='s', tz=IST)),
+                    ltp_entry_basis='entry_bar_open', ltp_exit_basis='exit_bar_close',
+                    exit_price_basis=basis, contract_instrument_key=contract,
+                    contract_expiry=expiry)
+        if prem.get('real_net_rs') is None:
+            prem.update(basis='upstox_v3_option_ohlc',
+                        label='V3 OPTION OHLC (not bid/ask fill)',
+                        margin_used_rs=margin, gross_rs=gross, costs_rs=costs,
+                        real_net_rs=net, roi_pct=round(net / margin * 100, 2))
+        else:
+            prem['basis'] = 'upstox_chain_bid_ask'
+            prem['label'] = 'REAL CHAIN BID/ASK'
         count += 1
     return count
 
@@ -1467,7 +1633,7 @@ def record_option_quotes(signals: list[dict], quotes_by_sym: dict) -> dict:
                     prem['best_bid_ts_ist'] = bid_leg.get('ts_ist')
                     prem['best_bid_leg'] = bid_leg
                 update_real_premium(s, quotes, calculate_trading_costs)
-            key = f"{sym}|{typ}|{strike:g}"
+            key = option_series_keys(sym, typ, strike, entry.get('instrument_key'))[0]
             pts = series.setdefault(key, [])
             if not isinstance(pts, list):
                 series[key] = pts = []
@@ -1504,8 +1670,8 @@ def _load_telegram_adapter():
     return module
 
 
-def export_telegram_alerts() -> dict:
-    """Export today's adapter alerts for the HTML source toggle."""
+def export_telegram_alerts(signals: list[dict] | None = None) -> dict:
+    """Export today's adapter alerts, joining CONFIRMED decisions exactly to monitor positions."""
     payload = {'source': 'telegram-wm-alerts', 'generated_at_ist': hdt(datetime.now(IST)),
                'alerts': [], 'preview_hits': []}
     try:
@@ -1513,32 +1679,32 @@ def export_telegram_alerts() -> dict:
         today_start_ist = datetime.now(IST).date().isoformat()
         alerts = adapter.load_telegram_alerts(symbols=('NIFTY', 'SENSEX'), since=today_start_ist)
         hits = adapter.to_preview_hits(alerts)
-        try:
-            monitor = json.loads(JSON_OUT.read_text()).get('signals', []) if JSON_OUT.exists() else []
-        except Exception:
-            monitor = []
-        by_key: dict[tuple, list[tuple[int, dict]]] = {}
-        for s in monitor:
-            ts = _parse_ts_ist(s.get('t_breakout'))
-            if ts is None:
+        if signals is None:
+            try:
+                signals = json.loads(JSON_OUT.read_text()).get('signals', []) if JSON_OUT.exists() else []
+            except Exception:
+                signals = []
+        by_key = {}
+        for s in signals:
+            try:
+                norm = _sig_key(s['symbol'], s.get('tf', '1m'), s['kind'], s['t_breakout'])[3]
+            except Exception:
                 continue
-            by_key.setdefault((s.get('symbol'), s.get('tf', '1m'), s.get('kind')), []).append(
-                (int(ts.timestamp()), s))
+            by_key[(s.get('symbol'), s.get('tf', '1m'), s.get('kind'), norm)] = s
         out_alerts = []
         for a in alerts:
             q = a.get('quality') if isinstance(a.get('quality'), dict) else {}
             dec = a.get('decision_ts') or a.get('decision_ts_ist')
             alert_ts = a.get('alert_ts_ist') or a.get('telegram_sent_ts_ist')
             dec_ts = _parse_ts_ist(dec)
-            match, best_gap = None, 10 ** 9
-            if dec_ts is not None:
-                for t_epoch, s in by_key.get((a.get('symbol'), a.get('tf'), a.get('kind')), []):
-                    gap = abs(t_epoch - int(dec_ts.timestamp()))
-                    if gap <= 60 and gap < best_gap:
-                        match, best_gap = s, gap
-            watch_status = a.get('status') or a.get('path')
-            if watch_status not in ('PRE-FORMING', 'FORMING', 'CONFIRMED'):
-                watch_status = 'WATCH'
+            stage = a.get('status') or a.get('path') or 'WATCH'
+            stage = stage if stage in ('PRE-FORMING', 'FORMING', 'CONFIRMED') else 'WATCH'
+            match = None
+            if stage == 'CONFIRMED' and not a.get('watch_only') and dec_ts is not None:
+                key = (a.get('symbol'), a.get('tf') or '1m', a.get('kind'),
+                       _sig_key(a.get('symbol'), a.get('tf') or '1m', a.get('kind'), dec)[3])
+                match = by_key.get(key)
+            neck = q.get('neck') if q.get('neck') is not None else a.get('neckline')
             rec = {
                 'symbol': a.get('symbol'), 'tf': a.get('tf'), 'kind': a.get('kind'),
                 'grade': a.get('grade') or a.get('quality_tier') or a.get('quality'),
@@ -1546,9 +1712,11 @@ def export_telegram_alerts() -> dict:
                 'decision_label_ist': hdt(dec_ts) if dec_ts else None,
                 'alert_label_ist': hdt(_parse_ts_ist(alert_ts)) if _parse_ts_ist(alert_ts) else None,
                 'pre_ref': a.get('pre_ref'), 'chart_path': a.get('chart_path'),
-                'neckline': q.get('neck') if q.get('neck') is not None else a.get('neckline'),
-                'status': (match.get('status', 'LIVE') if isinstance(match, dict) else watch_status),
+                'neckline': neck if neck is not None else (match or {}).get('neckline'),
+                'status': (match.get('status', 'LIVE') if isinstance(match, dict) else stage),
                 'matched': bool(match),
+                'key': _sig_key(a.get('symbol'), a.get('tf') or '1m', a.get('kind'), dec)[3]
+                       if dec else None,
             }
             if isinstance(match, dict):
                 p = match.get('premium') if isinstance(match.get('premium'), dict) else {}
@@ -1556,7 +1724,7 @@ def export_telegram_alerts() -> dict:
                 rec.update({
                     'entry': match.get('spot'), 'stop': match.get('stop'),
                     'target': match.get('target'), 'exit': match.get('exit_price'),
-                    'exit_t': match.get('exit_t'),
+                    'spot_now': match.get('spot_now'), 'exit_t': match.get('exit_t'),
                     'realized_pts': match.get('realized_pts'),
                     'live_pts': match.get('live_pts'), 'r_mult': match.get('r_mult'),
                     'premium': p, 'option': match.get('option'),
@@ -1816,6 +1984,8 @@ def main():
                 costs = calculate_trading_costs(prem, max(0.05, prem + pts * 0.70),
                                                 s['option']['lot'])['total_costs']
                 since = d.loc[pd.Timestamp(s['t_breakout']):]
+                if s.get('exit_t'):
+                    since = since.loc[:pd.Timestamp(s['exit_t'])]
                 fav = (since['high'].max() - s['spot']) if dirn == 1 else (s['spot'] - since['low'].min())
                 hits = f"TGT 1R{' ✓' if fav >= abs(s['target'] - s['spot']) else ''}"
                 s.update(spot_now=spot, live_pts=round(pts, 2),
@@ -1864,9 +2034,9 @@ def main():
                 charts[key] = chart_cache.get(key) or draw_signal_chart(
                     r, frames_map[(s['symbol'], s.get('tf', '1m'))], s)
         export_live_data(signals, frames_map)
-        export_telegram_alerts()
         JSON_OUT.write_text(json.dumps({'status': status, 'seen': [list(k) for k in sorted(seen)],
                                         'signals': signals}, indent=2, default=str))
+        export_telegram_alerts(signals)
         render_html(signals, status, charts)
         if args.once:
             print('updated', HTML_OUT, 'signals=', len(signals), 'feed=', status['feed'])
