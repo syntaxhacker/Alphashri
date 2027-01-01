@@ -97,10 +97,8 @@ def _setup_display(grade) -> str:
     return setup_label(grade)
 
 DEFAULT_TFS = "1m,5m,15m,30m,1h,4h,1D"
-MODE_FULL = "0.5R/1.5R (full size)"
-MODE_PARTIAL = "50%@0.5R + 50%@1.5R"
-MODE_14 = "1:4"
-OUTCOME_MODES = (MODE_FULL, MODE_PARTIAL, MODE_14)
+MODE_FULL = "100%@1.0R (1:2)"
+OUTCOME_MODES = (MODE_FULL,)
 QUALITY_SETTINGS = dict(
     min_span=4, neckline_tol="auto", conf_delay_grace=2, outer_pct_max=0.35
 )
@@ -943,11 +941,9 @@ def sr_context(sr: dict, side: int) -> str:
 
 def simulate_outcome(frame: pd.DataFrame, dec_idx: int, side: int, depth: float,
                      spec: MarketSpec, mode: str) -> dict:
-    """Next-bar-open fill, stop-first; costs only where real & stated.
-
-    ``MODE_PARTIAL`` mirrors ``simulate_nifty_sensex.py:refined_partial_edges``:
-    50% banked at 0.5R, 50% runner to 1.5R or stop, blended 0.5*(leg1+leg2).
-    """
+    """Next-bar-open fill, stop-first; full-size 1:2 with a 60-min time exit."""
+    if mode != MODE_FULL:
+        raise ValueError(mode)
     atr = float(F.atr(frame, 14).to_numpy(float)[dec_idx])
     entry_idx = dec_idx + 1
     if entry_idx >= len(frame):
@@ -955,59 +951,43 @@ def simulate_outcome(frame: pd.DataFrame, dec_idx: int, side: int, depth: float,
                 "target": None, "exit": None, "points": None, "gross": None, "net": None,
                 "cost": "n/a", "sizing": mode}
     entry = float(frame["open"].iloc[entry_idx])
-    partial = mode == MODE_PARTIAL
-    if mode in (MODE_FULL, MODE_PARTIAL):
-        risk, reward = 0.5 * depth, 1.5 * depth
-    elif mode == MODE_14:
-        risk, reward = 1.0 * atr, 4.0 * atr
-    else:
-        raise ValueError(mode)
-    stop = entry - side * risk
-    target = entry + side * reward
-    partial_target = entry + side * (0.5 * depth) if partial else None
+    dirn = side
+    r_unit = 0.5 * depth
+    stop = entry - dirn * r_unit
+    target = entry + dirn * 2.0 * r_unit
     h = frame["high"].to_numpy(float)
     l = frame["low"].to_numpy(float)
     c = frame["close"].to_numpy(float)
     result, exit_i, exit_px = "OPEN", len(frame) - 1, float(c[-1])
-    leg1_done, leg1_pts, leg1_time = False, 0.0, None
     for j in range(entry_idx, len(frame)):
-        hit_stop = (l[j] <= stop) if side == 1 else (h[j] >= stop)
-        hit_target = (h[j] >= target) if side == 1 else (l[j] <= target)
+        hit_stop = (l[j] <= stop) if dirn == 1 else (h[j] >= stop)
+        hit_target = (h[j] >= target) if dirn == 1 else (l[j] <= target)
         if hit_stop:
             exit_i, exit_px = j, stop
-            result = "PARTIAL→STOP" if (partial and leg1_done) else "STOP"
+            result = "STOP"
             break
-        if partial and not leg1_done and (
-            (h[j] >= partial_target) if side == 1 else (l[j] <= partial_target)
-        ):
-            leg1_done, leg1_pts, leg1_time = True, side * (partial_target - entry), frame.index[j]
         if hit_target:
             exit_i, exit_px = j, target
-            result = "PARTIAL→TARGET" if partial else "TARGET"
+            result = "TARGET 1R"
             break
-    leg2_pts = side * (exit_px - entry)
-    pts = 0.5 * (leg1_pts + leg2_pts) if partial else leg2_pts
-    blended_exit = entry + side * pts
+    if result == "OPEN" and frame.index[-1] - frame.index[dec_idx] > pd.Timedelta(minutes=60):
+        result = "TIME EXIT 60m"
+        exit_i, exit_px = len(frame) - 1, float(c[-1])
+    pts = dirn * (exit_px - entry)
     gross = spec.mult * pts if spec.mult is not None else None
     net = gross - spec.fee if gross is not None else None
     est = (" ESTIMATE (not verified; gross shown separately)"
            if spec.raw in FUTURES_FEE_ESTIMATED else "")
-    cost = (f"${spec.fee:.2f}/contract round-turn fee{est} deducted"
-            f"{' once on blended 0.5+0.5 contract' if partial else ''} "
+    cost = (f"${spec.fee:.2f}/contract round-turn fee{est} deducted once "
             f"(multiplier ${spec.mult:.0f}/pt; no slippage)"
             if spec.mult is not None else "0 costs modelled (index/stock points; no slippage or option premium)")
     return {
         "mode": mode, "status": result, "sizing": mode,
         "entry": round(entry, 2), "entry_time": human_both(frame.index[entry_idx], spec.zone),
         "stop": round(stop, 3), "target": round(target, 3),
-        "partial_target": None if not partial else round(partial_target, 3),
-        "exit": round(blended_exit, 3), "runner_exit": round(exit_px, 3),
+        "exit": round(exit_px, 3),
         "exit_time": human_both(frame.index[exit_i], spec.zone),
         "exit_time_short": human_dt(frame.index[exit_i], spec.zone),
-        "leg1_pts": None if not partial else round(leg1_pts, 3),
-        "leg2_pts": None if not partial else round(leg2_pts, 3),
-        "leg1_done": None if not partial else leg1_done,
-        "leg1_time": None if (not partial or leg1_time is None) else human_dt(leg1_time, spec.zone),
         "bars_held": exit_i - entry_idx, "points": round(pts, 3),
         "gross": None if gross is None else round(gross, 2),
         "net": None if net is None else round(net, 2), "cost": cost,
@@ -1020,13 +1000,9 @@ def outcome_text(res: dict) -> str:
         return "NO NEXT BAR"
     money = (f" → {'-' if res['net'] < 0 else '+'}${abs(res['net']):,.2f} net"
              if res["net"] is not None else "")
-    unit = f"{res['points']:+.2f} pts" + (" blended" if res.get("partial_target") is not None else "") + money
-    leg = ""
-    if res.get("partial_target") is not None:
-        bank = f"50% banked @ {res['partial_target']:.2f} ({res['leg1_time']})" if res["leg1_done"] else "50% partial not hit"
-        leg = f" [{bank}; leg1 {res['leg1_pts']:+.2f}, leg2 {res['leg2_pts']:+.2f}]"
-    return (f"{res['status']} @ {res['runner_exit']:.2f} ({res['exit_time_short']}); "
-            f"stop {res['stop']:.2f} / tgt {res['target']:.2f}; {unit}{leg}")
+    unit = f"{res['points']:+.2f} pts{money}"
+    return (f"{res['status']} @ {res['exit']:.2f} ({res['exit_time_short']}); "
+            f"stop {res['stop']:.2f} / tgt 1R {res['target']:.2f}; {unit}")
 
 
 def causal_prefix_check(frame: pd.DataFrame, tf: str, decision_idx: int,
@@ -1106,7 +1082,7 @@ def save_seen(seen: set[str], path: Path = TELEGRAM_STATE) -> None:
 def adapt_signal_for_alert(row: dict, out: dict) -> dict:
     """Map a quick_check row to the canonical live_nifty_sensex.format_signal_alert dict."""
     q, st = row.get("quality"), row.get("structural")
-    partial = row.get("outcomes", {}).get(MODE_PARTIAL, {})
+    outcome = row.get("outcomes", {}).get(MODE_FULL, {})
     chain = row.get("chain")
     if chain:
         parts = chain["option"].split()
@@ -1143,8 +1119,8 @@ def adapt_signal_for_alert(row: dict, out: dict) -> dict:
         "t_breakout": pd.Timestamp(row["decision_ts"]),
         "source": f"{row.get('universe', 'us').upper()} · {row.get('time', 'n/a')} · {provider}",
         "option": option, "premium": premium,
-        "spot": partial.get("entry"), "stop": partial.get("stop"),
-        "partial": partial.get("partial_target"), "runner": partial.get("target"),
+        "spot": outcome.get("entry"), "stop": outcome.get("stop"),
+        "target": outcome.get("target"),
         "pivot": pivot, "pdh": pdh, "pdl": pdl, "fvg": fvg,
         "live_pnl_rs": None,
     }
@@ -1243,23 +1219,23 @@ def chart_caption_for_row(row: dict, out: dict | None = None) -> str:
     from live_nifty_sensex import format_signal_alert
 
     text = format_signal_alert(adapt_signal_for_alert(row, out or {}))
-    partial = row.get("outcomes", {}).get(MODE_PARTIAL, {})
-    if row.get("unit") == "USD/contract" and partial.get("gross") is not None:
+    outcome = row.get("outcomes", {}).get(MODE_FULL, {})
+    if row.get("unit") == "USD/contract" and outcome.get("gross") is not None:
         mult, fee = FUTURES_SPECS.get(row["symbol"], (None, None))
         est = (" ESTIMATE, not verified; gross shown separately"
                if row["symbol"] in FUTURES_FEE_ESTIMATED else "")
         fee_txt = (f"${fee:.2f}/contract round-turn{est}" if fee is not None else "fee n/a")
         mult_txt = f"${mult:.0f}/pt" if mult is not None else "multiplier n/a"
-        pts = partial.get("points")
+        pts = outcome.get("points")
         pts_txt = f"{pts:+.2f} pts" if pts is not None else "n/a"
         cost_line = (f"USD/contract ({mult_txt} − {fee_txt}) · "
-                     f"gross {'+' if partial['gross'] >= 0 else '-'}${abs(partial['gross']):,.2f} / "
-                     f"net {'+' if partial['net'] >= 0 else '-'}${abs(partial['net']):,.2f} "
-                     f"({pts_txt} blended)")
+                     f"gross {'+' if outcome['gross'] >= 0 else '-'}${abs(outcome['gross']):,.2f} / "
+                     f"net {'+' if outcome['net'] >= 0 else '-'}${abs(outcome['net']):,.2f} "
+                     f"({pts_txt})")
     else:
-        pts = partial.get("points")
+        pts = outcome.get("points")
         pts_txt = f"{pts:+.2f} pts" if pts is not None else "n/a"
-        cost_line = f"{row.get('unit', 'points')} · {pts_txt} blended (0 costs modelled)"
+        cost_line = f"{row.get('unit', 'points')} · {pts_txt} (0 costs modelled)"
     lines = text.split("\n")
     for i, ln in enumerate(lines):
         if ln.startswith("REAL ₹") or ln == "REAL PREMIUM UNAVAILABLE":
@@ -1537,12 +1513,10 @@ def render(out: dict, sr_on: bool) -> str:
     a("        is labelled 'structural-only / quality n/a' with the exact canonical gate failure.")
     a("CAUSALITY: all features, gates and S/R use bars <= decision bar; next-bar-open outcomes use")
     a("           later bars strictly as forward simulation. stop-first; no invented slippage/premium.")
-    a("OUTCOMES (next-bar-open, stop-first; exact sizing per mode):")
-    a("  0.5R/1.5R (full size) = 100% unit: stop entry -+ 0.5*depth, target entry +- 1.5*depth.")
-    a("  50%@0.5R + 50%@1.5R (live/bracket) = 50% banked at entry +- 0.5*depth + 50% runner to")
-    a("      entry +- 1.5*depth, stop entry -+ 0.5*depth on both legs; blended = 0.5*(leg1+leg2)")
-    a("      (partial then stop = 0.00 pts; stop before partial = -0.5*depth).")
-    a("  1:4 = 100% unit: stop 1*ATR(14 at decision), target 4*R = 4*ATR.")
+    a("OUTCOMES (next-bar-open, stop-first; canonical full-size 1:2):")
+    a("  100%@1.0R (1:2) = 100% unit: risk = 0.5*depth; stop = entry -+ risk;")
+    a("      single TGT 1R = entry +- depth (= 2*risk); 60-min time exit at the last close")
+    a("      when neither level hits (TIME EXIT 60m).")
     a("UNITS: equities/indices in points; US futures in USD/contract = multiplier * points - stated")
     a("       round-turn fee (MNQ $2/pt − $2, MGC $1/pt − $6, CL $1000/pt − $12, MES $5/pt − $4,")
     a("       NQ $20/pt − $4, ES $50/pt − $4). No Δ0.70 proxy, no assumed ₹, no invented slippage.")
