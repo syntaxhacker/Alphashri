@@ -15,4 +15,4 @@ Short pointers to the authoritative docs. Don't duplicate their contents here.
 | [tests/e2e/helpers/README.md](../tests/e2e/helpers/README.md) | The one canonical TypeScript E2E helper tree (`tests/e2e/helpers/`). |
 | [perf/budgets.json](../perf/budgets.json) | Machine-readable wall/test budgets (read-only). |
 | [perf/api_budgets.json](../perf/api_budgets.json) | Machine-readable per-route API latency budgets (read-only). |
-| [.github/workflows/test.yml](../../.github/workflows/test.yml) | CI job matrix and shard counts (backend PR fast tier: 10 Python shards × `-n 4`, 13,685 tests; GitHub Free 20-concurrent-job cap). |
+| [.github/workflows/test.yml](../../.github/workflows/test.yml) | CI job matrix and shard counts (backend PR fast tier: **6 Python shards currently** × `-n 4`, 13,685 tests; **10-shard patch prepared but NOT YET APPLIED**, pending workflow-scoped token; GitHub Free 20-concurrent-job cap). |

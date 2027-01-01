@@ -2,7 +2,8 @@
   "schema_version": 1,
   "policy": "Conservative INITIAL budgets. CI reports misses as warnings only until a baseline week of measurements has been collected. Never lower a budget silently; any change must be justified with measured data.",
   "backend": {
-    "shards": 10,
+    "shards": 6,
+    "shard_status": "10-shard patch prepared; checkout currently 6 shards pending workflow-scoped token (target NOT YET APPLIED).",
     "pr_fast": {
       "wall_seconds": 300
     },

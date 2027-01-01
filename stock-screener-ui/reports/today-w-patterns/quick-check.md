@@ -213,6 +213,9 @@ release-time spread/liquidity risk only.
   `/workspaces/test-rag/.agent-artifacts/w-m-research/quick_check_chart_seen.json`. Empty
   credentials (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` blank or `TELEGRAM_ENABLED=false`) =
   safe no-op (`sent=0`); exceptions are logged by type only, never stringified.
+- **Chart context contract:** compact Telegram W/M charts show the formation/decision viewport plus
+  **40 extra bars of context per side**, clamped to available history. Right-side bars are visual /
+  forward-outcome context only; features, gates and S/R remain causal through the decision bar.
 - One-shot by default. `--loop SECONDS` is an explicit on-demand repeat interval; `--until` is an
   optional clock stop (`HH:MM IST` / `HH:MM ET` or a full human date-time). `--until` without
   `--loop` is rejected.
