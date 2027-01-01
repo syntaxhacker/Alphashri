@@ -227,15 +227,15 @@ def _shape_from_rec(
     p_y = float(rec.neckline)
     tol = NECK_TOL_ATR * (_last_atr(frame) or 0.0)
     # L must be a NEARBY reversal extreme, not the start of a long rally:
-    # <=15 real minutes before B1 (same geometry across 1m/5m/15m) and a
-    # leg <=3x the W/M depth. Otherwise omit L so the chart stays compact.
+    # <=30 real minutes before B1, leg <=4x depth, and at/beyond the neckline
+    # within 0.1 ATR (a near-equal prior high/low is valid reversal context).
     l_idx, l_y = i1, b1_y
-    for k in range(i1 - 1, max(-1, i1 - 16), -1):
-        if (frame.index[i1] - frame.index[k]).total_seconds() > 900:
+    for k in range(i1 - 1, max(-1, i1 - 31), -1):
+        if (frame.index[i1] - frame.index[k]).total_seconds() > 1800:
             break
         v = float(frame[prior_col].iloc[k])
-        beyond = (v > p_y + tol) if up else (v < p_y - tol)
-        short_leg = abs(v - b1_y) <= 3.0 * max(float(rec.depth), 1e-9)
+        beyond = (v >= p_y - tol) if up else (v <= p_y + tol)
+        short_leg = abs(v - b1_y) <= 4.0 * max(float(rec.depth), 1e-9)
         if beyond and short_leg:
             l_idx, l_y = k, v
             break
@@ -361,13 +361,17 @@ def detect_pre_formation(
                 key=lambda x: -x[0],
             )
             for i2, v2 in outer[ai + 1:]:
-                if i2 - i1 < 3:
+                if i2 - i1 < 3 or i2 > len(window) - 2:
+                    continue
+                # Compact W/M: B1..B2 within 15 real minutes; otherwise the
+                # P->B2 leg stretches across a trend, not a forming double bottom.
+                if (window.index[i2] - window.index[i1]).total_seconds() > 900:
                     continue
                 base = min(v1, v2) if kind == "W" else max(v1, v2)
                 for ip, p in middle:
-                    # P must sit strictly BETWEEN B1 and B2; a high/low after
-                    # B2 is a trend continuation, not a W/M neckline.
-                    if not (i1 < ip < i2):
+                    # P must sit strictly BETWEEN B1 and B2, and B2 must be
+                    # close to P (<=6 bars), not a far-later reversal low.
+                    if not (i1 < ip < i2) or i2 - ip > 6:
                         continue
                     depth = (p - base) if kind == "W" else (base - p)
                     if depth < PRE_DEPTH_ATR * atr or depth <= 0:
