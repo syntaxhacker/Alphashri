@@ -654,6 +654,7 @@ def test_closed_trade_v3_ltp_realization_and_html_column(workdir, frame):
          't_breakout': frame.index[i].isoformat(), 'entry_t': entry_t.isoformat(),
          'spot': spot, 'stop': spot - 10.0, 'target': spot + 20.0, 'depth': 20.0,
          'status': 'CLOSED', 'exit_reason': 'STOP', 'exit_price': spot - 10.0,
+         'exit_t': frame.index[i + 5].isoformat(),
          'option': mod.itm_option('NIFTY', spot, 'W'), 'premium': mod.empty_premium()}
     key = f"NIFTY|{s['option']['type']}|{s['option']['strike']:g}"
     candles = [{'t': int(ts.timestamp()), 'o': 100.0 + k, 'h': 102.0 + k,
@@ -680,3 +681,119 @@ def test_closed_trade_v3_ltp_realization_and_html_column(workdir, frame):
     assert '<th class="n">V3 LTP ₹</th>' in html
     assert 'data-ltp-net=' in html and 'upstox_v3_option_ohlc' in html
     assert f'{p["ltp_net_rs"]:+,.0f}' in html
+
+
+def test_exit_t_recorded_and_winning_v3_ltp_uses_distinct_candles(workdir):
+    today = mod.datetime.now(mod.IST).date()
+    idx = pd.date_range(f'{today} 09:30', periods=20, freq='1min', tz=mod.IST)
+    closes = [25000.0 + i for i in range(20)]
+    d = pd.DataFrame({'open': closes, 'high': closes, 'low': closes,
+                      'close': closes, 'volume': 1000}, index=idx)
+    s = {'symbol': 'NIFTY', 'tf': '1m', 'kind': 'W', 'grade': 'PLATINUM',
+         't_breakout': idx[0].isoformat(), 'entry_t': idx[1].isoformat(),
+         'spot': closes[1], 'depth': 10.0, 'stop': closes[1] - 5.0,
+         'target': closes[1] + 10.0, 'status': 'LIVE', 'exit_reason': 'open',
+         'option': mod.itm_option('NIFTY', closes[1], 'W'),
+         'premium': mod.empty_premium()}
+    win_frame = d.copy()
+    win_frame.loc[idx[6], 'high'] = s['target']
+    mod.classify_signal(s, win_frame)
+    assert s['status'] == 'CLOSED' and s['exit_reason'] == 'TARGET 1R'
+    assert s['exit_t'] == idx[6].isoformat() and s['realized_pts'] == 10.0
+
+    stop = dict(s, status='LIVE', exit_t=None)
+    stop_frame = d.copy()
+    stop_frame.loc[idx[4], 'low'] = stop['stop']
+    mod.classify_signal(stop, stop_frame)
+    assert stop['exit_reason'] == 'STOP' and stop['exit_t'] == idx[4].isoformat()
+
+    candles = [{'t': int(ts.timestamp()), 'o': 100.0 + 2 * k, 'h': 101.0 + 2 * k,
+                'l': 99.0 + 2 * k, 'c': 100.0 + 2 * k, 'v': 1000,
+                'bid': None, 'ask': None, 'instrument_key': 'NSE_FO|X',
+                'source': 'upstox_v3_option_ohlc'} for k, ts in enumerate(idx)]
+    key = f"NIFTY|{s['option']['type']}|{s['option']['strike']:g}"
+    workdir.joinpath('live_data/option_quotes.json').write_text(
+        json.dumps({'source': 'upstox_v3_option_ohlc', 'series': {key: candles}}))
+
+    assert mod.realize_v3_ltp([s], {'NIFTY': win_frame}) == 1
+    p = s['premium']
+    assert p['ltp_entry_candle_t'] == int(idx[1].timestamp())
+    assert p['ltp_exit_candle_t'] == int(idx[6].timestamp())
+    assert p['ltp_exit_candle_t'] > p['ltp_entry_candle_t']
+    assert p['entry_ltp'] == 102.0 and p['exit_ltp'] == 112.0
+    assert p['ltp_gross_rs'] > 0 and p['ltp_net_rs'] > 0
+    assert p['ltp_entry_ts_ist'] and p['ltp_exit_ts_ist']
+
+    mod.render_html([s], {'feed': 'upstox (live)'}, {})
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert 'data-entry-ltp="₹102.00"' in html
+    assert 'data-exit-ltp="₹112.00"' in html
+    assert 'data-entry-ltp-ts-ist=' in html and 'data-exit-ltp-ts-ist=' in html
+    assert 'data-ltp-net-rs=' in html and 'data-ltp-roi-pct=' in html
+    assert 'ENTRY LTP ' in html and 'V3 OPTION OHLC (not bid/ask fill)' in html
+
+
+def test_telegram_tab_joins_live_position_with_real_premium(workdir, frame, monkeypatch):
+    i = len(frame) - 6
+    dec_ts = frame.index[i].isoformat()
+    live_sig = {
+        'symbol': 'NIFTY', 'tf': '1m', 'kind': 'W', 'grade': 'PLATINUM',
+        't_breakout': dec_ts, 'status': 'LIVE', 'exit_reason': 'open',
+        'entry_t': frame.index[i + 1].isoformat(), 'exit_t': None,
+        'spot': float(frame['open'].iloc[i + 1]),
+        'stop': float(frame['open'].iloc[i + 1]) - 10.0,
+        'target': float(frame['open'].iloc[i + 1]) + 20.0,
+        'depth': 20.0, 'realized_pts': 0.0, 'live_pts': 4.2, 'r_mult': 0.21,
+        'option': mod.itm_option('NIFTY', float(frame['open'].iloc[i + 1]), 'W'),
+        'premium': {'entry': {'ask': 146.2, 'bid': 145.8, 'ts_ist': '01 Jan 2027, 2:58 PM IST',
+                              'entry_basis': 'first_live_observation',
+                              'instrument_key': 'NSE_FO|44006'},
+                    'exit': {'fill': 145.8, 'ts_ist': '01 Jan 2027, 2:58 PM IST',
+                             'instrument_key': 'NSE_FO|44006'},
+                    'real_net_rs': -36.1, 'best_bid': 145.8,
+                    'margin_used_rs': 9503.0, 'costs_rs': 10.06,
+                    'gross_rs': -26.0, 'roi_pct': -0.38,
+                    'ltp_basis': None, 'entry_ltp': None, 'exit_ltp': None,
+                    'ltp_gross_rs': None, 'ltp_costs_rs': None,
+                    'ltp_net_rs': None, 'ltp_roi_pct': None,
+                    'ltp_entry_ts_ist': None, 'ltp_exit_ts_ist': None},
+    }
+    workdir.joinpath('signals.json').write_text(json.dumps({'seen': [], 'signals': [live_sig]}))
+    alerts = [
+        {'symbol': 'NIFTY', 'tf': '1m', 'kind': 'W', 'grade': 'A+',
+         'decision_ts': dec_ts, 'alert_ts_ist': '01 Jan 2027, 2:59 PM IST',
+         'pre_ref': 'CONFIRMED', 'chart_path': '/charts/NIFTY.png', 'neckline': 25050.0},
+        {'symbol': 'SENSEX', 'tf': '5m', 'kind': 'M', 'grade': 'WATCH',
+         'decision_ts': '2027-01-01T11:00:00+05:30', 'alert_ts_ist': '01 Jan 2027, 11:01 AM IST',
+         'pre_ref': 'PRE-FORMING', 'chart_path': None, 'neckline': None},
+    ]
+    stub = SimpleNamespace(load_telegram_alerts=MagicMock(return_value=alerts),
+                           to_preview_hits=MagicMock(return_value=[{'symbol': a['symbol'], 'source': 'telegram'}
+                                                                    for a in alerts]))
+    monkeypatch.setattr(mod, '_load_telegram_adapter', lambda: stub)
+    _install(monkeypatch, frame, {}, {})
+
+    _run_once()
+
+    data = json.loads(workdir.joinpath('live_data/telegram_alerts.json').read_text())
+    joined = data['alerts'][0]
+    assert joined['status'] == 'LIVE' and joined['matched'] is True
+    assert joined['premium']['real_net_rs'] == -36.1
+    assert joined['premium']['margin_used_rs'] == 9503.0
+    assert joined['option']['type'] == 'CE' and joined['entry'] == live_sig['spot']
+    assert joined['data-entry-ts-ist'] == '01 Jan 2027, 2:58 PM IST'
+    assert data['alerts'][1]['status'] == 'WATCH' and data['alerts'][1]['matched'] is False
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert "'<span class=\\'badge ' + (live ? 'live' : 'closed') + '\\'>' + (live ? 'LIVE' : 'CLOSED') + '</span>'" in html
+    assert '+ nLive + \' LIVE / \' + nClosed + \' CLOSED / \' + nWatch + \' WATCH · \'' in html
+
+
+def test_clicked_row_focus_zoom_and_clear_full_view(workdir, frame, monkeypatch):
+    _install(monkeypatch, frame, {}, {})
+    _run_once()
+    html_text = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert 'function focusLogicalRange(' in html_text
+    assert 'entryIdx - 2' in html_text and 'exitIdx + 2' in html_text
+    assert 'chart.timeScale().setVisibleLogicalRange(range' in html_text
+    assert 'optChart.timeScale().setVisibleLogicalRange(optRange)' in html_text
+    assert 'selBo = null; focusRange = null;' in html_text

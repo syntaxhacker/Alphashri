@@ -299,7 +299,7 @@ def empty_premium() -> dict:
             'margin_used_rs': None, 'costs_rs': None, 'gross_rs': None, 'roi_pct': None,
             'ltp_basis': None, 'entry_ltp': None, 'exit_ltp': None,
             'ltp_gross_rs': None, 'ltp_costs_rs': None, 'ltp_net_rs': None,
-            'ltp_roi_pct': None}
+            'ltp_roi_pct': None, 'ltp_entry_ts_ist': None, 'ltp_exit_ts_ist': None}
 
 
 def premium_exit_is_causal(s: dict, d: pd.DataFrame) -> bool:
@@ -354,7 +354,8 @@ def clear_real_premium(prem: dict) -> None:
                  'margin_used_rs': None, 'costs_rs': None, 'gross_rs': None,
                  'roi_pct': None, 'ltp_basis': None, 'entry_ltp': None,
                  'exit_ltp': None, 'ltp_gross_rs': None, 'ltp_costs_rs': None,
-                 'ltp_net_rs': None, 'ltp_roi_pct': None})
+                 'ltp_net_rs': None, 'ltp_roi_pct': None,
+                 'ltp_entry_ts_ist': None, 'ltp_exit_ts_ist': None})
 
 
 def update_real_premium(s: dict, quotes: dict, cost_fn) -> None:
@@ -486,6 +487,7 @@ def classify_signal(s: dict, d: pd.DataFrame) -> None:
         pos = int(d.index.searchsorted(pd.Timestamp(s['t_breakout']), side='left'))
         entry_ts = d.index[min(pos + 1, len(d) - 1)]
     start = int(d.index.searchsorted(entry_ts, side='left'))
+    exit_t = None
     for ts, r in d.iloc[start:].iterrows():
         if ts.time() >= pd.Timestamp('15:25').time():
             break
@@ -493,9 +495,11 @@ def classify_signal(s: dict, d: pd.DataFrame) -> None:
         # Stop wins when both levels are touched inside the same candle.
         if (lo <= s['stop']) if dirn == 1 else (hi >= s['stop']):
             stop_hit = True
+            exit_t = ts.isoformat()
             break
         if (hi >= s['target']) if dirn == 1 else (lo <= s['target']):
             target_hit = True
+            exit_t = ts.isoformat()
             break
     exit_price = None
     if stop_hit:
@@ -510,6 +514,7 @@ def classify_signal(s: dict, d: pd.DataFrame) -> None:
         status, reason = 'CLOSED', 'TIME EXIT 60m'
         pts = dirn * (spot - s['spot'])
         exit_price = spot
+        exit_t = d.index[-1].isoformat()
     else:
         status, reason = 'LIVE', 'open'
         pts = 0.0
@@ -518,6 +523,7 @@ def classify_signal(s: dict, d: pd.DataFrame) -> None:
                                     s['option']['lot'])['total_costs']
     realized_r = round(pts / s['depth'], 2) if s.get('depth') else 0.0
     s.update(status=status, exit_reason=reason, exit_price=exit_price,
+             exit_t=exit_t if status == 'CLOSED' else None,
              realized_pts=round(pts, 2), r_mult=realized_r if status == 'CLOSED' else s.get('r_mult', 0.0),
              realized_pnl_rs=round(pts * 0.70 * s['option']['lot'] - costs, 1))
 
@@ -635,8 +641,10 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
         real_net_v = _num(prem.get('real_net_rs'))
         exit_ts_full = ((exit_p.get('ts_ist') if exit_p else None)
                         or prem.get('best_bid_ts_ist') or '')
+        is_ltp = prem.get('ltp_basis') == 'upstox_v3_option_ohlc' and ltp_v is not None
         prem_attrs = (
             f'data-option="{esc(f"{opt} · lot {o["lot"]}")}" '
+            f'data-pts="{pts:+.1f}" data-r="{fmt_r(s.get("r_mult"))}" '
             f'data-entry-ask="{esc(rs_2(entry_p.get("ask")) if entry_p else "")}" '
             f'data-entry-ts="{esc(short_ts(entry_p.get("ts_ist")) if entry_p else "")}" '
             f'data-entry-ts-ist="{esc(entry_p.get("ts_ist") or "") if entry_p else ""}" '
@@ -650,6 +658,14 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
             f'data-ltp-exit="{esc(rs_2(prem.get("exit_ltp")))}" '
             f'data-ltp-roi="{esc(fmt_roi(prem.get("ltp_roi_pct")) if ltp_v is not None else "")}" '
             f'data-ltp-detail="{esc(ltp_note)}" '
+            f'data-entry-ltp="{esc(rs_2(prem.get("entry_ltp")) if is_ltp else "")}" '
+            f'data-exit-ltp="{esc(rs_2(prem.get("exit_ltp")) if is_ltp else "")}" '
+            f'data-entry-ltp-ts-ist="{esc(short_ts(prem.get("ltp_entry_ts_ist")) if is_ltp else "")}" '
+            f'data-exit-ltp-ts-ist="{esc(short_ts(prem.get("ltp_exit_ts_ist")) if is_ltp else "")}" '
+            f'data-ltp-net-rs="{esc(fmt_rs(prem.get("ltp_net_rs"), signed=True) if is_ltp else "")}" '
+            f'data-ltp-roi-pct="{esc(fmt_roi(prem.get("ltp_roi_pct")) if is_ltp else "")}" '
+            f'data-ltp-gross-rs="{esc(fmt_rs(prem.get("ltp_gross_rs"), signed=True) if is_ltp else "")}" '
+            f'data-ltp-costs-rs="{esc(rs_2(prem.get("ltp_costs_rs")) if is_ltp else "")}" '
         )
         row = (
             f'<tr class="card {"is-live" if is_live else "is-closed"}" data-symbol="{sym}" '
@@ -849,30 +865,78 @@ function setLedgerSource(src) {{
     tg.innerHTML = '<tr class="group"><td colspan="17">Source: telegram-wm-alerts · unavailable</td></tr>';
   }});
 }}
+function n2(v) {{ return v == null ? '—' : Number(v).toFixed(2); }}
+function rs0(v) {{ return v == null ? '—' : '₹' + Number(v).toLocaleString('en-IN', {{ maximumFractionDigits: 0 }}); }}
+function roiS(v) {{ return v == null ? '—' : (Number(v) > 0 ? '+' : '') + Number(v).toFixed(2) + '%'; }}
 function renderTelegramRows(d) {{
-  var rows = (d.alerts || []).slice().reverse();
-  var out = '<tr class="group"><td colspan="17">Source: telegram-wm-alerts · ' + rows.length + ' ALERTS · ' + escHtml(d.generated_at_ist || '') + '</td></tr>';
-  rows.forEach(function(a) {{
+  var all = d.alerts || [];
+  var nLive = all.filter(a => a.status === 'LIVE').length;
+  var nClosed = all.filter(a => a.status === 'CLOSED').length;
+  var nWatch = all.length - nLive - nClosed;
+  var out = '<tr class="group"><td colspan="17">Source: telegram-wm-alerts · '
+    + nLive + ' LIVE / ' + nClosed + ' CLOSED / ' + nWatch + ' WATCH · ' + escHtml(d.generated_at_ist || '') + '</td></tr>';
+  all.slice().reverse().forEach(function(a) {{
     var sym = escHtml(a.symbol || ''), tf = escHtml(a.tf || '');
     var dec = escHtml(a.decision_ts || ''), grade = escHtml(a.grade || '');
     var label = (a.symbol || '') + ' ' + (a.tf || '') + ' · ' + (a.kind || '') + ' ' + (a.grade || '') + ' · ' + (a.decision_label_ist || dec);
+    var isPos = !!a.matched;
+    var st = a.status || 'WATCH', live = st === 'LIVE';
     var pre = a.pre_ref ? escHtml(a.pre_ref) : '—';
     var neck = a.neckline != null ? Number(a.neckline).toFixed(2) : null;
     var chart = a.chart_path ? '<a href="' + escHtml(a.chart_path) + '" target="_blank">CHART</a>' : '—';
-    out += '<tr class="card is-closed" data-symbol="' + sym + '" data-breakout="' + dec + '" '
-      + 'data-label="' + escHtml(label) + '" data-decision-label="' + escHtml(a.decision_label_ist || dec) + '" '
-      + 'data-alert-label="' + escHtml(a.alert_label_ist || a.alert_ts_ist || 'n/a') + '" '
-      + 'data-pre-ref="' + pre + '" title="alert ' + escHtml(a.alert_label_ist || a.alert_ts_ist || 'n/a') + '" '
+    var o = a.option || {{}}, p = (isPos && a.premium) ? a.premium : {{}};
+    var ep = p.entry || {{}}, xp = p.exit || {{}};
+    var pts = isPos ? (live ? a.live_pts : a.realized_pts) : null;
+    var opt = isPos && o.type
+      ? escHtml(o.type + ' ' + Number(o.strike).toFixed(0)) + ' · lot ' + (o.lot || '—')
+        + (a.chart_path ? ' ' + chart : '')
+      : (pre + (a.chart_path ? ' ' + chart : ''));
+    var badge = isPos
+      ? '<span class=\\'badge ' + (live ? 'live' : 'closed') + '\\'>' + (live ? 'LIVE' : 'CLOSED') + '</span>'
+      : '<span class=\\'badge closed\\'>' + escHtml(st) + '</span>';
+    var attrs = 'data-option="' + (isPos && o.type ? escHtml(o.type + ' ' + Number(o.strike).toFixed(0) + ' · lot ' + (o.lot || '—')) : '') + '" '
+      + 'data-pts="' + (isPos && pts != null ? Number(pts).toFixed(1) : '') + '" '
+      + 'data-r="' + (isPos && a.r_mult != null ? Number(a.r_mult).toFixed(2) : '') + '" '
+      + 'data-entry-ask="' + (isPos && ep.ask != null ? n2(ep.ask) : '') + '" '
+      + 'data-entry-ts="' + (isPos && ep.ask != null ? String(a['data-entry-ts-ist'] || '').split(', ').pop() : '') + '" '
+      + 'data-entry-ts-ist="' + escHtml(isPos && a['data-entry-ts-ist'] ? a['data-entry-ts-ist'] : '') + '" '
+      + 'data-exit-bid="' + (isPos && xp.fill != null ? n2(xp.fill) : '') + '" '
+      + 'data-exit-bid-ts="' + (isPos && xp.fill != null ? String(a['data-exit-ts-ist'] || '').split(', ').pop() : '') + '" '
+      + 'data-exit-ts-ist="' + escHtml(isPos && a['data-exit-ts-ist'] ? a['data-exit-ts-ist'] : '') + '" '
+      + 'data-best-bid="' + (isPos && p.best_bid != null ? n2(p.best_bid) : '') + '" '
+      + 'data-real-net="' + (isPos && p.real_net_rs != null ? rs0(p.real_net_rs) : '') + '" '
+      + 'data-entry-ltp="' + (isPos && p.entry_ltp != null ? n2(p.entry_ltp) : '') + '" '
+      + 'data-exit-ltp="' + (isPos && p.exit_ltp != null ? n2(p.exit_ltp) : '') + '" '
+      + 'data-entry-ltp-ts-ist="' + (isPos && p.ltp_entry_ts_ist ? escHtml(String(p.ltp_entry_ts_ist).split(', ').pop()) : '') + '" '
+      + 'data-exit-ltp-ts-ist="' + (isPos && p.ltp_exit_ts_ist ? escHtml(String(p.ltp_exit_ts_ist).split(', ').pop()) : '') + '" '
+      + 'data-ltp-net-rs="' + (isPos && p.ltp_net_rs != null ? rs0(p.ltp_net_rs) : '') + '" '
+      + 'data-ltp-roi-pct="' + (isPos && p.ltp_roi_pct != null ? roiS(p.ltp_roi_pct) : '') + '" '
+      + 'data-ltp-gross-rs="' + (isPos && p.ltp_gross_rs != null ? rs0(p.ltp_gross_rs) : '') + '" '
+      + 'data-ltp-costs-rs="' + (isPos && p.ltp_costs_rs != null ? n2(p.ltp_costs_rs) : '') + '" '
+      + 'data-pre-ref="' + pre + '" '
+      + 'data-decision-label="' + escHtml(a.decision_label_ist || dec) + '" '
+      + 'data-alert-label="' + escHtml(a.alert_label_ist || a.alert_ts_ist || 'n/a') + '"';
+    out += '<tr class="' + (isPos ? ('card ' + (live ? 'is-live' : 'is-closed')) : 'card is-closed') + '" '
+      + 'data-symbol="' + sym + '" data-breakout="' + dec + '" data-label="' + escHtml(label) + '" '
+      + attrs + ' title="alert ' + escHtml(a.alert_label_ist || a.alert_ts_ist || 'n/a') + '" '
       + 'onclick="selectTelegramRow(\\'' + sym + '\\',\\'' + dec + '\\',this)">'
-      + '<td class="c"><span class=\\'badge closed\\'>ALERT</span></td>'
+      + '<td class="c">' + badge + '</td>'
       + '<td class="t">' + escHtml(a.decision_label_ist || dec) + '</td>'
       + '<td>' + sym + ' ' + tf + '</td>'
       + '<td>' + escHtml(a.kind || '') + ' · ' + grade + '</td>'
-      + '<td title="PRE ref">' + pre + '</td>'
-      + '<td class="n">' + (neck ? 'NECK ' + neck : '—') + '</td>'
-      + '<td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td>'
-      + '<td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td>'
-      + '<td class="n">—</td><td class="n">—</td><td class="n">' + chart + '</td></tr>';
+      + '<td>' + opt + '</td>'
+      + '<td class="n">' + (isPos && a.entry != null ? n2(a.entry) : (neck ? 'NECK ' + neck : '—')) + '</td>'
+      + '<td class="n">' + (isPos ? n2(a.stop) : '—') + '</td>'
+      + '<td class="n">' + (isPos ? n2(a.target) : '—') + '</td>'
+      + '<td class="n">' + (isPos ? n2(live ? a.entry : a.exit) : '—') + '</td>'
+      + '<td class="n">' + (isPos && pts != null ? (Number(pts) >= 0 ? '+' : '') + Number(pts).toFixed(1) : '—') + '</td>'
+      + '<td class="n">' + (isPos && a.r_mult != null ? Number(a.r_mult).toFixed(2) : '—') + '</td>'
+      + '<td class="n">' + (isPos ? rs0(p.margin_used_rs) : '—') + '</td>'
+      + '<td class="n">' + (isPos ? rs0(p.costs_rs) : '—') + '</td>'
+      + '<td class="n">' + (isPos ? rs0(p.gross_rs) : '—') + '</td>'
+      + '<td class="n">' + (isPos ? rs0(p.real_net_rs) : '—') + '</td>'
+      + '<td class="n">' + (isPos ? roiS(p.roi_pct) : '—') + '</td>'
+      + '<td class="n">' + (isPos ? rs0(p.ltp_net_rs) : chart) + '</td></tr>';
   }});
   document.getElementById('telegram-rows').innerHTML = out;
 }}
@@ -880,10 +944,28 @@ function selectTelegramRow(sym, dec, el) {{
   document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
   el.classList.add('active');
   document.getElementById('sel-label').textContent = 'TELEGRAM · ' + (el.dataset.label || dec);
-  document.getElementById('prem-line').textContent = 'Source: telegram-wm-alerts · PRE REF ' + (el.dataset.preRef || '—')
-    + ' · decision ' + (el.dataset.decisionLabel || dec) + ' · alert ' + (el.dataset.alertLabel || 'n/a');
+  var d = el.dataset;
+  if (d.option) {{
+    setFocusFromRow(el);
+    document.getElementById('prem-line').textContent = premLine(el);
+    loadOptionChart(sym, optionFromAttr(d.option), {{
+      entry: d.entryAsk ? {{ ask: numOfRs(d.entryAsk), ts_ist: d.entryTsIst || null }} : null,
+      exit: d.exitBid ? {{ fill: numOfRs(d.exitBid), ts_ist: d.exitTsIst || null }} : null,
+      best_bid: d.bestBid ? numOfRs(d.bestBid) : null,
+      best_bid_ts_ist: d.exitTsIst || null,
+      ltp: d.entryLtp ? {{
+        entry_ltp: d.entryLtp, exit_ltp: d.exitLtp,
+        ltp_entry_ts_ist: d.entryLtpTsIst || null,
+        ltp_exit_ts_ist: d.exitLtpTsIst || null
+      }} : null
+    }});
+  }} else {{
+    focusRange = null;
+    document.getElementById('prem-line').textContent = 'Source: telegram-wm-alerts · PRE REF ' + (d.preRef || '—')
+      + ' · decision ' + (d.decisionLabel || dec) + ' · alert ' + (d.alertLabel || 'n/a');
+    loadOptionChart(sym, null, null);
+  }}
   loadSym(sym, dec);
-  loadOptionChart(sym, null, null);
 }}
 function syncSymButtons(sym) {{
   document.querySelectorAll('button.sym').forEach(b => b.classList.toggle('active', b.dataset.sym === sym));
@@ -899,11 +981,25 @@ function setTf(tf) {{
 function premLine(el) {{
   var d = el.dataset;
   var parts = [d.option || '—'];
-  parts.push(d.entryAsk ? ('ENTRY ASK ' + d.entryAsk + (d.entryTs ? ' @' + d.entryTs : '')) : 'ENTRY ASK unavailable');
-  parts.push(d.exitBid ? ('EXIT BID ' + d.exitBid + (d.exitBidTs ? ' @' + d.exitBidTs : '')) : 'EXIT BID unavailable');
-  if (d.bestBid) parts.push('BEST BID ' + d.bestBid);
-  if (d.realNet) parts.push('REAL NET ' + d.realNet);
-  if (d.ltpNet) parts.push('V3 LTP ' + d.ltpNet + (d.ltpRoi ? ' · ROI ' + d.ltpRoi : '') + ' (upstox_v3_option_ohlc)');
+  var hasBidAsk = !!(d.entryAsk || d.exitBid || d.realNet);
+  if (hasBidAsk) {{
+    parts.push(d.entryAsk ? ('ENTRY ASK ' + d.entryAsk + (d.entryTs ? ' @' + d.entryTs : '')) : 'ENTRY ASK unavailable');
+    parts.push(d.exitBid ? ('EXIT BID ' + d.exitBid + (d.exitBidTs ? ' @' + d.exitBidTs : '')) : 'EXIT BID unavailable');
+    if (d.bestBid) parts.push('BEST BID ' + d.bestBid);
+    if (d.realNet) parts.push('REAL NET ' + d.realNet);
+  }}
+  if (d.entryLtp || d.exitLtp) {{
+    parts.push('ENTRY LTP ' + (d.entryLtp || 'n/a') + (d.entryLtpTsIst ? ' @' + d.entryLtpTsIst : ''));
+    parts.push('→ EXIT LTP ' + (d.exitLtp || 'n/a') + (d.exitLtpTsIst ? ' @' + d.exitLtpTsIst : ''));
+    if (d.ltpGrossRs) parts.push('GROSS ' + d.ltpGrossRs);
+    if (d.ltpCostsRs) parts.push('COSTS ' + d.ltpCostsRs);
+    if (d.ltpNetRs) parts.push('V3 LTP NET ' + d.ltpNetRs);
+    if (d.ltpRoiPct) parts.push('ROI ' + d.ltpRoiPct);
+    if (d.pts) parts.push('(underlying ' + d.pts + ' pts' + (d.r ? ' / ' + d.r + 'R' : '') + ')');
+    parts.push('V3 OPTION OHLC (not bid/ask fill)');
+  }} else if (!hasBidAsk) {{
+    parts.push('real option entry/exit unavailable');
+  }}
   return parts.join(' · ');
 }}
 var optChart = null, bidSeries = null, askSeries = null, optMk = null, optMode = null;
@@ -935,6 +1031,28 @@ function snapMarkerTime(t, pts) {{
   var best = pts[0].t, gap = Math.abs((t || 0) - best);
   pts.forEach(function(p) {{ var g = Math.abs((t || 0) - p.t); if (g < gap) {{ gap = g; best = p.t; }} }});
   return best;
+}}
+var focusRange = null;
+function setFocusFromRow(el) {{
+  var d = el.dataset;
+  var entry = istTsToEpoch(d.entryTsIst || d.entryLtpTsIst);
+  var exit = istTsToEpoch(d.exitTsIst || d.exitLtpTsIst);
+  focusRange = entry ? {{ entry: entry, exit: exit }} : null;
+}}
+function focusLogicalRange(data, entryEpoch, exitEpoch) {{
+  var n = data.length;
+  if (!n || !entryEpoch) return null;
+  var entryIdx = 0, exitIdx = n - 1, i;
+  for (i = 0; i < n; i++) {{
+    if (Number(data[i].time) >= entryEpoch) {{ entryIdx = i; break; }}
+  }}
+  if (exitEpoch) {{
+    for (i = n - 1; i >= 0; i--) {{
+      if (Number(data[i].time) <= exitEpoch) {{ exitIdx = i; break; }}
+    }}
+  }}
+  if (exitIdx < entryIdx) exitIdx = entryIdx;
+  return {{ from: Math.max(-2, entryIdx - 2), to: Math.min(n + 2, exitIdx + 2) }};
 }}
 function optEmpty(msg) {{
   document.getElementById('opt-empty').style.display = '';
@@ -1000,13 +1118,23 @@ function loadOptionChart(sym, option, prem) {{
     var exitTs = istTsToEpoch(prem && prem.exit ? prem.exit.ts_ist : (prem ? prem.best_bid_ts_ist : null));
     if (entryAsk != null) markers.push({{ time: snapMarkerTime(entryTs, seriesPts), position: 'belowBar', color: '#38bdf8', shape: 'arrowUp', text: 'ENTRY ASK ₹' + entryAsk.toFixed(2) }});
     if (exitBid != null) markers.push({{ time: snapMarkerTime(exitTs, seriesPts), position: 'aboveBar', color: '#4ade80', shape: 'arrowDown', text: 'EXIT/BEST BID ₹' + exitBid.toFixed(2) }});
+    if (mode === 'ohlc' && prem && prem.ltp) {{
+      var ltpEntry = numOfRs(prem.ltp.entry_ltp), ltpExit = numOfRs(prem.ltp.exit_ltp);
+      var ltpEntryTs = istTsToEpoch(prem.ltp.ltp_entry_ts_ist);
+      var ltpExitTs = istTsToEpoch(prem.ltp.ltp_exit_ts_ist);
+      if (ltpEntry != null) markers.push({{ time: snapMarkerTime(ltpEntryTs, seriesPts), position: 'belowBar', color: '#fde047', shape: 'arrowUp', text: 'ENTRY LTP ₹' + ltpEntry.toFixed(2) }});
+      if (ltpExit != null) markers.push({{ time: snapMarkerTime(ltpExitTs, seriesPts), position: 'aboveBar', color: '#c084fc', shape: 'arrowDown', text: 'EXIT LTP ₹' + ltpExit.toFixed(2) }});
+    }}
     if (optMk) optMk.setMarkers(markers); else optMk = LightweightCharts.createSeriesMarkers(bidSeries, markers);
-    optChart.timeScale().fitContent();
+    var optRange = focusRange ? focusLogicalRange(seriesPts.map(p => ({{ time: p.t }})), focusRange.entry, focusRange.exit) : null;
+    if (optRange) optChart.timeScale().setVisibleLogicalRange(optRange);
+    else optChart.timeScale().fitContent();
     document.getElementById('opt-empty').style.display = 'none';
   }}).catch(() => optEmpty('Option chart feed unavailable'));
 }}
 function selectTrade(sym, bo, el) {{
   selSym = sym; selBo = bo;
+  setFocusFromRow(el);
   document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
   el.classList.add('active');
   document.getElementById('sel-label').textContent = 'SELECTED · ' + (el.dataset.label || bo);
@@ -1018,11 +1146,16 @@ function selectTrade(sym, bo, el) {{
     entry: d.entryAsk ? {{ ask: numOfRs(d.entryAsk), ts_ist: d.entryTsIst || null }} : null,
     exit: d.exitBid ? {{ fill: numOfRs(d.exitBid), ts_ist: d.exitTsIst || null }} : null,
     best_bid: d.bestBid ? numOfRs(d.bestBid) : null,
-    best_bid_ts_ist: d.exitTsIst || null
+    best_bid_ts_ist: d.exitTsIst || null,
+    ltp: d.entryLtp ? {{
+      entry_ltp: d.entryLtp, exit_ltp: d.exitLtp,
+      ltp_entry_ts_ist: d.entryLtpTsIst || null,
+      ltp_exit_ts_ist: d.exitLtpTsIst || null
+    }} : null
   }});
 }}
 function clearTrade() {{
-  selBo = null;
+  selBo = null; focusRange = null;
   document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
   document.getElementById('sel-label').textContent = 'ALL TRADES · latest signal markers';
   document.getElementById('prem-line').textContent = ledgerSrc === 'telegram'
@@ -1043,7 +1176,12 @@ function loadSym(sym, boOverride) {{
     var markers = s ? (s.markers || []) : [];
     if (mk) mk.setMarkers(markers); else mk = LightweightCharts.createSeriesMarkers(series, markers);
     var n = candles ? candles.length : 1;
-    chart.timeScale().setVisibleLogicalRange({{ from: -Math.ceil(n * 0.03), to: n + Math.ceil(n * 0.40) }});
+    if (focusRange) {{
+      if (!focusRange.entry && s) focusRange.entry = istTsToEpoch(s.entry_t);
+      if (!focusRange.exit) focusRange.exit = (s && s.exit_t) ? istTsToEpoch(s.exit_t) : (n ? candles[n - 1].time : null);
+    }}
+    var range = focusRange ? focusLogicalRange(candles, focusRange.entry, focusRange.exit) : null;
+    chart.timeScale().setVisibleLogicalRange(range || {{ from: -Math.ceil(n * 0.03), to: n + Math.ceil(n * 0.40) }});
   }});
 }}
 loadSym(defaultSym);
@@ -1185,6 +1323,38 @@ def backfill_option_v3_ohlc(signals: list[dict]) -> None:
     os.replace(tmp, path)
 
 
+def clear_ltp(prem: dict) -> None:
+    prem.update({'ltp_basis': None, 'entry_ltp': None, 'exit_ltp': None,
+                 'ltp_gross_rs': None, 'ltp_costs_rs': None, 'ltp_net_rs': None,
+                 'ltp_roi_pct': None, 'ltp_entry_candle_t': None,
+                 'ltp_exit_candle_t': None, 'ltp_entry_ts_ist': None,
+                 'ltp_exit_ts_ist': None})
+
+
+def derive_exit_ts(s: dict, d: pd.DataFrame | None):
+    """Exact causal exit bar timestamp: recorded exit_t or first bar touching exit_price."""
+    et = _parse_ts_ist(s.get('exit_t'))
+    if et is not None:
+        return et
+    entry_ts = _parse_ts_ist(s.get('entry_t'))
+    if entry_ts is None or d is None or d.empty:
+        return None
+    reason, ep = s.get('exit_reason') or '', s.get('exit_price')
+    if reason == 'TIME EXIT 60m' or ep is None:
+        return d.index[-1]
+    ep, dirn = float(ep), (1 if s['kind'] == 'W' else -1)
+    start = int(d.index.searchsorted(entry_ts, side='left'))
+    for ts, r in d.iloc[start:].iterrows():
+        if ts.time() >= pd.Timestamp('15:25').time():
+            break
+        hi, lo = float(r['high']), float(r['low'])
+        hit = ((lo <= ep) if dirn == 1 else (hi >= ep)) if reason == 'STOP' \
+              else ((hi >= ep) if dirn == 1 else (lo <= ep))
+        if hit:
+            return ts
+    return None
+
+
 def realize_v3_ltp(signals: list[dict], frames_by_sym: dict[str, pd.DataFrame]) -> int:
     """Realize CLOSED trades from real Upstox V3 option 1m OHLC closes (never bid/ask)."""
     from backtest.costs import calculate_trading_costs
@@ -1208,22 +1378,20 @@ def realize_v3_ltp(signals: list[dict], frames_by_sym: dict[str, pd.DataFrame]) 
         pts = [p for p in (series.get(key) or [])
                if isinstance(p, dict) and _num(p.get('c')) is not None]
         entry_ts = _parse_ts_ist(s.get('entry_t'))
-        if not pts or entry_ts is None:
+        exit_ts = derive_exit_ts(s, frames_by_sym.get(s['symbol']))
+        if not pts or entry_ts is None or exit_ts is None:
+            clear_ltp(prem)
             continue
-        d = frames_by_sym.get(s['symbol'])
-        exit_ts = entry_ts
-        if d is not None and s.get('exit_price') is not None:
-            ep, dirn = float(s['exit_price']), (1 if s['kind'] == 'W' else -1)
-            start = int(d.index.searchsorted(entry_ts, side='left'))
-            for ts, r in d.iloc[start:].iterrows():
-                exit_ts = ts
-                if (float(r['low']) <= ep) if dirn == 1 else (float(r['high']) >= ep):
-                    break
         ec = min(pts, key=lambda p: abs(p['t'] - int(entry_ts.timestamp())))
         xc = min(pts, key=lambda p: abs(p['t'] - int(exit_ts.timestamp())))
+        # Never substitute the entry candle for a missing exit candle.
+        if xc['t'] <= ec['t']:
+            clear_ltp(prem)
+            continue
         entry_ltp, exit_ltp = round(float(ec['c']), 2), round(float(xc['c']), 2)
         lot = int(o.get('lot') or 0)
         if entry_ltp <= 0 or exit_ltp <= 0 or lot <= 0:
+            clear_ltp(prem)
             continue
         gross = round((exit_ltp - entry_ltp) * lot, 2)
         costs = round(calculate_trading_costs(entry_ltp, exit_ltp, lot)['total_costs'], 2)
@@ -1232,7 +1400,9 @@ def realize_v3_ltp(signals: list[dict], frames_by_sym: dict[str, pd.DataFrame]) 
                     entry_ltp=entry_ltp, exit_ltp=exit_ltp,
                     ltp_gross_rs=gross, ltp_costs_rs=costs, ltp_net_rs=net,
                     ltp_roi_pct=round(net / (entry_ltp * lot) * 100, 2),
-                    ltp_entry_candle_t=ec['t'], ltp_exit_candle_t=xc['t'])
+                    ltp_entry_candle_t=ec['t'], ltp_exit_candle_t=xc['t'],
+                    ltp_entry_ts_ist=hdt(pd.Timestamp(ec['t'], unit='s', tz=IST)),
+                    ltp_exit_ts_ist=hdt(pd.Timestamp(xc['t'], unit='s', tz=IST)))
         count += 1
     return count
 
@@ -1343,20 +1513,57 @@ def export_telegram_alerts() -> dict:
         today_start_ist = datetime.now(IST).date().isoformat()
         alerts = adapter.load_telegram_alerts(symbols=('NIFTY', 'SENSEX'), since=today_start_ist)
         hits = adapter.to_preview_hits(alerts)
+        try:
+            monitor = json.loads(JSON_OUT.read_text()).get('signals', []) if JSON_OUT.exists() else []
+        except Exception:
+            monitor = []
+        by_key: dict[tuple, list[tuple[int, dict]]] = {}
+        for s in monitor:
+            ts = _parse_ts_ist(s.get('t_breakout'))
+            if ts is None:
+                continue
+            by_key.setdefault((s.get('symbol'), s.get('tf', '1m'), s.get('kind')), []).append(
+                (int(ts.timestamp()), s))
         out_alerts = []
         for a in alerts:
             q = a.get('quality') if isinstance(a.get('quality'), dict) else {}
             dec = a.get('decision_ts') or a.get('decision_ts_ist')
             alert_ts = a.get('alert_ts_ist') or a.get('telegram_sent_ts_ist')
-            out_alerts.append({
+            dec_ts = _parse_ts_ist(dec)
+            match, best_gap = None, 10 ** 9
+            if dec_ts is not None:
+                for t_epoch, s in by_key.get((a.get('symbol'), a.get('tf'), a.get('kind')), []):
+                    gap = abs(t_epoch - int(dec_ts.timestamp()))
+                    if gap <= 60 and gap < best_gap:
+                        match, best_gap = s, gap
+            watch_status = a.get('status') or a.get('path')
+            if watch_status not in ('PRE-FORMING', 'FORMING', 'CONFIRMED'):
+                watch_status = 'WATCH'
+            rec = {
                 'symbol': a.get('symbol'), 'tf': a.get('tf'), 'kind': a.get('kind'),
                 'grade': a.get('grade') or a.get('quality_tier') or a.get('quality'),
                 'decision_ts': dec, 'alert_ts_ist': alert_ts,
-                'decision_label_ist': hdt(_parse_ts_ist(dec)) if _parse_ts_ist(dec) else None,
+                'decision_label_ist': hdt(dec_ts) if dec_ts else None,
                 'alert_label_ist': hdt(_parse_ts_ist(alert_ts)) if _parse_ts_ist(alert_ts) else None,
                 'pre_ref': a.get('pre_ref'), 'chart_path': a.get('chart_path'),
                 'neckline': q.get('neck') if q.get('neck') is not None else a.get('neckline'),
-            })
+                'status': (match.get('status', 'LIVE') if isinstance(match, dict) else watch_status),
+                'matched': bool(match),
+            }
+            if isinstance(match, dict):
+                p = match.get('premium') if isinstance(match.get('premium'), dict) else {}
+                ep, xp = (p.get('entry') or {}), (p.get('exit') or {})
+                rec.update({
+                    'entry': match.get('spot'), 'stop': match.get('stop'),
+                    'target': match.get('target'), 'exit': match.get('exit_price'),
+                    'exit_t': match.get('exit_t'),
+                    'realized_pts': match.get('realized_pts'),
+                    'live_pts': match.get('live_pts'), 'r_mult': match.get('r_mult'),
+                    'premium': p, 'option': match.get('option'),
+                    'data-entry-ts-ist': ep.get('ts_ist'),
+                    'data-exit-ts-ist': xp.get('ts_ist') or p.get('best_bid_ts_ist'),
+                })
+            out_alerts.append(rec)
         payload['alerts'] = out_alerts
         payload['preview_hits'] = hits
         (DATA_DIR / 'telegram_alerts.json').write_text(
@@ -1615,6 +1822,10 @@ def main():
                          live_pnl_rs=round(pts * 0.70 * s['option']['lot'] - costs, 1),
                          r_mult=round(pts / s['depth'], 2) if s['depth'] else 0.0, hits=hits)
                 classify_signal(s, d)
+                if s.get('status') == 'CLOSED' and not s.get('exit_t'):
+                    et = derive_exit_ts(s, d)
+                    if et is not None:
+                        s['exit_t'] = et.isoformat()
                 if isinstance(s.get('premium'), dict) and s['premium'].get('entry'):
                     if premium_exit_is_causal(s, d):
                         try:
