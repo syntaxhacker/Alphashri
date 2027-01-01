@@ -243,7 +243,7 @@ def test_format_signal_alert_v3_template_with_real_premium_and_proxy():
         '',
         '*CE 25000* × 65',
         'ENTRY *25047.30*   STOP 25037.10   TGT 25077.90',
-        'REAL ₹145.20 / ₹144.35  ·  proxy ₹+919',
+        'REAL ₹145.20 / ₹144.35',
         '────────────────────',
         '_Advisory · no orders_',
     ])

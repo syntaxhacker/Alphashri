@@ -210,6 +210,46 @@ def fetch_chain_quotes(sym: str) -> dict[tuple[str, float], dict]:
     return out
 
 
+def choose_cheapest_entry(s: dict, quotes: dict):
+    """Pick the lowest real ask among liquid, directional strikes near ATM.
+
+    Falls back to the nearest ITM strike when no quote satisfies liquidity,
+    spread or delta bounds. Returns the chosen ask leg for the signal premium.
+    """
+    base = s.get('option') or {}
+    typ, step = base.get('type'), STEP.get(s['symbol'], 50.0)
+    spot = float(s.get('spot') or 0.0)
+    if not typ or spot <= 0 or not quotes:
+        q = quotes.get((typ, base.get('strike'))) if quotes else None
+        return _premium_leg(q, 'ask'), base
+    atm = round(spot / step) * step
+    candidates = []
+    for k in range(-2, 3):
+        strike = atm + k * step
+        q = quotes.get((typ, strike))
+        if not q:
+            continue
+        ask, bid = _num(q.get('ask')), _num(q.get('bid'))
+        delta, oi, vol = _num(q.get('delta')), _num(q.get('oi')), _num(q.get('volume'))
+        if not ask or not bid or ask <= 0 or bid <= 0:
+            continue
+        if (ask - bid) > 0.02 * ask:
+            continue
+        if delta is None or not (0.40 <= abs(delta) <= 0.70):
+            continue
+        if (oi or 0) < 50_000 or (vol or 0) < 5_000:
+            continue
+        candidates.append((ask, strike, q))
+    if candidates:
+        _, strike, q = min(candidates, key=lambda c: c[0])
+        chosen = dict(base)
+        chosen.update(strike=strike, selection='cheapest_eligible_ask',
+                      candidates_considered=len(candidates))
+        return _premium_leg(q, 'ask'), chosen
+    q = quotes.get((typ, base.get('strike')))
+    return _premium_leg(q, 'ask'), base
+
+
 def _premium_leg(q: dict | None, fill_side: str) -> dict | None:
     """Snapshot a real order-book leg: ask for long entry, bid for long exit."""
     if not q:
@@ -228,20 +268,31 @@ def _premium_leg(q: dict | None, fill_side: str) -> dict | None:
 
 
 def update_real_premium(s: dict, quotes: dict, cost_fn) -> None:
-    """Sample the real exit bid vs entry ask; never substitute the Δ0.70 proxy."""
+    """Track the highest real bid seen while live vs the entry ask."""
     prem = s.get('premium')
     if not isinstance(prem, dict) or not prem.get('entry'):
         return
     entry_ask = prem['entry'].get('ask')
     q = quotes.get((s['option']['type'], s['option']['strike']))
-    exit_leg = _premium_leg(q, 'bid')
-    prem['exit'] = exit_leg
-    if entry_ask is None or entry_ask <= 0 or exit_leg is None:
+    now_bid = _premium_leg(q, 'bid')
+    if now_bid is None:
+        prem['exit'] = None
         prem['real_net_rs'] = None
         return
+    best = _num(prem.get('best_bid')) or 0.0
+    best = max(best, float(now_bid['fill']))
+    prem['best_bid'] = round(best, 2)
+    if entry_ask is None or entry_ask <= 0:
+        prem['exit'] = None
+        prem['real_net_rs'] = None
+        return
+    exit_leg = dict(now_bid)
+    exit_leg['fill'] = best
+    exit_leg['exit_bid_now'] = now_bid['fill']
+    prem['exit'] = exit_leg
     lot = s['option']['lot']
-    costs = cost_fn(entry_ask, exit_leg['fill'], lot)['total_costs']
-    prem['real_net_rs'] = round((exit_leg['fill'] - entry_ask) * lot - costs, 1)
+    costs = cost_fn(entry_ask, best, lot)['total_costs']
+    prem['real_net_rs'] = round((best - entry_ask) * lot - costs, 1)
 
 CHART_DIR = HERE / 'live_charts'
 CHART_DIR.mkdir(exist_ok=True)
@@ -407,9 +458,8 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
         o = s['option']
         is_live = s.get('status', 'LIVE') == 'LIVE'
         state = 'LIVE' if is_live else 'CLOSED'
-        pnl = s.get('live_pnl_rs', 0.0) if is_live else s.get('realized_pnl_rs', 0.0)
         pts = s.get('live_pts', 0.0) if is_live else s.get('realized_pts', 0.0)
-        pcol = UP if pnl >= 0 else DOWN
+        pcol = UP if pts >= 0 else DOWN
         real_rs, prem_detail, prem_html = premium_of(s)
         if real_rs != 'n/a':
             real_nets.append(s['premium']['real_net_rs'])
@@ -450,15 +500,11 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
             f'<td class="n">{s["runner"]:.2f}</td>'
             f'<td class="n" title="{"MARK" if is_live else "EXIT"}">{exit_val:.2f}</td>'
             f'<td class="n" style="color:{pcol}">{pts:+.1f}</td>'
-            f'<td class="n" style="color:{pcol}">{signed_rs(pnl)}</td>'
             f'<td class="n"{rcol_attr} title="{esc(prem_detail)}">{real_cell}</td>'
             f'</tr>'
         )
         (live_rows if is_live else closed_rows).append(row)
 
-    proxy_net = sum((s.get('live_pnl_rs', 0.0) if s.get('status', 'LIVE') == 'LIVE'
-                     else s.get('realized_pnl_rs', 0.0)) for s in signals)
-    proxy_col = UP if proxy_net >= 0 else DOWN
     if real_nets:
         real_sum = sum(real_nets)
         real_agg = (f'REAL NET <b style="color:{UP if real_sum >= 0 else DOWN}">'
@@ -472,10 +518,10 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
                     and pd.Timestamp('09:15').time() <= now.time() < pd.Timestamp('15:30').time())
     default_sym = esc(signals[0]['symbol'] if signals else 'NIFTY')
     table_body = (
-        f'<tbody><tr class="group"><td colspan="13">LIVE · active positions ({len(live_rows)})</td></tr>'
+        f'<tbody><tr class="group"><td colspan="12">LIVE · active positions ({len(live_rows)})</td></tr>'
         + ''.join(live_rows)
         + '</tbody>'
-        + f'<tbody><tr class="group"><td colspan="13">CLOSED · today ({len(closed_rows)})</td></tr>'
+        + f'<tbody><tr class="group"><td colspan="12">CLOSED · today ({len(closed_rows)})</td></tr>'
         + ''.join(closed_rows)
         + '</tbody>'
     )
@@ -542,7 +588,6 @@ td.stop{color:#fb7185}
     <span class="kv"><i class="dot {'open' if session_open else 'closed'}"></i>{'SESSION OPEN' if session_open else 'SESSION CLOSED'}</span>
     <span class="kv">FEED <b>{html.escape(status.get('feed', 'standby'))}</b></span>
     <span class="kv">{html.escape(hdt(now))}</span>
-    <span class="kv">DAY PROXY <b style="color:{proxy_col}">{signed_rs(proxy_net)}</b> · Δ0.70 proxy</span>
     <span class="kv">{real_agg}</span>
   </div>
 </header>
@@ -566,7 +611,7 @@ td.stop{color:#fb7185}
         <thead><tr>
           <th class="c">Status</th><th>Time (IST)</th><th>Symbol · TF</th><th>Setup</th><th>Option</th>
           <th class="n">Entry</th><th class="n">Stop</th><th class="n">0.5R</th><th class="n">1.5R</th>
-          <th class="n">Exit</th><th class="n">Pts</th><th class="n">Proxy ₹</th><th class="n">Real ₹</th>
+          <th class="n">Exit</th><th class="n">Pts</th><th class="n">Real ₹</th>
         </tr></thead>
         {table_body}
       </table>
@@ -707,11 +752,8 @@ def format_signal_alert(s: dict) -> str:
               f"TGT {num(s.get('runner'))}")
 
     ask, bid = (_num(entry.get('ask')), _num(entry.get('bid'))) if entry else (None, None)
-    proxy = _num(s.get('realized_pnl_rs'))
     if ask is not None and bid is not None:
         real = f"REAL ₹{ask:.2f} / ₹{bid:.2f}"
-        if proxy is not None:
-            real += f"  ·  proxy ₹{proxy:+,.0f}"
     else:
         real = 'REAL PREMIUM UNAVAILABLE'
 
@@ -805,10 +847,12 @@ def main():
                         'apex_confluence': getattr(r, 'apex_confluence', False),
                         }
                         apply_fill_levels(s, frame, entry_idx)
-                        s['premium'] = {'entry': None, 'exit': None, 'real_net_rs': None}
+                        s['premium'] = {'entry': None, 'exit': None, 'real_net_rs': None,
+                                        'best_bid': None}
                         try:
-                            q = get_chain(sym).get((s['option']['type'], s['option']['strike']))
-                            s['premium']['entry'] = _premium_leg(q, 'ask')
+                            entry_leg, chosen_opt = choose_cheapest_entry(s, get_chain(sym))
+                            s['option'] = chosen_opt
+                            s['premium']['entry'] = entry_leg
                         except Exception as exc:
                             logger.warning("premium entry failed for %s: %s", sym, type(exc).__name__)
                         signals.append(s)

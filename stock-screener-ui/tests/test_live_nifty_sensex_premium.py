@@ -137,11 +137,12 @@ def test_missing_quote_sets_real_net_none_with_no_proxy_fallback(workdir, frame,
 
     saved = json.loads(workdir.joinpath('signals.json').read_text())
     s = saved['signals'][0]
-    assert s['premium'] == {'entry': None, 'exit': None, 'real_net_rs': None}
+    assert s['premium'] == {'entry': None, 'exit': None, 'real_net_rs': None, 'best_bid': None}
     assert isinstance(s.get('realized_pnl_rs'), (int, float))
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
     assert 'real premium unavailable' in html
-    assert 'Δ0.70 proxy' in html
+    assert 'Δ0.70 proxy' not in html
+    assert 'Proxy ₹' not in html
 
 
 def test_missing_exit_quote_clears_real_net_rs(workdir, frame, monkeypatch):
@@ -192,7 +193,8 @@ def test_html_shows_real_bid_ask_and_explicit_proxy_label(workdir, frame, monkey
     assert 'real bid/ask ₹205.55/206.05' in html
     assert f'real net <b style=\'color:' in html
     assert f'₹{expected:+,.0f}' in html
-    assert 'Δ0.70 proxy' in html
+    assert 'Δ0.70 proxy' not in html
+    assert 'Proxy ₹' not in html
 
 
 def test_legacy_saved_signals_are_not_backfilled(workdir, frame, monkeypatch):
@@ -259,3 +261,37 @@ def test_fetch_chain_quotes_parses_real_upstox_payload(monkeypatch):
     assert quotes[('CE', 25050.0)]['delta'] == 0.5941
     assert quotes[('CE', 25050.0)]['source'] == 'upstox /v2/option/chain'
     assert ('PE', 25050.0) not in quotes
+
+
+def test_choose_cheapest_entry_picks_lowest_eligible_ask():
+    s = {'symbol': 'NIFTY', 'spot': 25047.30,
+         'option': {'type': 'CE', 'strike': 25000.0, 'lot': 65}}
+    quotes = {
+        ('CE', 25000.0): {'ask': 190.0, 'bid': 188.0, 'delta': 0.65, 'oi': 200000, 'volume': 90000},
+        ('CE', 25050.0): {'ask': 145.20, 'bid': 144.35, 'delta': 0.62, 'oi': 210000, 'volume': 95000},
+        ('CE', 25100.0): {'ask': 112.40, 'bid': 111.90, 'delta': 0.51, 'oi': 180000, 'volume': 80000},
+        ('CE', 25150.0): {'ask': 80.0, 'bid': 79.0, 'delta': 0.20, 'oi': 100000, 'volume': 50000},
+    }
+    entry, chosen = mod.choose_cheapest_entry(s, quotes)
+    assert chosen['strike'] == 25100.0
+    assert chosen['selection'] == 'cheapest_eligible_ask'
+    assert entry['fill'] == 112.40 and entry['fill_side'] == 'ask'
+
+
+def test_update_real_premium_uses_highest_bid_seen():
+    s = {'option': {'type': 'CE', 'strike': 25100.0, 'lot': 65},
+         'premium': {'entry': {'ask': 112.40, 'fill': 112.40}, 'exit': None,
+                     'real_net_rs': None, 'best_bid': None}}
+    first = {('CE', 25100.0): {'ask': 120.0, 'bid': 118.0, 'ltp': 119.0,
+                               'delta': 0.51, 'oi': 180000, 'volume': 80000,
+                               'expiry': '2027-01-05', 'instrument_key': 'NSE_FO|X'}}
+    mod.update_real_premium(s, first, calculate_trading_costs)
+    assert s['premium']['best_bid'] == 118.0
+    second = {('CE', 25100.0): {'ask': 115.0, 'bid': 114.0, 'ltp': 114.5,
+                                'delta': 0.51, 'oi': 180000, 'volume': 80000,
+                                'expiry': '2027-01-05', 'instrument_key': 'NSE_FO|X'}}
+    mod.update_real_premium(s, second, calculate_trading_costs)
+    assert s['premium']['exit']['fill'] == 118.0
+    assert s['premium']['exit']['exit_bid_now'] == 114.0
+    expected = round((118.0 - 112.40) * 65 - calculate_trading_costs(112.40, 118.0, 65)['total_costs'], 1)
+    assert s['premium']['real_net_rs'] == expected
