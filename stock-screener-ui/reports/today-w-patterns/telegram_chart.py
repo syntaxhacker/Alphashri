@@ -41,8 +41,7 @@ SWING_RADIUS = 2
 MIN_PIVOT_GAP = 3
 IST = ZoneInfo('Asia/Kolkata')
 ET = ZoneInfo('America/New_York')
-OUTCOME_ORDER = ('100%@1.0R (1:2)', '0.5R/1.5R (full size)',
-                 '50%@0.5R + 50%@1.5R', '1:4')
+OUTCOME_ORDER = ('100%@1.0R (1:2)',)
 
 
 def _num(value: Any) -> float | None:
@@ -111,19 +110,8 @@ def _is_confirmed(row: dict, close_dec: float | None, kind: str, neck: float | N
 
 def _outcome_levels(row: dict) -> list[tuple[str, float, str, str]]:
     outcomes = row.get('outcomes') if isinstance(row.get('outcomes'), dict) else {}
-    selected = None
-    for mode in OUTCOME_ORDER:
-        candidate = outcomes.get(mode)
-        if isinstance(candidate, dict) and _num(candidate.get('entry')) is not None:
-            selected = candidate
-            break
-    if selected is None:
-        selected = next(
-            (v for v in outcomes.values()
-             if isinstance(v, dict) and _num(v.get('entry')) is not None),
-            None,
-        )
-    if selected is None:
+    selected = outcomes.get(OUTCOME_ORDER[0])
+    if not isinstance(selected, dict) or _num(selected.get('entry')) is None:
         return []
     specs = (
         ('ENTRY', 'entry', '#ffffff', '--'),
@@ -150,7 +138,7 @@ def _local_extrema(vals: np.ndarray, *, maxima: bool,
 def _compact_shape(
     row: dict, frame: pd.DataFrame, dec_idx: int, kind: str, neck: float | None
 ) -> dict | None:
-    """Most recent compact double-top (M) / double-bottom (W) within 40 causal bars.
+    """Most recent compact double-top (M) / double-bottom (W) within 100 causal bars.
 
     Returns None when no two similar outer pivots exist; callers must then avoid
     drawing a W/M polyline rather than stretching a multi-day sloping line.
@@ -269,7 +257,7 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
         vis_lo = max(0, min(shape['l'], shape['b1']) - 43)
         vis_hi = min(len(frame) - 1, max(dec_idx, shape['r']) + FORWARD_CONTEXT + 40)
     else:
-        vis_lo = max(0, dec_idx - COMPACT_LOOKBACK - 8, dec_idx - COMPACT_LOOKBACK - 5)
+        vis_lo = max(0, dec_idx - COMPACT_LOOKBACK - 40)
         vis_hi = min(len(frame) - 1, dec_idx + FORWARD_CONTEXT + 40)
     vis = frame.iloc[vis_lo:vis_hi + 1]
     xs = np.arange(len(vis))

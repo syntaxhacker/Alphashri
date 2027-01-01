@@ -471,7 +471,7 @@ def test_outcome_levels_full_size_1_to_2_no_partial(sample_row, sample_frame,
         return original_text(self, x, y, s, *args, **kwargs)
 
     monkeypatch.setattr(matplotlib.axes.Axes, 'text', spy_text)
-    assert tc.OUTCOME_ORDER[0] == '100%@1.0R (1:2)'
+    assert tc.OUTCOME_ORDER == ('100%@1.0R (1:2)',)
     assert (tc.COMPACT_LOOKBACK, tc.FORWARD_CONTEXT) == (100, 6)
 
     entry = 25000.0
@@ -489,12 +489,40 @@ def test_outcome_levels_full_size_1_to_2_no_partial(sample_row, sample_frame,
     assert any(f'TGT {entry + 2.0 * r_unit:.2f}' in t for t in texts)
     assert not any('0.5R' in t or 'PARTIAL' in t for t in texts)
 
-    # A legacy row carrying partial_target must not draw a 0.5R marker either.
-    legacy = dict(sample_row, outcomes={'50%@0.5R + 50%@1.5R': {
-        'entry': entry, 'stop': entry - r_unit, 'target': entry + 2.0 * r_unit,
-        'partial_target': entry + r_unit}})
-    assert [label for label, _, _, _ in tc._outcome_levels(legacy)] == [
-        'ENTRY', 'STOP', 'TGT']
+    # Legacy-only and unrecognised outcomes must not render as current levels.
+    for key in ('0.5R/1.5R (full size)', '50%@0.5R + 50%@1.5R', '1:4', 'unrecognised'):
+        legacy = dict(sample_row, outcomes={key: {
+            'entry': entry, 'stop': entry - r_unit, 'target': entry + 2.0 * r_unit,
+            'partial_target': entry + r_unit}})
+        assert tc._outcome_levels(legacy) == []
+
+
+def test_non_compact_viewport_includes_40_extra_bars_per_side(monkeypatch, out_dir):
+    import matplotlib.axes
+    idx = pd.date_range('2026-12-30 09:15', periods=300, freq='1min', tz=tc.IST)
+    close = pd.Series([25000.0 + float(i) for i in range(len(idx))], index=idx)
+    frame = pd.DataFrame({'open': close - 0.1, 'high': close + 0.8,
+                          'low': close - 0.8, 'close': close, 'volume': 1000}, index=idx)
+    row = {'symbol': 'TREND', 'tf': '1m', 'universe': 'india', 'kind': 'W',
+           'decision_idx': 150, 'quality': {}, 'structural': {}, 'outcomes': {}}
+    assert tc._compact_shape(row, frame, 150, 'W', None) is None
+
+    ticks = []
+    original_xticks = matplotlib.axes.Axes.set_xticklabels
+
+    def spy_xticks(self, labels, *args, **kwargs):
+        ticks.extend(str(x) for x in labels)
+        return original_xticks(self, labels, *args, **kwargs)
+
+    monkeypatch.setattr(matplotlib.axes.Axes, 'set_xticklabels', spy_xticks)
+    png = tc.render_chart(row, frame, out_dir / 'non_compact_context.png')
+
+    assert png.exists()
+    assert len(ticks) == 5
+    vis_lo = 150 - tc.COMPACT_LOOKBACK - 40
+    vis_hi = 150 + tc.FORWARD_CONTEXT + 40
+    assert ticks[0] == tc._tick_label(frame.index[vis_lo])
+    assert ticks[-1] == tc._tick_label(frame.index[vis_hi])
 
 
 def test_shape_override_drives_drawn_geometry(tmp_path, monkeypatch):
