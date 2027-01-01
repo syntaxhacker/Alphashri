@@ -493,11 +493,12 @@ def test_backfilled_signals_have_no_future_dated_premium(workdir, frame, monkeyp
     assert len(saved['signals']) == 1
     s = saved['signals'][0]
     assert s.get('backfill') is True
-    assert s['premium'] == mod.empty_premium()
+    assert s['premium']['entry']['entry_basis'] == 'first_live_observation'
+    assert s['premium']['real_net_rs'] is not None
     assert 'realized_pts' in s and 'exit_reason' in s and 'r_mult' in s
     assert all(mod.premium_is_causal(x) for x in saved['signals'])
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
-    assert 'REAL PREMIUM UNAVAILABLE' in html
+    assert '<th class="n">V3 LTP ₹</th>' in html
 
 
 def test_telegram_alerts_toggle_and_export(workdir, frame, monkeypatch):
@@ -576,3 +577,106 @@ def test_post_close_exit_bid_is_scrubbed_as_non_causal(workdir, frame, monkeypat
     assert not mod.premium_exit_is_causal(s, d)
     s['premium']['exit']['ts_ist'] = mod.hdt(idx[4])
     assert mod.premium_exit_is_causal(s, d)
+
+
+def test_fetch_option_v3_candles_parses_real_upstox_payload(monkeypatch):
+    import requests
+
+    payload = {'status': 'success', 'data': {'candles': [
+        ['2027-01-01T09:16:00+05:30', 100.5, 104.0, 99.0, 103.25, 12500, 0],
+        ['2027-01-01T09:15:00+05:30', 100.0, 101.0, 98.5, 100.5, 11000, 0],
+    ]}}
+    getter = MagicMock(return_value=SimpleNamespace(status_code=200, json=lambda: payload))
+    monkeypatch.setattr(requests, 'get', getter)
+    monkeypatch.setattr(mod.config, 'UPSTOX_ANALYTICS_TOKEN', 'placeholder')
+    mod._V3_CANDLE_CACHE.clear()
+
+    candles = mod.fetch_option_v3_candles('NSE_FO|44006')
+
+    assert getter.call_args.args[0] == (
+        'https://api.upstox.com/v3/historical-candle/intraday/NSE_FO%7C44006/minutes/1')
+    assert len(candles) == 2
+    assert candles[0]['t'] < candles[1]['t']
+    assert candles[0]['o'] == 100.0 and candles[0]['c'] == 100.5
+    assert candles[0]['source'] == 'upstox_v3_option_ohlc'
+    assert candles[0]['instrument_key'] == 'NSE_FO|44006'
+    assert candles[0]['bid'] is None and candles[0]['ask'] is None
+    assert len(mod.fetch_option_v3_candles('NSE_FO|44006')) == 2 and getter.call_count == 1
+
+
+def test_html_renders_v3_option_candlesticks_and_timestamp_markers(workdir, frame, monkeypatch):
+    _install(monkeypatch, frame, {'NIFTY': {'1m': [{'kind': 'W'}]}}, {'NIFTY': {}})
+    _run_once()
+
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert 'LightweightCharts.CandlestickSeries' in html
+    assert 'REAL OPTION OHLC (Upstox V3)' in html
+    assert 'REAL CHAIN BID/ASK' in html
+    assert 'istTsToEpoch' in html and 'snapMarkerTime' in html
+    assert 'Option chart feed unavailable' in html
+    assert 'data-entry-ts-ist' in html and 'data-exit-ts-ist' in html
+    assert 'upColor: \'#4ade80\', downColor: \'#fb7185\'' in html
+
+
+def test_live_signal_initialized_from_first_chain_observation(workdir, frame, monkeypatch):
+    i = len(frame) - 6
+    key = mod._sig_key('NIFTY', '1m', 'W', frame.index[i].isoformat())
+    workdir.joinpath('signals.json').write_text(json.dumps({'seen': [list(key)], 'signals': []}))
+    opt = mod.itm_option('NIFTY', float(frame['open'].iloc[i + 1]), 'W')
+    quote = _quote()
+    quote['ts_ist'] = mod.hdt(mod.datetime.now(mod.IST))
+    _install(monkeypatch, frame, {'NIFTY': {'1m': [{'kind': 'W'}]}},
+             {'NIFTY': {(opt['type'], opt['strike']): quote}})
+
+    _run_once()
+
+    saved = json.loads(workdir.joinpath('signals.json').read_text())['signals'][0]
+    assert saved['status'] == 'LIVE'
+    p = saved['premium']
+    assert p['entry']['ask'] == 206.05
+    assert p['entry']['entry_basis'] == 'first_live_observation'
+    assert p['entry']['ts_ist'] == quote['ts_ist']
+    assert p['margin_used_rs'] == round(206.05 * 65, 2)
+    assert p['gross_rs'] == round((205.55 - 206.05) * 65, 2)
+    assert p['costs_rs'] == round(calculate_trading_costs(206.05, 205.55, 65)['total_costs'], 2)
+    assert p['real_net_rs'] == round(p['gross_rs'] - p['costs_rs'], 1)
+    assert p['roi_pct'] == round(p['real_net_rs'] / p['margin_used_rs'] * 100, 2)
+    oq = json.loads(workdir.joinpath('live_data/option_quotes.json').read_text())
+    opt = mod.itm_option('NIFTY', float(frame['open'].iloc[i + 1]), 'W')
+    assert f"NIFTY|{opt['type']}|{opt['strike']:g}" in oq['series']
+
+
+def test_closed_trade_v3_ltp_realization_and_html_column(workdir, frame):
+    i = len(frame) - 6
+    entry_t = frame.index[i + 1]
+    spot = float(frame['open'].iloc[i + 1])
+    s = {'symbol': 'NIFTY', 'tf': '1m', 'kind': 'W', 'grade': 'PLATINUM',
+         't_breakout': frame.index[i].isoformat(), 'entry_t': entry_t.isoformat(),
+         'spot': spot, 'stop': spot - 10.0, 'target': spot + 20.0, 'depth': 20.0,
+         'status': 'CLOSED', 'exit_reason': 'STOP', 'exit_price': spot - 10.0,
+         'option': mod.itm_option('NIFTY', spot, 'W'), 'premium': mod.empty_premium()}
+    key = f"NIFTY|{s['option']['type']}|{s['option']['strike']:g}"
+    candles = [{'t': int(ts.timestamp()), 'o': 100.0 + k, 'h': 102.0 + k,
+                'l': 98.0 + k, 'c': 100.0 + k, 'v': 1000,
+                'bid': None, 'ask': None, 'instrument_key': 'NSE_FO|X',
+                'source': 'upstox_v3_option_ohlc'}
+               for k, ts in enumerate(frame.index[i - 2:i + 6])]
+    workdir.joinpath('live_data/option_quotes.json').write_text(
+        json.dumps({'source': 'upstox_v3_option_ohlc', 'series': {key: candles}}))
+
+    realized = mod.realize_v3_ltp([s], {'NIFTY': frame})
+    p = s['premium']
+    assert realized == 1
+    assert p['ltp_basis'] == 'upstox_v3_option_ohlc'
+    assert p['entry'] is None and p['exit'] is None and p['real_net_rs'] is None
+    assert p['entry_ltp'] == 103.0 and p['exit_ltp'] >= p['entry_ltp']
+    assert p['ltp_gross_rs'] == round((p['exit_ltp'] - p['entry_ltp']) * 65, 2)
+    assert p['ltp_costs_rs'] == round(calculate_trading_costs(p['entry_ltp'], p['exit_ltp'], 65)['total_costs'], 2)
+    assert p['ltp_net_rs'] == round(p['ltp_gross_rs'] - p['ltp_costs_rs'], 1)
+    assert p['ltp_roi_pct'] == round(p['ltp_net_rs'] / (p['entry_ltp'] * 65) * 100, 2)
+
+    mod.render_html([s], {'feed': 'upstox (live)'}, {})
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert '<th class="n">V3 LTP ₹</th>' in html
+    assert 'data-ltp-net=' in html and 'upstox_v3_option_ohlc' in html
+    assert f'{p["ltp_net_rs"]:+,.0f}' in html

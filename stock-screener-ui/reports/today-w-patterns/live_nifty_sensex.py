@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import html
+from urllib.parse import quote
 import json
 import logging
 import math
@@ -287,13 +288,18 @@ def premium_is_causal(s: dict) -> bool:
     entry = prem.get('entry') if isinstance(prem, dict) else None
     if not entry:
         return True
+    if entry.get('entry_basis') == 'first_live_observation':
+        return _parse_ts_ist(entry.get('ts_ist')) is not None
     entry_ts, bo_ts = _parse_ts_ist(entry.get('ts_ist')), _parse_ts_ist(s.get('t_breakout'))
     return bool(entry_ts and bo_ts and entry_ts <= bo_ts + pd.Timedelta(minutes=2))
 
 
 def empty_premium() -> dict:
     return {'entry': None, 'exit': None, 'real_net_rs': None, 'best_bid': None,
-            'margin_used_rs': None, 'costs_rs': None, 'gross_rs': None, 'roi_pct': None}
+            'margin_used_rs': None, 'costs_rs': None, 'gross_rs': None, 'roi_pct': None,
+            'ltp_basis': None, 'entry_ltp': None, 'exit_ltp': None,
+            'ltp_gross_rs': None, 'ltp_costs_rs': None, 'ltp_net_rs': None,
+            'ltp_roi_pct': None}
 
 
 def premium_exit_is_causal(s: dict, d: pd.DataFrame) -> bool:
@@ -346,7 +352,9 @@ def clear_real_premium(prem: dict) -> None:
     prem.update({'exit': None, 'real_net_rs': None, 'best_bid': None,
                  'best_bid_ts_ist': None, 'best_bid_leg': None,
                  'margin_used_rs': None, 'costs_rs': None, 'gross_rs': None,
-                 'roi_pct': None})
+                 'roi_pct': None, 'ltp_basis': None, 'entry_ltp': None,
+                 'exit_ltp': None, 'ltp_gross_rs': None, 'ltp_costs_rs': None,
+                 'ltp_net_rs': None, 'ltp_roi_pct': None})
 
 
 def update_real_premium(s: dict, quotes: dict, cost_fn) -> None:
@@ -566,7 +574,17 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
         unavailable = f"REAL PREMIUM UNAVAILABLE · {ba} · real premium unavailable"
         return 'n/a', unavailable, unavailable
 
-    live_rows, closed_rows, real_nets, margins, costs_list = [], [], [], [], []
+    def ltp_detail(s: dict) -> str:
+        prem = s.get('premium') if isinstance(s.get('premium'), dict) else None
+        if not prem or prem.get('ltp_net_rs') is None:
+            return ''
+        return (f"V3 LTP ₹{prem['entry_ltp']:.2f} → ₹{prem['exit_ltp']:.2f}"
+                f" · gross {fmt_rs(prem['ltp_gross_rs'], signed=True)}"
+                f" · costs {fmt_rs(prem['ltp_costs_rs'])}"
+                f" · net {fmt_rs(prem['ltp_net_rs'], signed=True)}"
+                f" · ROI {fmt_roi(prem['ltp_roi_pct'])} · upstox_v3_option_ohlc")
+
+    live_rows, closed_rows, real_nets, margins, costs_list, ltp_nets = [], [], [], [], [], []
     first_prem_plain, first_prem_html = None, None
     for s in signals[::-1]:
         o = s['option']
@@ -589,6 +607,15 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
             rcol_attr = ''
             real_cell = '<span class="muted">n/a</span>'
             roi_cell = '<span class="muted">n/a</span>'
+        ltp_note = ltp_detail(s)
+        ltp_v = _num((s.get('premium') or {}).get('ltp_net_rs') if isinstance(s.get('premium'), dict) else None)
+        if ltp_v is not None:
+            ltp_nets.append(ltp_v)
+            lcol = UP if ltp_v >= 0 else DOWN
+            ltp_cell = f'<span style="color:{lcol}">{fmt_rs(ltp_v, signed=True)}</span>'
+        else:
+            lcol, ltp_cell = '', '<span class="muted">n/a</span>'
+        ltp_attr = f' style="color:{lcol}"' if lcol else ''
         sym = esc(s['symbol'])
         bo = esc(s['t_breakout'])
         tf = esc(s.get('tf', '1m'))
@@ -606,14 +633,23 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
         entry_p = prem.get('entry') if isinstance(prem.get('entry'), dict) else None
         exit_p = prem.get('exit') if isinstance(prem.get('exit'), dict) else None
         real_net_v = _num(prem.get('real_net_rs'))
+        exit_ts_full = ((exit_p.get('ts_ist') if exit_p else None)
+                        or prem.get('best_bid_ts_ist') or '')
         prem_attrs = (
             f'data-option="{esc(f"{opt} · lot {o["lot"]}")}" '
             f'data-entry-ask="{esc(rs_2(entry_p.get("ask")) if entry_p else "")}" '
             f'data-entry-ts="{esc(short_ts(entry_p.get("ts_ist")) if entry_p else "")}" '
+            f'data-entry-ts-ist="{esc(entry_p.get("ts_ist") or "") if entry_p else ""}" '
             f'data-exit-bid="{esc(rs_2(exit_p.get("fill")) if exit_p else "")}" '
             f'data-exit-bid-ts="{esc(short_ts(exit_p.get("ts_ist")) if exit_p else "")}" '
+            f'data-exit-ts-ist="{esc(exit_ts_full)}" '
             f'data-best-bid="{esc(rs_2(prem.get("best_bid")))}" '
             f'data-real-net="{esc(signed_rs(real_net_v) if real_net_v is not None else "")}" '
+            f'data-ltp-net="{esc(fmt_rs(prem.get("ltp_net_rs"), signed=True) if ltp_v is not None else "")}" '
+            f'data-ltp-entry="{esc(rs_2(prem.get("entry_ltp")))}" '
+            f'data-ltp-exit="{esc(rs_2(prem.get("exit_ltp")))}" '
+            f'data-ltp-roi="{esc(fmt_roi(prem.get("ltp_roi_pct")) if ltp_v is not None else "")}" '
+            f'data-ltp-detail="{esc(ltp_note)}" '
         )
         row = (
             f'<tr class="card {"is-live" if is_live else "is-closed"}" data-symbol="{sym}" '
@@ -636,17 +672,20 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
             f'<td class="n">{fmt_rs(prem.get("gross_rs"), signed=True)}</td>'
             f'<td class="n"{rcol_attr} title="{esc(prem_detail)}">{real_cell}</td>'
             f'<td class="n"{rcol_attr} title="{esc(prem_detail)}">{roi_cell}</td>'
+            f'<td class="n"{ltp_attr} title="{esc(ltp_note or "V3 LTP unavailable")}">{ltp_cell}</td>'
             f'</tr>'
         )
         (live_rows if is_live else closed_rows).append(row)
 
+    ltp_agg = (f' · V3 LTP NET <b style="color:{UP if sum(ltp_nets) >= 0 else DOWN}">'
+               f'{fmt_rs(sum(ltp_nets), signed=True)}</b> · {len(ltp_nets)} LTP')
     if real_nets:
         real_sum = sum(real_nets)
         real_agg = (f'REAL NET <b style="color:{UP if real_sum >= 0 else DOWN}">'
                     f'{signed_rs(real_sum)}</b> · MARGIN ₹{sum(margins):,.0f}'
-                    f' · COSTS ₹{sum(costs_list):,.0f} · {len(real_nets)} TRADES')
+                    f' · COSTS ₹{sum(costs_list):,.0f} · {len(real_nets)} TRADES' + ltp_agg)
     else:
-        real_agg = 'REAL NET n/a · MARGIN n/a · COSTS n/a · 0 TRADES'
+        real_agg = 'REAL NET n/a · MARGIN n/a · COSTS n/a · 0 TRADES' + ltp_agg
     base_plain = first_prem_plain or 'REAL PREMIUM · real bid/ask unavailable · real premium unavailable'
     base_prem = first_prem_html or base_plain
     now = datetime.now(IST)
@@ -654,10 +693,10 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
                     and pd.Timestamp('09:15').time() <= now.time() < pd.Timestamp('15:30').time())
     default_sym = esc(signals[0]['symbol'] if signals else 'NIFTY')
     table_body = (
-        f'<tbody class="monitor-rows"><tr class="group"><td colspan="16">LIVE · active positions ({len(live_rows)})</td></tr>'
+        f'<tbody class="monitor-rows"><tr class="group"><td colspan="17">LIVE · active positions ({len(live_rows)})</td></tr>'
         + ''.join(live_rows)
         + '</tbody>'
-        + f'<tbody class="monitor-rows"><tr class="group"><td colspan="16">CLOSED · today ({len(closed_rows)})</td></tr>'
+        + f'<tbody class="monitor-rows"><tr class="group"><td colspan="17">CLOSED · today ({len(closed_rows)})</td></tr>'
         + ''.join(closed_rows)
         + '</tbody>'
         + '<tbody id="telegram-rows" style="display:none"></tbody>'
@@ -707,7 +746,7 @@ a:hover{text-decoration:underline}
 .opt-empty{padding:8px 16px;border-top:1px solid #1e232c;background:#13161c;color:#9ba3af;font-size:12px;flex:0 0 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chart-foot{padding:8px 16px;border-top:1px solid #2c313b;color:#9ba3af;font-size:12px;flex:0 0 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .table-wrap{flex:1 1 auto;min-height:0;overflow:auto}
-table.ledger{border-collapse:collapse;width:100%;min-width:1340px;font-size:12px}
+table.ledger{border-collapse:collapse;width:100%;min-width:1420px;font-size:12px}
 table.ledger thead th{position:sticky;top:0;z-index:2;background:#13161c;color:#9ba3af;font-weight:600;font-size:12px;text-align:left;padding:8px;border-bottom:1px solid #2c313b;white-space:nowrap}
 table.ledger td{padding:8px;white-space:nowrap;border-bottom:1px solid #1e232c;color:#e8e8e8}
 table.ledger tr.card{cursor:pointer}
@@ -762,7 +801,7 @@ td.stop{color:#fb7185}
           <th class="n">Entry</th><th class="n">Stop</th><th class="n">Target (1R)</th>
           <th class="n">Exit</th><th class="n">Pts</th><th class="n">R</th>
           <th class="n">Margin ₹</th><th class="n">Costs ₹</th><th class="n">Gross ₹</th>
-          <th class="n">Net ₹</th><th class="n">ROI %</th>
+          <th class="n">Net ₹</th><th class="n">ROI %</th><th class="n">V3 LTP ₹</th>
         </tr></thead>
         {table_body}
       </table>
@@ -807,12 +846,12 @@ function setLedgerSource(src) {{
     telegramAlerts = d;
     if (ledgerSrc === 'telegram') renderTelegramRows(d);
   }}).catch(() => {{
-    tg.innerHTML = '<tr class="group"><td colspan="16">Source: telegram-wm-alerts · unavailable</td></tr>';
+    tg.innerHTML = '<tr class="group"><td colspan="17">Source: telegram-wm-alerts · unavailable</td></tr>';
   }});
 }}
 function renderTelegramRows(d) {{
   var rows = (d.alerts || []).slice().reverse();
-  var out = '<tr class="group"><td colspan="16">Source: telegram-wm-alerts · ' + rows.length + ' ALERTS · ' + escHtml(d.generated_at_ist || '') + '</td></tr>';
+  var out = '<tr class="group"><td colspan="17">Source: telegram-wm-alerts · ' + rows.length + ' ALERTS · ' + escHtml(d.generated_at_ist || '') + '</td></tr>';
   rows.forEach(function(a) {{
     var sym = escHtml(a.symbol || ''), tf = escHtml(a.tf || '');
     var dec = escHtml(a.decision_ts || ''), grade = escHtml(a.grade || '');
@@ -833,7 +872,7 @@ function renderTelegramRows(d) {{
       + '<td class="n">' + (neck ? 'NECK ' + neck : '—') + '</td>'
       + '<td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td>'
       + '<td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td>'
-      + '<td class="n">—</td><td class="n">' + chart + '</td></tr>';
+      + '<td class="n">—</td><td class="n">—</td><td class="n">' + chart + '</td></tr>';
   }});
   document.getElementById('telegram-rows').innerHTML = out;
 }}
@@ -864,9 +903,10 @@ function premLine(el) {{
   parts.push(d.exitBid ? ('EXIT BID ' + d.exitBid + (d.exitBidTs ? ' @' + d.exitBidTs : '')) : 'EXIT BID unavailable');
   if (d.bestBid) parts.push('BEST BID ' + d.bestBid);
   if (d.realNet) parts.push('REAL NET ' + d.realNet);
+  if (d.ltpNet) parts.push('V3 LTP ' + d.ltpNet + (d.ltpRoi ? ' · ROI ' + d.ltpRoi : '') + ' (upstox_v3_option_ohlc)');
   return parts.join(' · ');
 }}
-var optChart = null, bidSeries = null, askSeries = null, optMk = null;
+var optChart = null, bidSeries = null, askSeries = null, optMk = null, optMode = null;
 function numOfRs(v) {{
   var f = parseFloat(String(v || '').replace(/[^0-9.-]/g, ''));
   return isFinite(f) ? f : null;
@@ -875,6 +915,27 @@ function optionFromAttr(v) {{
   var m = String(v || '').match(/^(CE|PE)\\s+([0-9.]+)\\s*·\\s*lot\\s+([0-9]+)/);
   return m ? {{ type: m[1], strike: Number(m[2]), lot: Number(m[3]) }} : null;
 }}
+function istTsToEpoch(s) {{
+  if (!s) return null;
+  var text = String(s).trim();
+  var m = text.match(/^(\\d{{1,2}})\\s+([A-Za-z]{{3}})\\s+(\\d{{4}}),\\s*(\\d{{1,2}}):(\\d{{2}})\\s*(AM|PM)\\s*IST$/i);
+  if (m) {{
+    var months = {{Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11}};
+    var mon = months[m[2].slice(0, 1).toUpperCase() + m[2].slice(1, 3).toLowerCase()];
+    if (mon === undefined) return null;
+    var hr = Number(m[4]) % 12 + (m[6].toUpperCase() === 'PM' ? 12 : 0);
+    return Math.floor(Date.UTC(Number(m[3]), mon, Number(m[1]), hr, Number(m[5])) / 1000) - 19800;
+  }}
+  var n = Date.parse(text.replace(/\\s*IST$/i, ''));
+  return isFinite(n) ? Math.floor(n / 1000) : null;
+}}
+function snapMarkerTime(t, pts) {{
+  if (!pts.length) return null;
+  if (t != null && t >= pts[0].t && t <= pts[pts.length - 1].t) return t;
+  var best = pts[0].t, gap = Math.abs((t || 0) - best);
+  pts.forEach(function(p) {{ var g = Math.abs((t || 0) - p.t); if (g < gap) {{ gap = g; best = p.t; }} }});
+  return best;
+}}
 function optEmpty(msg) {{
   document.getElementById('opt-empty').style.display = '';
   document.getElementById('opt-empty').textContent = msg;
@@ -882,20 +943,31 @@ function optEmpty(msg) {{
   if (askSeries) askSeries.setData([]);
   if (optMk) optMk.setMarkers([]);
 }}
+function resetOptChart() {{
+  if (optChart) {{ optChart.remove(); optChart = null; }}
+  bidSeries = null; askSeries = null; optMk = null; optMode = null;
+}}
 function loadOptionChart(sym, option, prem) {{
   var o = option || null;
-  document.getElementById('opt-title').textContent = (o ? (o.type + ' ' + Number(o.strike).toFixed(0) + ' · lot ' + o.lot) : 'CE / PE')
-    + ' · REAL CHAIN BID/ASK · IST';
-  if (!o) {{ optEmpty('Select a ledger row to view recorded real chain bid/ask quotes.'); return; }}
+  var label = o ? (o.type + ' ' + Number(o.strike).toFixed(0)) : 'CE / PE';
+  document.getElementById('opt-title').textContent = label + ' · REAL OPTION OHLC (Upstox V3) · IST';
+  if (!o) {{ optEmpty('Select a ledger row to view real option OHLC candles.'); return; }}
   var key = sym + '|' + o.type + '|' + Number(o.strike);
-  fetch('live_data/option_quotes.json').then(r => r.json()).then(d => {{
+  fetch('live_data/option_quotes.json').then(function(r) {{
+    if (!r.ok) throw new Error('feed');
+    return r.json();
+  }}).then(d => {{
     var pts = (d.series || {{}})[key] || [];
     if (!pts.length) {{
       optEmpty('No recorded chain quotes for this historical ' + o.type + ' ' + Number(o.strike).toFixed(0)
         + ' strike — real option quote recording started ' + (d.first_recorded_ts_ist || 'today'));
       return;
     }}
-    document.getElementById('opt-empty').style.display = 'none';
+    var ohlc = pts.filter(p => p.o != null && p.h != null && p.l != null && p.c != null);
+    var mode = ohlc.length ? 'ohlc' : 'quotes';
+    document.getElementById('opt-title').textContent = label
+      + (mode === 'ohlc' ? ' · REAL OPTION OHLC (Upstox V3) · IST' : ' · REAL CHAIN BID/ASK · IST');
+    if (optMode !== mode) {{ resetOptChart(); optMode = mode; }}
     if (!optChart) {{
       optChart = LightweightCharts.createChart('lc-option', {{
         autoSize: false, width: document.getElementById('lc-option').clientWidth || 800, height: 160,
@@ -905,20 +977,33 @@ function loadOptionChart(sym, option, prem) {{
         timeScale: {{ borderColor: '#2c313b', timeVisible: true, secondsVisible: false }},
         localization: {{ timeFormatter: v => new Date(v * 1000).toLocaleString('en-IN', {{ timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }}) + ' IST' }}
       }});
-      bidSeries = optChart.addSeries(LightweightCharts.LineSeries, {{ color: '#4ade80', lineWidth: 2 }});
-      askSeries = optChart.addSeries(LightweightCharts.LineSeries, {{ color: '#38bdf8', lineWidth: 1 }});
+      if (mode === 'ohlc') {{
+        bidSeries = optChart.addSeries(LightweightCharts.CandlestickSeries, {{
+          upColor: '#4ade80', downColor: '#fb7185', borderVisible: false,
+          wickUpColor: '#4ade80', wickDownColor: '#fb7185', wickWidth: 1
+        }});
+        bidSeries.setData(ohlc.map(p => ({{ time: p.t, open: p.o, high: p.h, low: p.l, close: p.c }})));
+      }} else {{
+        bidSeries = optChart.addSeries(LightweightCharts.LineSeries, {{ color: '#4ade80', lineWidth: 2 }});
+        askSeries = optChart.addSeries(LightweightCharts.LineSeries, {{ color: '#38bdf8', lineWidth: 1 }});
+      }}
     }}
-    bidSeries.setData(pts.filter(p => p.bid != null).map(p => ({{ time: p.t, value: p.bid }})));
-    askSeries.setData(pts.filter(p => p.ask != null).map(p => ({{ time: p.t, value: p.ask }})));
+    if (mode === 'quotes') {{
+      bidSeries.setData(pts.filter(p => p.bid != null).map(p => ({{ time: p.t, value: p.bid }})));
+      askSeries.setData(pts.filter(p => p.ask != null).map(p => ({{ time: p.t, value: p.ask }})));
+    }}
+    var seriesPts = mode === 'ohlc' ? ohlc : pts;
     var markers = [];
     var entryAsk = prem && prem.entry ? numOfRs(prem.entry.ask) : null;
+    var entryTs = istTsToEpoch(prem && prem.entry ? prem.entry.ts_ist : null);
     var exitBid = prem && prem.exit ? numOfRs(prem.exit.fill) : (prem ? numOfRs(prem.best_bid) : null);
-    if (entryAsk != null) markers.push({{ time: pts[0].t, position: 'belowBar', color: '#38bdf8', shape: 'arrowUp', text: 'ENTRY ASK ₹' + entryAsk.toFixed(2) }});
-    if (exitBid != null) markers.push({{ time: pts[pts.length - 1].t, position: 'aboveBar', color: '#4ade80', shape: 'arrowDown', text: 'EXIT/BEST BID ₹' + exitBid.toFixed(2) }});
+    var exitTs = istTsToEpoch(prem && prem.exit ? prem.exit.ts_ist : (prem ? prem.best_bid_ts_ist : null));
+    if (entryAsk != null) markers.push({{ time: snapMarkerTime(entryTs, seriesPts), position: 'belowBar', color: '#38bdf8', shape: 'arrowUp', text: 'ENTRY ASK ₹' + entryAsk.toFixed(2) }});
+    if (exitBid != null) markers.push({{ time: snapMarkerTime(exitTs, seriesPts), position: 'aboveBar', color: '#4ade80', shape: 'arrowDown', text: 'EXIT/BEST BID ₹' + exitBid.toFixed(2) }});
     if (optMk) optMk.setMarkers(markers); else optMk = LightweightCharts.createSeriesMarkers(bidSeries, markers);
     optChart.timeScale().fitContent();
-  }}).catch(() => optEmpty('No recorded chain quotes for this historical ' + o.type + ' ' + Number(o.strike).toFixed(0)
-    + ' strike — real option quote recording started today'));
+    document.getElementById('opt-empty').style.display = 'none';
+  }}).catch(() => optEmpty('Option chart feed unavailable'));
 }}
 function selectTrade(sym, bo, el) {{
   selSym = sym; selBo = bo;
@@ -930,9 +1015,10 @@ function selectTrade(sym, bo, el) {{
   loadSym(sym);
   var d = el.dataset;
   loadOptionChart(sym, optionFromAttr(d.option), {{
-    entry: d.entryAsk ? {{ ask: numOfRs(d.entryAsk) }} : null,
-    exit: d.exitBid ? {{ fill: numOfRs(d.exitBid) }} : null,
-    best_bid: d.bestBid ? numOfRs(d.bestBid) : null
+    entry: d.entryAsk ? {{ ask: numOfRs(d.entryAsk), ts_ist: d.entryTsIst || null }} : null,
+    exit: d.exitBid ? {{ fill: numOfRs(d.exitBid), ts_ist: d.exitTsIst || null }} : null,
+    best_bid: d.bestBid ? numOfRs(d.bestBid) : null,
+    best_bid_ts_ist: d.exitTsIst || null
   }});
 }}
 function clearTrade() {{
@@ -1014,8 +1100,51 @@ def export_live_data(signals: list[dict], frames_map: dict) -> None:
             payload['signals_1m'] = with_markers(sigs, f1)
         (DATA_DIR / f'{sym}.json').write_text(json.dumps(payload))
 
-def record_option_quotes(signals: list[dict], quotes_by_sym: dict) -> dict:
-    """Append real chain bid/ask observations for LIVE signals with a real entry."""
+_V3_CANDLE_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_V3_CANDLE_TTL_SEC = 120.0
+
+
+def fetch_option_v3_candles(instrument_key: str) -> list[dict]:
+    """Fetch real 1m option OHLC from Upstox V3 intraday historical candles."""
+    if not instrument_key:
+        return []
+    cached = _V3_CANDLE_CACHE.get(instrument_key)
+    if cached and time.monotonic() - cached[0] < _V3_CANDLE_TTL_SEC:
+        return cached[1]
+    token = getattr(config, 'UPSTOX_ANALYTICS_TOKEN', '') or ''
+    if not token:
+        return []
+    import requests
+    url = (f'https://api.upstox.com/v3/historical-candle/intraday/'
+           f'{quote(instrument_key, safe="")}/minutes/1')
+    resp = requests.get(url, headers={'Authorization': f'Bearer {token}',
+                                       'Accept': 'application/json'},
+                        timeout=_CHAIN_TIMEOUT)
+    if resp.status_code != 200:
+        return []
+    payload = resp.json()
+    rows = (payload.get('data') or {}).get('candles') or []
+    out = []
+    for row in rows:
+        if not isinstance(row, (list, tuple)) or len(row) < 6:
+            continue
+        ts = _parse_ts_ist(row[0])
+        o, h, l, c, v = (_num(x) for x in row[1:6])
+        if ts is None or None in (o, h, l, c):
+            continue
+        out.append({'t': int(ts.timestamp()), 'o': o, 'h': h, 'l': l, 'c': c,
+                    'v': v, 'bid': None, 'ask': None,
+                    'instrument_key': instrument_key,
+                    'source': 'upstox_v3_option_ohlc'})
+    out.sort(key=lambda p: p['t'])
+    _V3_CANDLE_CACHE[instrument_key] = (time.monotonic(), out)
+    return out
+
+
+def backfill_option_v3_ohlc(signals: list[dict]) -> None:
+    """Append real V3 OHLC candles for entered strikes with causal real premiums."""
+    if os.getenv('CI_MODE') == '1' or os.getenv('WM_V3_OPTION_OHLC', '1') == '0':
+        return
     path = DATA_DIR / 'option_quotes.json'
     try:
         saved = json.loads(path.read_text()) if path.exists() else {}
@@ -1024,6 +1153,101 @@ def record_option_quotes(signals: list[dict], quotes_by_sym: dict) -> dict:
             series = {}
     except Exception:
         series = {}
+    for s in signals:
+        prem = s.get('premium') if isinstance(s.get('premium'), dict) else None
+        entry = prem.get('entry') if isinstance(prem, dict) else None
+        ik = entry.get('instrument_key') if isinstance(entry, dict) else None
+        o = s.get('option') or {}
+        if not ik or not o.get('type') or o.get('strike') is None:
+            continue
+        key = f"{s['symbol']}|{o['type']}|{o['strike']:g}"
+        pts = series.get(key) or []
+        if any(isinstance(p, dict) and p.get('o') is not None for p in pts):
+            continue
+        try:
+            candles = fetch_option_v3_candles(ik)
+        except Exception as exc:
+            logger.warning("v3 option OHLC failed for %s: %s", ik, type(exc).__name__)
+            continue
+        if not candles:
+            continue
+        by_t = {p.get('t'): p for p in pts if isinstance(p, dict)}
+        for c in candles:
+            by_t.setdefault(c['t'], c)
+        series[key] = sorted(by_t.values(), key=lambda p: p['t'])[-5000:]
+    first_ts = min((p['ts_ist'] for pts in series.values() if isinstance(pts, list)
+                    for p in pts if isinstance(p, dict) and p.get('ts_ist')), default=saved.get('first_recorded_ts_ist'))
+    payload = {'source': saved.get('source', 'upstox_v3_option_ohlc'),
+               'first_recorded_ts_ist': first_ts, 'updated_ist': hdt(datetime.now(IST)),
+               'series': series}
+    tmp = path.with_name(path.name + '.tmp')
+    tmp.write_text(json.dumps(payload, ensure_ascii=False))
+    os.replace(tmp, path)
+
+
+def realize_v3_ltp(signals: list[dict], frames_by_sym: dict[str, pd.DataFrame]) -> int:
+    """Realize CLOSED trades from real Upstox V3 option 1m OHLC closes (never bid/ask)."""
+    from backtest.costs import calculate_trading_costs
+    path = DATA_DIR / 'option_quotes.json'
+    try:
+        saved = json.loads(path.read_text()) if path.exists() else {}
+        series = saved.get('series', {}) if isinstance(saved, dict) else {}
+        if not isinstance(series, dict):
+            series = {}
+    except Exception:
+        return 0
+    count = 0
+    for s in signals:
+        if s.get('status') != 'CLOSED':
+            continue
+        prem = s.get('premium') if isinstance(s.get('premium'), dict) else None
+        o = s.get('option') or {}
+        if prem is None or o.get('strike') is None:
+            continue
+        key = f"{s['symbol']}|{o.get('type')}|{o['strike']:g}"
+        pts = [p for p in (series.get(key) or [])
+               if isinstance(p, dict) and _num(p.get('c')) is not None]
+        entry_ts = _parse_ts_ist(s.get('entry_t'))
+        if not pts or entry_ts is None:
+            continue
+        d = frames_by_sym.get(s['symbol'])
+        exit_ts = entry_ts
+        if d is not None and s.get('exit_price') is not None:
+            ep, dirn = float(s['exit_price']), (1 if s['kind'] == 'W' else -1)
+            start = int(d.index.searchsorted(entry_ts, side='left'))
+            for ts, r in d.iloc[start:].iterrows():
+                exit_ts = ts
+                if (float(r['low']) <= ep) if dirn == 1 else (float(r['high']) >= ep):
+                    break
+        ec = min(pts, key=lambda p: abs(p['t'] - int(entry_ts.timestamp())))
+        xc = min(pts, key=lambda p: abs(p['t'] - int(exit_ts.timestamp())))
+        entry_ltp, exit_ltp = round(float(ec['c']), 2), round(float(xc['c']), 2)
+        lot = int(o.get('lot') or 0)
+        if entry_ltp <= 0 or exit_ltp <= 0 or lot <= 0:
+            continue
+        gross = round((exit_ltp - entry_ltp) * lot, 2)
+        costs = round(calculate_trading_costs(entry_ltp, exit_ltp, lot)['total_costs'], 2)
+        net = round(gross - costs, 1)
+        prem.update(ltp_basis='upstox_v3_option_ohlc',
+                    entry_ltp=entry_ltp, exit_ltp=exit_ltp,
+                    ltp_gross_rs=gross, ltp_costs_rs=costs, ltp_net_rs=net,
+                    ltp_roi_pct=round(net / (entry_ltp * lot) * 100, 2),
+                    ltp_entry_candle_t=ec['t'], ltp_exit_candle_t=xc['t'])
+        count += 1
+    return count
+
+
+def record_option_quotes(signals: list[dict], quotes_by_sym: dict) -> dict:
+    """Initialize first-live-observation entries and append real chain bid/ask points."""
+    from backtest.costs import calculate_trading_costs
+    path = DATA_DIR / 'option_quotes.json'
+    try:
+        saved = json.loads(path.read_text()) if path.exists() else {}
+        series = saved.get('series', {}) if isinstance(saved, dict) else {}
+        if not isinstance(series, dict):
+            series = {}
+    except Exception:
+        saved, series = {}, {}
     for sym, quotes in quotes_by_sym.items():
         if not quotes:
             continue
@@ -1031,14 +1255,48 @@ def record_option_quotes(signals: list[dict], quotes_by_sym: dict) -> dict:
             if s['symbol'] != sym or s.get('status') != 'LIVE':
                 continue
             prem = s.get('premium') if isinstance(s.get('premium'), dict) else None
-            entry = prem.get('entry') if isinstance(prem, dict) else None
-            if not entry or _num(entry.get('ask')) is None:
+            if prem is None:
                 continue
             o = s.get('option') or {}
-            typ, strike, ik = o.get('type'), o.get('strike'), entry.get('instrument_key')
+            typ, strike = o.get('type'), o.get('strike')
             q = quotes.get((typ, strike))
-            if not q or (ik or q.get('instrument_key')) and ik != q.get('instrument_key'):
+            if not q:
                 continue
+            q_ik = q.get('instrument_key')
+            entry = prem.get('entry') if isinstance(prem.get('entry'), dict) else None
+            if entry is None:
+                ask = _num(q.get('ask'))
+                if ask is None or ask <= 0:
+                    continue
+                o_ik = o.get('instrument_key')
+                if o_ik and q_ik and o_ik != q_ik:
+                    continue
+                leg = _premium_leg(q, 'ask')
+                leg['entry_basis'] = 'first_live_observation'
+                prem['entry'] = entry = leg
+                o['instrument_key'] = q_ik
+                s['option'] = o
+                bid_leg = _premium_leg(q, 'bid')
+                if bid_leg:
+                    prem['best_bid'] = bid_leg['fill']
+                    prem['best_bid_ts_ist'] = bid_leg.get('ts_ist')
+                    prem['best_bid_leg'] = bid_leg
+                update_real_premium(s, quotes, calculate_trading_costs)
+            ik = entry.get('instrument_key')
+            if (ik or q_ik) and ik != q_ik:
+                if entry.get('entry_basis') != 'first_live_observation' or _num(q.get('ask')) is None:
+                    continue
+                leg = _premium_leg(q, 'ask')
+                leg['entry_basis'] = 'first_live_observation'
+                prem['entry'] = entry = leg
+                o['instrument_key'] = q_ik
+                s['option'] = o
+                bid_leg = _premium_leg(q, 'bid')
+                if bid_leg:
+                    prem['best_bid'] = bid_leg['fill']
+                    prem['best_bid_ts_ist'] = bid_leg.get('ts_ist')
+                    prem['best_bid_leg'] = bid_leg
+                update_real_premium(s, quotes, calculate_trading_costs)
             key = f"{sym}|{typ}|{strike:g}"
             pts = series.setdefault(key, [])
             if not isinstance(pts, list):
@@ -1056,8 +1314,10 @@ def record_option_quotes(signals: list[dict], quotes_by_sym: dict) -> dict:
             })
             series[key] = pts[-5000:]
     first_ts = min((p['ts_ist'] for pts in series.values() if isinstance(pts, list)
-                    for p in pts if isinstance(p, dict) and p.get('ts_ist')), default=None)
-    payload = {'source': 'upstox /v2/option/chain', 'first_recorded_ts_ist': first_ts,
+                    for p in pts if isinstance(p, dict) and p.get('ts_ist')),
+                   default=saved.get('first_recorded_ts_ist'))
+    payload = {'source': saved.get('source', 'upstox /v2/option/chain'),
+               'first_recorded_ts_ist': first_ts,
                'updated_ist': hdt(datetime.now(IST)), 'series': series}
     tmp = path.with_name(path.name + '.tmp')
     tmp.write_text(json.dumps(payload, ensure_ascii=False))
@@ -1364,6 +1624,11 @@ def main():
                     else:
                         s['premium'] = empty_premium()
         record_option_quotes(signals, chain_cache)
+        try:
+            backfill_option_v3_ohlc(signals)
+        except Exception as exc:
+            logger.warning("v3 option OHLC backfill failed: %s", type(exc).__name__)
+        realize_v3_ltp(signals, {sym: d for sym, (d, _) in feed_map.items()})
         # One LIVE signal per symbol for new polls; backfilled seen keys always stay in the ledger.
         best_live = {}
         for s in signals:
