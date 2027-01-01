@@ -552,3 +552,27 @@ def test_option_quotes_recording_and_option_chart_pane(workdir, frame, monkeypat
     assert 'id="lc-option"' in html and 'loadOptionChart' in html
     assert 'REAL CHAIN BID/ASK' in html
     assert 'No recorded chain quotes for this historical' in html
+
+
+def test_post_close_exit_bid_is_scrubbed_as_non_causal(workdir, frame, monkeypatch):
+    today = mod.datetime.now(mod.IST).date()
+    idx = pd.date_range(f'{today} 09:30', periods=10, freq='1min', tz=mod.IST)
+    closes = [25000.0 + i for i in range(10)]
+    d = pd.DataFrame({'open': closes, 'high': [c + 1 for c in closes],
+                      'low': [c - 1 for c in closes], 'close': closes,
+                      'volume': 1000}, index=idx)
+    s = {'symbol': 'NIFTY', 'kind': 'W', 't_breakout': idx[0].isoformat(),
+         'entry_t': idx[1].isoformat(), 'depth': 10.0,
+         'spot': closes[1], 'stop': closes[1] - 5.0, 'target': closes[1] + 10.0,
+         'status': 'CLOSED', 'exit_reason': 'TARGET 1R',
+         'option': {'type': 'CE', 'strike': 25000.0, 'lot': 65},
+         'premium': {
+             'entry': {'ask': 120.0, 'instrument_key': 'NSE_FO|A',
+                       'ts_ist': mod.hdt(idx[1])},
+             'exit': {'fill': 180.0, 'instrument_key': 'NSE_FO|A',
+                      'ts_ist': '1 Jan 2027, 2:29 PM IST'},
+             'real_net_rs': 3800.0, 'best_bid': 180.0},
+         }
+    assert not mod.premium_exit_is_causal(s, d)
+    s['premium']['exit']['ts_ist'] = mod.hdt(idx[4])
+    assert mod.premium_exit_is_causal(s, d)

@@ -296,6 +296,29 @@ def empty_premium() -> dict:
             'margin_used_rs': None, 'costs_rs': None, 'gross_rs': None, 'roi_pct': None}
 
 
+def premium_exit_is_causal(s: dict, d: pd.DataFrame) -> bool:
+    """Reject exit bids stamped after the causal stop/target trigger bar."""
+    prem = s.get('premium') if isinstance(s.get('premium'), dict) else None
+    if not prem or not prem.get('entry') or not prem.get('exit'):
+        return True
+    exit_ts = _parse_ts_ist(prem['exit'].get('ts_ist'))
+    if exit_ts is None:
+        return False
+    if s.get('status') != 'CLOSED' or s.get('exit_reason') not in ('STOP', 'TARGET 1R'):
+        return exit_ts <= d.index[-1] + pd.Timedelta(minutes=2)
+    dirn = 1 if s['kind'] == 'W' else -1
+    start = int(d.index.searchsorted(pd.Timestamp(s['entry_t']), side='left')) if s.get('entry_t') else 0
+    for ts, r in d.iloc[start:].iterrows():
+        if ts.time() >= pd.Timestamp('15:25').time():
+            break
+        hi, lo = float(r['high']), float(r['low'])
+        if (lo <= s['stop']) if dirn == 1 else (hi >= s['stop']):
+            return exit_ts <= ts + pd.Timedelta(minutes=2)
+        if (hi >= s['target']) if dirn == 1 else (lo <= s['target']):
+            return exit_ts <= ts + pd.Timedelta(minutes=2)
+    return exit_ts <= d.index[-1] + pd.Timedelta(minutes=2)
+
+
 def normalize_premium_accounting(s: dict) -> None:
     """Derive accounting fields for causal real premiums saved before they existed."""
     prem = s.get('premium') if isinstance(s.get('premium'), dict) else None
@@ -1333,10 +1356,13 @@ def main():
                          r_mult=round(pts / s['depth'], 2) if s['depth'] else 0.0, hits=hits)
                 classify_signal(s, d)
                 if isinstance(s.get('premium'), dict) and s['premium'].get('entry'):
-                    try:
-                        update_real_premium(s, get_chain(sym), calculate_trading_costs)
-                    except Exception as exc:
-                        logger.warning("premium exit failed for %s: %s", sym, type(exc).__name__)
+                    if premium_exit_is_causal(s, d):
+                        try:
+                            update_real_premium(s, get_chain(sym), calculate_trading_costs)
+                        except Exception as exc:
+                            logger.warning("premium exit failed for %s: %s", sym, type(exc).__name__)
+                    else:
+                        s['premium'] = empty_premium()
         record_option_quotes(signals, chain_cache)
         # One LIVE signal per symbol for new polls; backfilled seen keys always stay in the ledger.
         best_live = {}

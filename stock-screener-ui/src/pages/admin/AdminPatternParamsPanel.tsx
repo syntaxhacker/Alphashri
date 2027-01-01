@@ -263,6 +263,21 @@ export function AdminPatternParamsPanel() {
 
   const [saving, setSaving] = createSignal(false);
   const [resetting, setResetting] = createSignal(false);
+  const [paramsOverflow, setParamsOverflow] = createSignal(false);
+  let paramsScrollEl: HTMLDivElement | undefined;
+
+  const syncParamsOverflow = () => {
+    const el = paramsScrollEl;
+    if (el) setParamsOverflow(el.scrollHeight - el.clientHeight > 2);
+  };
+
+  onMount(() => {
+    const el = paramsScrollEl;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncParamsOverflow);
+    observer.observe(el);
+    onCleanup(() => observer.disconnect());
+  });
 
   /* ------------------------------------------------------------------ */
   /* Data loading                                                       */
@@ -391,6 +406,15 @@ export function AdminPatternParamsPanel() {
     const cat = catalog();
     const keys = familyPatternKeys();
     return keys.map((pk) => ({ key: pk, entry: cat[pk]! }));
+  });
+
+  const savedOverridesCount = createMemo(() =>
+    Object.values(serverOverrides()).reduce((n, params) => n + Object.keys(params).length, 0),
+  );
+
+  createEffect(() => {
+    patternParams();
+    queueMicrotask(syncParamsOverflow);
   });
 
   const previewChartMeta = createMemo(() => {
@@ -543,7 +567,7 @@ export function AdminPatternParamsPanel() {
   /* ------------------------------------------------------------------ */
 
   return (
-    <Stack gap={4} className="h-full min-h-0 overflow-auto" data-testid="admin-pattern-params-panel">
+    <Stack gap={4} className="h-full min-h-0 overflow-hidden" data-testid="admin-pattern-params-panel">
       {/* Top control row */}
       <ToolbarRow gap={4} wrap className="shrink-0 px-1 py-[2px]" data-testid="admin-params-controls">
         <Box className="flex min-w-0 flex-col gap-1">
@@ -608,7 +632,15 @@ export function AdminPatternParamsPanel() {
       </Show>
 
       {/* Pattern parameters */}
-      <Box className="flex-1 min-h-0 overflow-auto">
+      <Box
+        ref={paramsScrollEl}
+        role="region"
+        aria-label="Pattern parameters"
+        tabIndex={0}
+        className="flex-1 min-h-[200px] overflow-y-auto overscroll-contain border-y border-fin-border/40"
+        style={{ "scrollbar-gutter": "stable" }}
+        data-testid="admin-params-scroll"
+      >
         <Show when={loading() && Object.keys(catalog()).length === 0}>
           <Box className="flex items-center gap-1 p-2">
             <Loader size="xs" />
@@ -690,12 +722,14 @@ export function AdminPatternParamsPanel() {
                                       if (typeof value === "number") handleParamChange(patternKey, paramKey, value);
                                     }}
                                     placeholder="—"
+                                    aria-label={`${param.label} value`}
                                     data-testid={`admin-params-param-input-${patternKey}-${paramKey}`}
                                     w={80}
                                   />
                                   <Box className="flex-1 min-w-0">
                                     <input
                                       type="range"
+                                      aria-label={`${param.label} slider`}
                                       min={String(minVal ?? 0)}
                                       max={String(maxVal ?? 100)}
                                       step={String(stepVal ?? 1)}
@@ -752,6 +786,18 @@ export function AdminPatternParamsPanel() {
         </Show>
       </Box>
 
+      {/* Scroll affordance for the parameter list above the action row */}
+      <Show when={paramsOverflow()}>
+        <Text
+          size="xs"
+          c="dimmed"
+          className="shrink-0 text-right px-2"
+          data-testid="admin-params-scroll-cue"
+        >
+          Scroll parameter list for more ↓
+        </Text>
+      </Show>
+
       {/* Action buttons */}
       <ToolbarRow gap={4} wrap className="shrink-0 px-1 py-[2px]" data-testid="admin-params-actions">
         <Button
@@ -786,7 +832,8 @@ export function AdminPatternParamsPanel() {
           leftSection={<Icon name="refresh" size={12} />}
           onClick={handleReset}
           loading={resetting()}
-          disabled={!hasEdits() || resetting()}
+          disabled={(savedOverridesCount() === 0 && !hasEdits()) || resetting()}
+          title="Clear all saved overrides (DELETE) and local edits"
           data-testid="admin-params-reset"
         >
           Reset to defaults
@@ -826,14 +873,14 @@ export function AdminPatternParamsPanel() {
 
       {/* Preview results */}
       <Show when={previewResult() && !previewing()}>
-        <Box className="border border-fin-border/50 rounded-[6px] bg-fin-surface/50 overflow-hidden">
+        <Box className="shrink-0 max-h-[58%] min-h-0 flex flex-col border border-fin-border/50 rounded-[6px] bg-fin-surface/50 overflow-hidden">
           <Box className="flex items-center justify-between gap-2 px-2 py-[2px] bg-fin-surface-alt/50 border-b border-fin-border/40 shrink-0">
             <Text size="xs" fw={700}>Preview results</Text>
             <Text size="xs" c="dimmed" class={MONO}>
               Source: {previewResult()!.source}
             </Text>
           </Box>
-          <Box className="p-2">
+          <Box className="p-2 min-h-0 overflow-y-auto">
             <ToolbarRow gap={8} justify="space-between" wrap={false} className="px-1 py-[2px]">
               <Text size="xs" fw={700} data-testid="admin-params-preview-count">
                 Hits: {previewResult()!.count}
@@ -873,7 +920,7 @@ export function AdminPatternParamsPanel() {
                       </Text>
                       <Show when={hit.price != null}>
                         <Text size="xs" c="dimmed" class={MONO} data-testid={`admin-params-hit-price-${i}`}>
-                          {typeof hit.price === "number" ? hit.price.toFixed(2) : hit.price}
+                          {typeof hit.price === "number" && Number.isFinite(hit.price) ? hit.price.toFixed(2) : "—"}
                         </Text>
                       </Show>
                     </Box>
