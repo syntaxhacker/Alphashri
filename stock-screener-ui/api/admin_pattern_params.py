@@ -9,6 +9,14 @@ Endpoints (all admin-only):
 The catalog is built lazily from the live detector modules so the screen always
 shows the real default constants.  Saved overrides live in a small JSON file
 under ``wm_artifact_root()`` with an atomic write + process-local lock.
+
+Cross-module constant conflict (documented, intentional): ``MIN_DEPTH_ATR`` is
+inconsistent across modules — ``structure.py`` uses 0.3 (W/M enumeration depth
+floor), ``reversal.py`` uses 0.5 (strict reversal depth floor, scaled by the
+percentage floor), and ``live_ws_wm.py`` uses 1.0 (live alert qualification
+gate); ``quick_check.py`` uses ``GEOMETRY_MIN_DEPTH_ATR = 1.0``.  These serve
+different stages of the pipeline, so the catalog exposes each module's own
+value rather than forcing a single shared constant.
 """
 
 from __future__ import annotations

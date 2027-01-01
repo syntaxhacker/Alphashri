@@ -26,6 +26,7 @@ pytestmark = pytest.mark.unit
 UI_ROOT = Path(__file__).resolve().parents[1]
 CATALOG_PATH = UI_ROOT / "pattern_params_catalog.json"
 AUDIT_PATH = UI_ROOT / "_agent_artifacts" / "pattern_params_audit.md"
+ADMIN_PARAMS_PATH = UI_ROOT / "api" / "admin_pattern_params.py"
 
 SOURCE_PREFIXES = ("chart_patterns/", "reports/today-w-patterns/")
 
@@ -305,6 +306,9 @@ def test_min_depth_atr_conflict_is_documented():
         )
 
     audit_text = AUDIT_PATH.read_text(encoding="utf-8") if AUDIT_PATH.exists() else ""
+    # The tracked admin module carries the same conflict note so the guard holds
+    # even when the untracked _agent_artifacts/ audit is absent in CI.
+    tracked_notes = ADMIN_PARAMS_PATH.read_text(encoding="utf-8")
     notes_text = " ".join(
         str(entry.get("note", ""))
         for entries in catalog.values()
@@ -313,22 +317,26 @@ def test_min_depth_atr_conflict_is_documented():
         if isinstance(entry, dict)
     )
 
-    audit_documented = (
-        "MIN_DEPTH_ATR" in audit_text
-        and re.search(r"conflict|inconsistent", audit_text, re.IGNORECASE) is not None
-        and all(
-            module in audit_text
-            for module in ("structure.py", "reversal.py", "live_ws_wm.py")
+    def _documents_conflict(text: str) -> bool:
+        return (
+            "MIN_DEPTH_ATR" in text
+            and re.search(r"conflict|inconsistent", text, re.IGNORECASE) is not None
+            and all(
+                module in text
+                for module in ("structure.py", "reversal.py", "live_ws_wm.py")
+            )
+            and all(value in text for value in ("0.3", "0.5", "1.0"))
         )
-        and all(value in audit_text for value in ("0.3", "0.5", "1.0"))
-    )
+
+    documented = _documents_conflict(audit_text) or _documents_conflict(tracked_notes)
     catalog_documented = (
         "MIN_DEPTH_ATR" in raw
         and "MIN_DEPTH_ATR" in notes_text
         and re.search(r"conflict|inconsistent", notes_text + raw, re.IGNORECASE) is not None
     )
 
-    assert audit_documented or catalog_documented, (
+    assert documented or catalog_documented, (
         "MIN_DEPTH_ATR cross-module conflict is not documented in "
-        f"{AUDIT_PATH.relative_to(UI_ROOT)} or catalog notes"
+        f"{AUDIT_PATH.relative_to(UI_ROOT)}, {ADMIN_PARAMS_PATH.relative_to(UI_ROOT)} "
+        "or catalog notes"
     )

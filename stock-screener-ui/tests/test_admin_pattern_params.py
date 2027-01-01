@@ -16,15 +16,105 @@ if str(ROOT) not in sys.path:
 pytestmark = pytest.mark.unit
 
 
+_PREVIEW_SESSION_START = pd.Timestamp("2026-12-31 09:15", tz="Asia/Kolkata")
+
+# 5m OHLC anchors for a causal W double-bottom breakout (09:15 IST start).
+# B1 low 25100 at bar 47, neckline 25148 at bar 51, B2 low 25102 at bar 55,
+# breakout close 25174 at bar 59 — all inside the final 60 5m bars of the day.
+_PREVIEW_W_BARS = {
+    41: (25170.0, 25190.0, 25165.0, 25180.0),
+    42: (25180.0, 25188.0, 25155.0, 25158.0),
+    43: (25158.0, 25162.0, 25135.0, 25140.0),
+    44: (25140.0, 25145.0, 25120.0, 25122.0),
+    45: (25122.0, 25128.0, 25106.0, 25110.0),
+    46: (25110.0, 25118.0, 25102.0, 25106.0),
+    47: (25106.0, 25120.0, 25100.0, 25116.0),
+    48: (25116.0, 25130.0, 25104.0, 25126.0),
+    49: (25126.0, 25142.0, 25122.0, 25138.0),
+    50: (25138.0, 25142.0, 25132.0, 25140.0),
+    51: (25140.0, 25148.0, 25138.0, 25144.0),
+    52: (25144.0, 25145.0, 25130.0, 25134.0),
+    53: (25134.0, 25138.0, 25120.0, 25124.0),
+    54: (25124.0, 25128.0, 25110.0, 25112.0),
+    55: (25112.0, 25116.0, 25102.0, 25108.0),
+    56: (25108.0, 25120.0, 25104.0, 25116.0),
+    57: (25116.0, 25130.0, 25114.0, 25128.0),
+    58: (25128.0, 25140.0, 25126.0, 25138.0),
+    59: (25138.0, 25178.0, 25134.0, 25174.0),
+    60: (25174.0, 25192.0, 25170.0, 25188.0),
+    61: (25188.0, 25198.0, 25182.0, 25192.0),
+}
+
+
+def _synthetic_preview_candles(symbol: str = "NIFTY") -> pd.DataFrame:
+    """Deterministic IST-indexed 1m candles with a causal 5m W breakout.
+
+    No Upstox credential is required, while the real resample/detector/chart
+    payload path runs on realistic OHLCV data.
+    """
+    offset = 0.0 if str(symbol or "").upper() == "NIFTY" else 5000.0
+    bars: list[tuple[float, float, float, float]] = []
+    price = 25000.0
+    for k in range(75):
+        if k < 41:
+            step = 4.2 + 2.0 * math.sin(k * 0.42 + 0.3)
+        elif k > 61:
+            step = 2.2 + 2.0 * math.sin(k * 0.42 + 0.3)
+        else:
+            step = 0.0
+        o = price
+        c = o + step
+        rng = 6.0 + 2.0 * abs(math.sin(k * 0.71))
+        bars.append((o, max(o, c) + 0.6 * rng, min(o, c) - 0.6 * rng, c))
+        price = c
+    for k, ohlc in _PREVIEW_W_BARS.items():
+        bars[k] = ohlc
+    # Keep the post-W drift continuous from the breakout close.
+    price = _PREVIEW_W_BARS[61][3]
+    for k in range(62, 75):
+        step = 2.2 + 2.0 * math.sin(k * 0.42 + 0.3)
+        o = price
+        c = o + step
+        rng = 6.0 + 2.0 * abs(math.sin(k * 0.71))
+        bars[k] = (o, max(o, c) + 0.6 * rng, min(o, c) - 0.6 * rng, c)
+        price = c
+
+    rows = []
+    for k, (o, h, l, c) in enumerate(bars):
+        o, h, l, c = o + offset, h + offset, l + offset, c + offset
+        prev = rows[-1][3] if rows else o
+        for j in range(5):
+            m = 5 * k + j
+            bo = prev if j == 0 else rows[-1][3]
+            bc = bo + (c - bo) * ((j + 1) / 5.0)
+            bh = min(h, max(bo, bc) + 0.2 * (h - max(o, c)))
+            bl = max(l, min(bo, bc) - 0.2 * (max(o, c) - l))
+            if j == 2:
+                bh = h
+            if j == 1:
+                bl = l
+            rows.append((
+                _PREVIEW_SESSION_START + pd.Timedelta(minutes=m),
+                bo, bh, bl, bc, 1000.0 + 120.0 * (m % 7) + (500.0 if j == 4 else 0.0),
+            ))
+    frame = pd.DataFrame(rows, columns=["timestamp", "open", "high", "low", "close", "volume"])
+    return frame.set_index("timestamp")
+
+
 @pytest.fixture
 def admin_client(monkeypatch, tmp_path):
-    """TestClient with admin auth override and isolated overrides file."""
+    """TestClient with admin auth override, isolated overrides and offline candles."""
     from fastapi.testclient import TestClient
     import api.admin_pattern_params as mod
     from api.auth import get_current_user
     from api_server_fastapi import app
 
     monkeypatch.setattr(mod, "_overrides_path", lambda: tmp_path / "overrides.json")
+    monkeypatch.setattr(
+        mod,
+        "_fetch_1m_candles",
+        lambda symbol, as_of=None: (_synthetic_preview_candles(symbol), "unit-test-fixture"),
+    )
     app.dependency_overrides[get_current_user] = lambda: {
         "id": 1, "email": "admin@test.local", "is_admin": True,
     }
@@ -156,23 +246,23 @@ def test_preview_includes_shape_and_levels(admin_client):
     assert resp.status_code == 200, resp.text
     data = resp.json()
     n = len(data["candles"])
+    assert data["hits"] and data["shape"] is not None
     assert isinstance(data["levels"], list)
-    if data["hits"] and data["shape"] is not None:
-        shape = data["shape"]
-        for key in ("l", "b1", "p", "b2", "r"):
-            assert 0 <= shape[key] < n
-        for key in ("l_y", "b1_y", "p_y", "b2_y", "r_y"):
-            assert isinstance(shape[key], (int, float))
-        labels = {lvl["label"] for lvl in data["levels"]}
-        assert labels >= {"NECKLINE", "ENTRY", "STOP", "TGT 1R"}
-        assert "0.5R" not in labels
-        values = {lvl["label"]: lvl["value"] for lvl in data["levels"]}
-        assert math.isclose(
-            values["TGT 1R"] - values["ENTRY"],
-            2.0 * (values["ENTRY"] - values["STOP"]),
-            rel_tol=1e-9,
-            abs_tol=1e-9,
-        )
+    shape = data["shape"]
+    for key in ("l", "b1", "p", "b2", "r"):
+        assert 0 <= shape[key] < n
+    for key in ("l_y", "b1_y", "p_y", "b2_y", "r_y"):
+        assert isinstance(shape[key], (int, float))
+    labels = {lvl["label"] for lvl in data["levels"]}
+    assert labels >= {"NECKLINE", "ENTRY", "STOP", "TGT 1R"}
+    assert "0.5R" not in labels
+    values = {lvl["label"]: lvl["value"] for lvl in data["levels"]}
+    assert math.isclose(
+        values["TGT 1R"] - values["ENTRY"],
+        2.0 * (values["ENTRY"] - values["STOP"]),
+        rel_tol=1e-9,
+        abs_tol=1e-9,
+    )
 
 
 def test_preview_causality_as_of(admin_client):
@@ -192,7 +282,9 @@ def test_preview_levels_marker_only(admin_client):
         "overrides": {},
     })
     assert resp.status_code == 200, resp.text
-    for lvl in resp.json()["levels"]:
+    levels = resp.json()["levels"]
+    assert levels
+    for lvl in levels:
         assert {"label", "value"} <= set(lvl)
         assert not {"line", "start", "end", "x", "y"} & set(lvl)
 
