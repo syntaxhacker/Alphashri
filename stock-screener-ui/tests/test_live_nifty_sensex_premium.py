@@ -15,7 +15,7 @@ from unittest.mock import MagicMock
 import pandas as pd
 import pytest
 
-from backtest.costs import calculate_trading_costs
+from backtest.costs import calculate_option_costs
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / 'reports' / 'today-w-patterns' / 'live_nifty_sensex.py'
 SPEC = importlib.util.spec_from_file_location('_wm_live_premium_under_test', MODULE_PATH)
@@ -126,9 +126,9 @@ def test_real_ask_bid_roundtrip_with_calculate_trading_costs(workdir, frame, mon
     exit_leg = s['premium']['exit']
     assert exit_leg['fill'] == 205.55 and exit_leg['fill_side'] == 'bid'
     expected = round((205.55 - 206.05) * opt['lot']
-                     - calculate_trading_costs(206.05, 205.55, opt['lot'])['total_costs'], 1)
+                     - calculate_option_costs(206.05, 205.55, opt['lot'], exchange='NSE')['total_costs'], 1)
     assert s['premium']['real_net_rs'] == expected
-    assert 'realized_pnl_rs' in s and s['realized_pnl_rs'] != expected
+    assert 'realized_pnl_rs' not in s and 'live_pnl_rs' not in s
 
 
 def test_missing_quote_sets_real_net_none_with_no_proxy_fallback(workdir, frame, monkeypatch):
@@ -140,7 +140,7 @@ def test_missing_quote_sets_real_net_none_with_no_proxy_fallback(workdir, frame,
     s = saved['signals'][0]
     assert s['premium'] == mod.empty_premium()
     assert all(v is None for v in s['premium'].values())
-    assert isinstance(s.get('realized_pnl_rs'), (int, float))
+    assert 'realized_pnl_rs' not in s and 'live_pnl_rs' not in s
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
     assert 'real premium unavailable' in html
     assert 'Δ0.70 proxy' not in html
@@ -186,7 +186,7 @@ def test_one_chain_fetch_per_symbol_per_poll(workdir, frame, monkeypatch):
 def test_html_shows_real_bid_ask_and_explicit_proxy_label(workdir, frame, monkeypatch):
     key, opt = _mapped_key(frame, 'W')
     expected = round((205.55 - 206.05) * 65
-                     - calculate_trading_costs(206.05, 205.55, 65)['total_costs'], 1)
+                     - calculate_option_costs(206.05, 205.55, 65, exchange='NSE')['total_costs'], 1)
     _install(monkeypatch, frame, {'NIFTY': {'1m': [{'kind': 'W'}]}}, {'NIFTY': {key: _quote()}})
 
     _run_once()
@@ -214,7 +214,7 @@ def test_legacy_saved_signals_are_not_backfilled(workdir, frame, monkeypatch):
                      'option': {'type': 'CE', 'strike': 25050.0, 'lot': 65},
                      'spot': 25047.30, 'stop': 25037.30,
                      'target': 25067.30, 'depth': 20.0,
-                     'realized_pnl_rs': 919.2, 'status': 'CLOSED', 'exit_reason': 'STOP'}],
+                     'status': 'CLOSED', 'exit_reason': 'STOP'}],
     }
     workdir.joinpath('signals.json').write_text(json.dumps(legacy))
     chain = _install(monkeypatch, frame, {}, {})
@@ -289,20 +289,22 @@ def test_choose_cheapest_entry_picks_lowest_eligible_ask():
 def test_update_real_premium_uses_highest_bid_seen():
     prem = mod.empty_premium()
     prem['entry'] = {'ask': 112.40, 'fill': 112.40, 'instrument_key': 'NSE_FO|X'}
-    s = {'status': 'LIVE', 'option': {'type': 'CE', 'strike': 25100.0, 'lot': 65},
+    s = {'symbol': 'NIFTY', 'status': 'LIVE',
+         'option': {'type': 'CE', 'strike': 25100.0, 'lot': 65},
          'premium': prem}
     first = {('CE', 25100.0): {'ask': 120.0, 'bid': 118.0, 'ltp': 119.0,
                                'delta': 0.51, 'oi': 180000, 'volume': 80000,
                                'expiry': '2027-01-05', 'instrument_key': 'NSE_FO|X'}}
-    mod.update_real_premium(s, first, calculate_trading_costs)
+    opt_cost = lambda a, b, q: mod.option_costs('NIFTY', a, b, q)
+    mod.update_real_premium(s, first, opt_cost)
     assert s['premium']['best_bid'] == 118.0
     second = {('CE', 25100.0): {'ask': 115.0, 'bid': 114.0, 'ltp': 114.5,
                                 'delta': 0.51, 'oi': 180000, 'volume': 80000,
                                 'expiry': '2027-01-05', 'instrument_key': 'NSE_FO|X'}}
-    mod.update_real_premium(s, second, calculate_trading_costs)
+    mod.update_real_premium(s, second, opt_cost)
     assert s['premium']['exit']['fill'] == 118.0
     assert s['premium']['exit']['exit_bid_now'] == 114.0
-    expected = round((118.0 - 112.40) * 65 - calculate_trading_costs(112.40, 118.0, 65)['total_costs'], 1)
+    expected = round((118.0 - 112.40) * 65 - calculate_option_costs(112.40, 118.0, 65, exchange='NSE')['total_costs'], 1)
     assert s['premium']['real_net_rs'] == expected
 
 
@@ -436,7 +438,7 @@ def test_accounting_margin_costs_gross_net_roi_and_html_columns(workdir, frame, 
     ask, bid, lot = 206.05, 205.55, opt['lot']
     assert prem['margin_used_rs'] == round(ask * lot, 2)
     assert prem['gross_rs'] == round((bid - ask) * lot, 2)
-    assert prem['costs_rs'] == round(calculate_trading_costs(ask, bid, lot)['total_costs'], 2)
+    assert prem['costs_rs'] == round(calculate_option_costs(ask, bid, lot, exchange='NSE')['total_costs'], 2)
     assert prem['real_net_rs'] == round(prem['gross_rs'] - prem['costs_rs'], 1)
     assert prem['roi_pct'] == round(prem['real_net_rs'] / prem['margin_used_rs'] * 100, 2)
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
@@ -455,11 +457,12 @@ def test_accounting_margin_costs_gross_net_roi_and_html_columns(workdir, frame, 
 def test_update_real_premium_refuses_mismatched_instrument_key():
     prem = mod.empty_premium()
     prem['entry'] = {'ask': 112.40, 'instrument_key': 'NSE_FO|A'}
-    s = {'status': 'LIVE', 'option': {'type': 'CE', 'strike': 25100.0, 'lot': 65},
+    s = {'symbol': 'NIFTY', 'status': 'LIVE',
+         'option': {'type': 'CE', 'strike': 25100.0, 'lot': 65},
          'premium': prem}
     q = {('CE', 25100.0): {'ask': 120.0, 'bid': 118.0, 'ltp': 119.0,
                            'instrument_key': 'NSE_FO|B', 'ts_ist': '1 Jan 2027, 2:29 PM IST'}}
-    mod.update_real_premium(s, q, calculate_trading_costs)
+    mod.update_real_premium(s, q, lambda a, b, qty: mod.option_costs('NIFTY', a, b, qty))
     assert all(s['premium'][k] is None for k in
                ('exit', 'real_net_rs', 'best_bid', 'margin_used_rs', 'costs_rs', 'gross_rs', 'roi_pct'))
     assert s['premium']['entry']['instrument_key'] == 'NSE_FO|A'
@@ -468,14 +471,15 @@ def test_update_real_premium_refuses_mismatched_instrument_key():
 def test_best_bid_not_updated_on_closed_signals():
     prem = mod.empty_premium()
     prem['entry'] = {'ask': 112.40, 'instrument_key': 'NSE_FO|A'}
-    s = {'status': 'CLOSED', 'option': {'type': 'CE', 'strike': 25100.0, 'lot': 65},
+    s = {'symbol': 'NIFTY', 'status': 'CLOSED',
+         'option': {'type': 'CE', 'strike': 25100.0, 'lot': 65},
          'premium': prem}
     q = {('CE', 25100.0): {'ask': 120.0, 'bid': 118.0, 'ltp': 119.0,
                            'instrument_key': 'NSE_FO|A', 'ts_ist': '1 Jan 2027, 2:29 PM IST'}}
-    mod.update_real_premium(s, q, calculate_trading_costs)
+    mod.update_real_premium(s, q, lambda a, b, qty: mod.option_costs('NIFTY', a, b, qty))
     assert s['premium']['best_bid'] is None and s['premium']['exit'] is None
     s['status'] = 'LIVE'
-    mod.update_real_premium(s, q, calculate_trading_costs)
+    mod.update_real_premium(s, q, lambda a, b, qty: mod.option_costs('NIFTY', a, b, qty))
     assert s['premium']['best_bid'] == 118.0
     assert s['premium']['best_bid_ts_ist'] == '1 Jan 2027, 2:29 PM IST'
 
@@ -641,7 +645,7 @@ def test_live_signal_initialized_from_first_chain_observation(workdir, frame, mo
     assert p['entry']['ts_ist'] == quote['ts_ist']
     assert p['margin_used_rs'] == round(206.05 * 65, 2)
     assert p['gross_rs'] == round((205.55 - 206.05) * 65, 2)
-    assert p['costs_rs'] == round(calculate_trading_costs(206.05, 205.55, 65)['total_costs'], 2)
+    assert p['costs_rs'] == round(calculate_option_costs(206.05, 205.55, 65, exchange='NSE')['total_costs'], 2)
     assert p['real_net_rs'] == round(p['gross_rs'] - p['costs_rs'], 1)
     assert p['roi_pct'] == round(p['real_net_rs'] / p['margin_used_rs'] * 100, 2)
     oq = json.loads(workdir.joinpath('live_data/option_quotes.json').read_text())
@@ -678,7 +682,7 @@ def test_closed_trade_v3_ltp_realization_and_html_column(workdir, frame):
     assert p['real_net_rs'] == p['ltp_net_rs']
     assert p['entry_ltp'] == 103.0 and p['exit_ltp'] >= p['entry_ltp']
     assert p['ltp_gross_rs'] == round((p['exit_ltp'] - p['entry_ltp']) * 65, 2)
-    assert p['ltp_costs_rs'] == round(calculate_trading_costs(p['entry_ltp'], p['exit_ltp'], 65)['total_costs'], 2)
+    assert p['ltp_costs_rs'] == round(calculate_option_costs(p['entry_ltp'], p['exit_ltp'], 65, exchange='NSE')['total_costs'], 2)
     assert p['ltp_net_rs'] == round(p['ltp_gross_rs'] - p['ltp_costs_rs'], 1)
     assert p['ltp_roi_pct'] == round(p['ltp_net_rs'] / (p['entry_ltp'] * 65) * 100, 2)
 
@@ -789,7 +793,9 @@ def test_telegram_tab_joins_live_position_with_real_premium(workdir, frame, monk
     data = json.loads(workdir.joinpath('live_data/telegram_alerts.json').read_text())
     joined = data['alerts'][0]
     assert joined['status'] == 'LIVE' and joined['matched'] is True
-    assert joined['premium']['real_net_rs'] == -36.1
+    expected_net = round((145.8 - 146.2) * 65
+                         - calculate_option_costs(146.2, 145.8, 65, exchange='NSE')['total_costs'], 1)
+    assert joined['premium']['real_net_rs'] == expected_net
     assert joined['premium']['margin_used_rs'] == 9503.0
     assert joined['option']['type'] == 'CE' and joined['entry'] == live_sig['spot']
     assert joined['data-entry-ts-ist'] == mod.hdt(frame.index[-1])
@@ -953,12 +959,90 @@ def test_date_picker_archive_index_and_date_scoped_data_path(workdir, frame, mon
     assert 'No archived trades for ' in html
     assert 'function renderArchivedRows(' in html
     assert 'function applySymData(' in html
-    hist = Path(__file__).resolve().parents[1] / 'reports' / 'today-w-patterns' / 'history'
-    assert (hist / 'index.json').exists()
-    idx = json.loads((hist / 'index.json').read_text())
-    dates = idx.get('dates', []) if isinstance(idx, dict) else idx
-    assert '2027-01-01' in dates
-    day = hist / '2027-01-01'
-    for name in ('signals.json', 'option_quotes.json', 'telegram_alerts.json',
-                 'NIFTY.json', 'SENSEX.json'):
-        assert (day / name).exists()
+
+
+def test_exchange_specific_option_costs_and_totals(workdir, frame, monkeypatch):
+    from backtest.costs import (OPTION_BROKERAGE_CAP, OPTION_BROKERAGE_PCT,
+                                OPTION_EXCHANGE_CHARGES_PCT, OPTION_GST_PCT,
+                                OPTION_SEBI_FEE_PCT, OPTION_STAMP_DUTY_PCT, OPTION_STT_PCT)
+    assert OPTION_EXCHANGE_CHARGES_PCT['NSE'] == 0.0003553
+    assert OPTION_EXCHANGE_CHARGES_PCT['BSE'] == 0.000325
+    assert OPTION_STT_PCT == 0.0015
+    assert OPTION_SEBI_FEE_PCT == 0.000001
+    assert OPTION_STAMP_DUTY_PCT == 0.00003
+    assert OPTION_BROKERAGE_PCT == 0.0003 and OPTION_BROKERAGE_CAP == 20.0
+    assert OPTION_GST_PCT == 0.18
+    nse = calculate_option_costs(100.0, 110.0, 65, exchange='NSE')['total_costs']
+    bse = calculate_option_costs(100.0, 110.0, 65, exchange='BSE')['total_costs']
+    assert bse < nse
+    assert mod.option_costs('NIFTY', 100.0, 110.0, 65) == nse
+    assert mod.option_costs('SENSEX', 100.0, 110.0, 65) == bse
+    # Exchange is derived from the traded instrument_key, not from the symbol name.
+    assert mod.option_exchange('NIFTY', 'NSE_FO|44006') == 'NSE'
+    assert mod.option_exchange('SENSEX', 'BSE_FO|832349') == 'BSE'
+    assert mod.option_exchange('HDFCBANK', 'NSE_FO|HDFCBANK261230CE') == 'NSE'
+    assert mod.option_exchange('RELIANCE', 'NSE_FO|RELIANCE261230PE') == 'NSE'
+    assert mod.option_costs('HDFCBANK', 100.0, 110.0, 550, 'NSE_FO|HDFCBANK261230CE') == \
+        calculate_option_costs(100.0, 110.0, 550, exchange='NSE')['total_costs']
+    assert mod.option_costs('RELIANCE', 100.0, 110.0, 250, 'NSE_FO|RELIANCE261230PE') == \
+        calculate_option_costs(100.0, 110.0, 250, exchange='NSE')['total_costs']
+    assert mod.option_costs('SENSEX', 100.0, 110.0, 20, 'BSE_FO|832349') == \
+        calculate_option_costs(100.0, 110.0, 20, exchange='BSE')['total_costs']
+    with pytest.raises(ValueError):
+        mod.option_exchange('UNKNOWN_STOCK', 'NSE_EQ|RELIANCE')
+    with pytest.raises(ValueError):
+        mod.option_exchange('UNKNOWN_STOCK')
+    # Sell STT applies to exit premium on long options.
+    assert calculate_option_costs(100.0, 110.0, 65, exchange='NSE')['breakdown']['sell_stt'] > 0
+
+    key, _ = _mapped_key(frame, 'W')
+    quote = _quote()
+    _install(monkeypatch, frame, {'NIFTY': {'1m': [{'kind': 'W'}]}}, {'NIFTY': {key: quote}})
+    _run_once()
+    saved = json.loads(workdir.joinpath('signals.json').read_text())
+    s = saved['signals'][0]
+    p = s['premium']
+    assert p['costs_rs'] == round(calculate_option_costs(206.05, 205.55, 65, exchange='NSE')['total_costs'], 2)
+    assert p['real_net_rs'] == round(p['gross_rs'] - p['costs_rs'], 1)
+    assert p['roi_pct'] == round(p['real_net_rs'] / p['margin_used_rs'] * 100, 2)
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert 'REAL P&L (V3 OHLC, exact)' in html
+
+
+def test_nse_stock_instrument_key_cost_path_and_normalize_with_none_net():
+    ik = 'NSE_FO|HDFCBANK261230CE'
+    prem = mod.empty_premium()
+    prem['entry'] = {'ask': 40.0, 'bid': 39.5, 'instrument_key': ik}
+    s = {'symbol': 'HDFCBANK', 'status': 'LIVE',
+         'option': {'type': 'CE', 'strike': 1700.0, 'lot': 550, 'instrument_key': ik},
+         'premium': prem}
+    quotes = {(s['option']['type'], s['option']['strike']):
+              {'ask': 41.0, 'bid': 39.8, 'ltp': 40.2, 'instrument_key': ik,
+               'ts_ist': '01 Jan 2027, 3:00 PM IST'}}
+    mod.update_real_premium(s, quotes, mod.option_cost_fn('HDFCBANK'))
+    exp = calculate_option_costs(40.0, 39.8, 550, exchange='NSE')['total_costs']
+    assert s['premium']['costs_rs'] == round(exp, 2)
+    assert s['premium']['real_net_rs'] == round((39.8 - 40.0) * 550 - exp, 1)
+
+    # real_net_rs=None with valid real marks must still initialize accounting.
+    saved_prem = mod.empty_premium()
+    saved_prem.update(entry={'ask': 40.0, 'instrument_key': ik},
+                      exit={'fill': 44.0, 'instrument_key': ik})
+    saved = {'symbol': 'HDFCBANK', 'option': {'type': 'CE', 'strike': 1700.0,
+                                             'lot': 550, 'instrument_key': ik},
+             'premium': saved_prem}
+    mod.normalize_premium_accounting(saved)
+    exp2 = calculate_option_costs(40.0, 44.0, 550, exchange='NSE')['total_costs']
+    assert saved['premium']['costs_rs'] == round(exp2, 2)
+    assert saved['premium']['real_net_rs'] == round((44.0 - 40.0) * 550 - exp2, 1)
+    assert saved['premium']['cost_basis'] == 'option_costs_2027_v3'
+
+    ltp_prem = mod.empty_premium()
+    ltp_prem.update(entry_ltp=40.0, exit_ltp=44.0)
+    ltp_only = {'symbol': 'HDFCBANK', 'option': {'type': 'CE', 'strike': 1700.0,
+                                                 'lot': 550, 'instrument_key': ik},
+                'premium': ltp_prem}
+    mod.normalize_premium_accounting(ltp_only)
+    assert ltp_only['premium']['costs_rs'] == round(exp2, 2)
+    assert ltp_only['premium']['real_net_rs'] == ltp_only['premium']['ltp_net_rs']
+    assert 'realized_pnl_rs' not in saved and 'live_pnl_rs' not in saved

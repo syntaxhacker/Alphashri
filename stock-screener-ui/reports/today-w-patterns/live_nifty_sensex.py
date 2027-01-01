@@ -138,6 +138,38 @@ _EXPIRY_TTL_SEC = 300.0
 _expiry_cache: dict[str, tuple[float, str]] = {}
 
 
+_INDEX_EXCHANGE = {'NIFTY': 'NSE', 'BANKNIFTY': 'NSE', 'FINNIFTY': 'NSE',
+                   'MIDCPNIFTY': 'NSE', 'SENSEX': 'BSE', 'BANKEX': 'BSE',
+                   'SENSEX50': 'BSE'}
+
+
+def option_exchange(sym: str, instrument_key: str | None = None) -> str:
+    """Derive exchange from the traded contract key; fail closed on unknown exchanges."""
+    ik = str(instrument_key or '').strip().upper()
+    if ik.startswith('NSE_FO|') or ik.startswith('NSE_FO:'):
+        return 'NSE'
+    if ik.startswith('BSE_FO|') or ik.startswith('BSE_FO:'):
+        return 'BSE'
+    if ik:
+        raise ValueError(f'Unknown option exchange for instrument_key {instrument_key!r}')
+    if sym in _INDEX_EXCHANGE:
+        return _INDEX_EXCHANGE[sym]
+    raise ValueError(f'Unknown option exchange for symbol {sym!r} without instrument_key')
+
+
+def option_cost_fn(sym: str):
+    """Injectable cost callable that forwards the traded contract's instrument_key."""
+    return lambda a, b, q, ik=None: option_costs(sym, a, b, q, ik)
+
+
+def option_costs(sym: str, entry_price, exit_price, quantity,
+                 instrument_key: str | None = None) -> float:
+    """Exchange-specific India F&O option costs on premium turnover."""
+    from backtest.costs import calculate_option_costs
+    return calculate_option_costs(entry_price, exit_price, quantity,
+                                  exchange=option_exchange(sym, instrument_key))['total_costs']
+
+
 def _num(v):
     if v is None or isinstance(v, bool):
         return None
@@ -302,7 +334,7 @@ def empty_premium() -> dict:
             'ltp_gross_rs': None, 'ltp_costs_rs': None, 'ltp_net_rs': None,
             'ltp_roi_pct': None, 'ltp_entry_ts_ist': None, 'ltp_exit_ts_ist': None,
             'exit_price_basis': None, 'best_observed_live_bid_net_rs': None,
-            'basis': None, 'label': None,
+            'basis': None, 'label': None, 'cost_basis': None,
             'ltp_entry_candle_t': None, 'ltp_exit_candle_t': None}
 
 
@@ -333,26 +365,41 @@ def premium_exit_is_causal(s: dict, d: pd.DataFrame) -> bool:
 
 
 def normalize_premium_accounting(s: dict) -> None:
-    """Derive accounting fields for causal real premiums saved before they existed."""
+    """Recompute option-cost accounting on causal saved premiums (idempotent)."""
     prem = s.get('premium') if isinstance(s.get('premium'), dict) else None
-    if not isinstance(prem, dict) or not prem.get('entry') or not prem.get('exit'):
+    o = s.get('option') or {}
+    lot = int(o.get('lot') or 0)
+    if not isinstance(prem, dict) or lot <= 0:
         return
-    if prem.get('margin_used_rs') is not None:
+    if prem.get('cost_basis') == 'option_costs_2027_v3':
         return
-    entry, exit_leg = prem['entry'], prem['exit']
-    if entry.get('instrument_key') and entry.get('instrument_key') != exit_leg.get('instrument_key'):
-        return
-    ask, bid = _num(entry.get('ask')), _num(exit_leg.get('fill'))
-    if ask is None or bid is None or ask <= 0:
-        return
-    from backtest.costs import calculate_trading_costs
-    lot = s['option']['lot']
-    margin = round(ask * lot, 2)
-    gross = round((bid - ask) * lot, 2)
-    costs = round(calculate_trading_costs(ask, bid, lot)['total_costs'], 2)
-    net = round(gross - costs, 1)
-    prem.update(margin_used_rs=margin, gross_rs=gross, costs_rs=costs,
-                real_net_rs=net, roi_pct=round(net / margin * 100, 2))
+    sym = s['symbol']
+    std = None
+    entry, exit_leg = prem.get('entry'), prem.get('exit')
+    if isinstance(entry, dict) and isinstance(exit_leg, dict):
+        if entry.get('instrument_key') and entry.get('instrument_key') != exit_leg.get('instrument_key'):
+            return
+        ask, bid = _num(entry.get('ask')), _num(exit_leg.get('fill'))
+        if ask is not None and bid is not None and ask > 0:
+            margin, gross = round(ask * lot, 2), round((bid - ask) * lot, 2)
+            costs = round(option_costs(sym, ask, bid, lot,
+                                       entry.get('instrument_key') or o.get('instrument_key')), 2)
+            net = round(gross - costs, 1)
+            std = (margin, gross, costs, net, round(net / margin * 100, 2))
+            prem.update(margin_used_rs=margin, gross_rs=gross, costs_rs=costs,
+                        real_net_rs=net, roi_pct=std[4])
+    a, b = _num(prem.get('entry_ltp')), _num(prem.get('exit_ltp'))
+    if a is not None and b is not None and a > 0:
+        margin, gross = round(a * lot, 2), round((b - a) * lot, 2)
+        costs = round(option_costs(sym, a, b, lot, o.get('instrument_key') or prem.get('contract_instrument_key')), 2)
+        net = round(gross - costs, 1)
+        prem.update(ltp_gross_rs=gross, ltp_costs_rs=costs, ltp_net_rs=net,
+                    ltp_roi_pct=round(net / margin * 100, 2))
+        if std is None:
+            prem.update(margin_used_rs=margin, gross_rs=gross, costs_rs=costs,
+                        real_net_rs=net, roi_pct=round(net / margin * 100, 2))
+    if std is not None or prem.get('ltp_net_rs') is not None:
+        prem['cost_basis'] = 'option_costs_2027_v3'
 
 
 def clear_real_premium(prem: dict) -> None:
@@ -364,7 +411,7 @@ def clear_real_premium(prem: dict) -> None:
                  'ltp_net_rs': None, 'ltp_roi_pct': None,
                  'ltp_entry_ts_ist': None, 'ltp_exit_ts_ist': None,
                  'exit_price_basis': None, 'best_observed_live_bid_net_rs': None,
-            'basis': None, 'label': None,
+            'basis': None, 'label': None, 'cost_basis': None,
             'ltp_entry_candle_t': None, 'ltp_exit_candle_t': None})
 
 
@@ -383,6 +430,16 @@ def update_real_premium(s: dict, quotes: dict, cost_fn) -> None:
     # Post-close quotes are never used: exit reflects the best bid seen while LIVE.
     if s.get('status') != 'LIVE':
         return
+    ik = entry.get('instrument_key') or (s.get('option') or {}).get('instrument_key')
+    lot = s['option']['lot']
+
+    def eval_cost(a, b):
+        try:
+            c = cost_fn(a, b, lot, ik)
+        except TypeError:
+            c = cost_fn(a, b, lot)
+        return round(c['total_costs'] if isinstance(c, dict) else c, 2)
+
     now_bid = _premium_leg(q, 'bid')
     if now_bid is None or entry_ask is None or entry_ask <= 0:
         clear_real_premium(prem)
@@ -395,8 +452,8 @@ def update_real_premium(s: dict, quotes: dict, cost_fn) -> None:
         # Outside the causal [entry_t, exit_t] window: keep only a labelled observation.
         clear_real_premium(prem)
         prem['best_observed_live_bid_net_rs'] = round(
-            (float(now_bid['fill']) - entry_ask) * s['option']['lot']
-            - cost_fn(entry_ask, float(now_bid['fill']), s['option']['lot'])['total_costs'], 1)
+            (float(now_bid['fill']) - entry_ask) * lot
+            - eval_cost(entry_ask, float(now_bid['fill'])), 1)
         return
     best = max(_num(prem.get('best_bid')) or 0.0, float(now_bid['fill']))
     prem['best_bid'] = round(best, 2)
@@ -407,9 +464,8 @@ def update_real_premium(s: dict, quotes: dict, cost_fn) -> None:
     exit_leg['fill'] = best
     exit_leg['exit_bid_now'] = now_bid['fill']
     prem['exit'] = exit_leg
-    lot = s['option']['lot']
     gross = round((best - entry_ask) * lot, 2)
-    costs = round(cost_fn(entry_ask, best, lot)['total_costs'], 2)
+    costs = eval_cost(entry_ask, best)
     margin = round(entry_ask * lot, 2)
     net = round(gross - costs, 1)
     prem['margin_used_rs'] = margin
@@ -418,7 +474,8 @@ def update_real_premium(s: dict, quotes: dict, cost_fn) -> None:
     prem['real_net_rs'] = net
     prem['roi_pct'] = round(net / margin * 100, 2)
     prem['basis'] = 'upstox_chain_bid_ask'
-    prem['label'] = 'REAL CHAIN BID/ASK' if margin > 0 else None
+    prem['label'] = 'REAL CHAIN BID/ASK'
+    prem['cost_basis'] = 'option_costs_2027_v3' if margin > 0 else None
 
 CHART_DIR = HERE / 'live_charts'
 CHART_DIR.mkdir(exist_ok=True)
@@ -535,7 +592,6 @@ def apply_fill_levels(s: dict, frame: pd.DataFrame, entry_idx: int) -> None:
 
 def classify_signal(s: dict, d: pd.DataFrame) -> None:
     """Realized outcome under full-size 1:2: stop = -0.5R, target = +1.0R."""
-    from backtest.costs import calculate_trading_costs
     dirn = 1 if s['kind'] == 'W' else -1
     spot = float(d['close'].iloc[-1])
     stop_hit = target_hit = False
@@ -576,14 +632,11 @@ def classify_signal(s: dict, d: pd.DataFrame) -> None:
     else:
         status, reason = 'LIVE', 'open'
         pts = 0.0
-    prem = max(abs(s['spot'] - s['option']['strike']), 0.05 * STEP[s['symbol']]) + 0.003 * s['spot']
-    costs = calculate_trading_costs(prem, max(0.05, prem + pts * 0.70),
-                                    s['option']['lot'])['total_costs']
     realized_r = round(pts / s['depth'], 2) if s.get('depth') else 0.0
     s.update(status=status, exit_reason=reason, exit_price=exit_price,
              exit_t=exit_t if status == 'CLOSED' else None,
-             realized_pts=round(pts, 2), r_mult=realized_r if status == 'CLOSED' else s.get('r_mult', 0.0),
-             realized_pnl_rs=round(pts * 0.70 * s['option']['lot'] - costs, 1))
+             realized_pts=round(pts, 2),
+             r_mult=realized_r if status == 'CLOSED' else s.get('r_mult', 0.0))
 
 def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> None:
     """Render the dense broker-terminal candle pane + trade ledger table."""
@@ -1809,7 +1862,6 @@ def option_series_keys(sym: str, typ, strike, ik=None) -> list[str]:
 
 def realize_v3_ltp(signals: list[dict], frames_by_sym: dict[str, pd.DataFrame]) -> int:
     """Realize CLOSED trades from exact-contract V3 1m OHLC marks (entry open, exit close)."""
-    from backtest.costs import calculate_trading_costs
     path = DATA_DIR / 'option_quotes.json'
     try:
         saved = json.loads(path.read_text()) if path.exists() else {}
@@ -1884,7 +1936,7 @@ def realize_v3_ltp(signals: list[dict], frames_by_sym: dict[str, pd.DataFrame]) 
             clear_ltp(prem)
             continue
         gross = round((exit_ltp - entry_ltp) * lot, 2)
-        costs = round(calculate_trading_costs(entry_ltp, exit_ltp, lot)['total_costs'], 2)
+        costs = round(option_costs(s['symbol'], entry_ltp, exit_ltp, lot, contract), 2)
         net = round(gross - costs, 1)
         margin = round(entry_ltp * lot, 2)
         prem.update(ltp_basis='upstox_v3_option_ohlc',
@@ -1905,13 +1957,13 @@ def realize_v3_ltp(signals: list[dict], frames_by_sym: dict[str, pd.DataFrame]) 
         else:
             prem['basis'] = 'upstox_chain_bid_ask'
             prem['label'] = 'REAL CHAIN BID/ASK'
+        prem['cost_basis'] = 'option_costs_2027_v3'
         count += 1
     return count
 
 
 def record_option_quotes(signals: list[dict], quotes_by_sym: dict) -> dict:
     """Initialize first-live-observation entries and append real chain bid/ask points."""
-    from backtest.costs import calculate_trading_costs
     path = DATA_DIR / 'option_quotes.json'
     try:
         saved = json.loads(path.read_text()) if path.exists() else {}
@@ -1953,7 +2005,7 @@ def record_option_quotes(signals: list[dict], quotes_by_sym: dict) -> dict:
                     prem['best_bid'] = bid_leg['fill']
                     prem['best_bid_ts_ist'] = bid_leg.get('ts_ist')
                     prem['best_bid_leg'] = bid_leg
-                update_real_premium(s, quotes, calculate_trading_costs)
+                update_real_premium(s, quotes, option_cost_fn(sym))
             ik = entry.get('instrument_key')
             if (ik or q_ik) and ik != q_ik:
                 if entry.get('entry_basis') != 'first_live_observation' or _num(q.get('ask')) is None:
@@ -1968,7 +2020,7 @@ def record_option_quotes(signals: list[dict], quotes_by_sym: dict) -> dict:
                     prem['best_bid'] = bid_leg['fill']
                     prem['best_bid_ts_ist'] = bid_leg.get('ts_ist')
                     prem['best_bid_leg'] = bid_leg
-                update_real_premium(s, quotes, calculate_trading_costs)
+                update_real_premium(s, quotes, option_cost_fn(sym))
             key = option_series_keys(sym, typ, strike, entry.get('instrument_key'))[0]
             pts = series.setdefault(key, [])
             if not isinstance(pts, list):
@@ -2185,6 +2237,8 @@ def main():
                        if isinstance(s, dict) and {'symbol', 'kind', 't_breakout'} <= s.keys()
                        and _sig_key(s['symbol'], s.get('tf', '1m'), s['kind'], s['t_breakout'])[3][:10] == today]
             for s in signals:
+                s.pop('realized_pnl_rs', None)
+                s.pop('live_pnl_rs', None)
                 if s.get('backfill') or not premium_is_causal(s):
                     s['premium'] = empty_premium()
                 else:
@@ -2308,7 +2362,6 @@ def main():
             if bo_pos < len(frame) and frame.index[bo_pos] == pd.Timestamp(s['t_breakout']) \
                     and entry_idx < len(frame):
                 apply_fill_levels(s, frame, entry_idx)
-        from backtest.costs import calculate_trading_costs
         for sym, (d, src) in feed_map.items():
             spot = float(d['close'].iloc[-1])
             for s in signals:
@@ -2316,16 +2369,12 @@ def main():
                     continue
                 dirn = 1 if s['kind'] == 'W' else -1
                 pts = dirn * (spot - s['spot'])
-                prem = max(abs(s['spot'] - s['option']['strike']), 0.05 * STEP[sym]) + 0.003 * s['spot']
-                costs = calculate_trading_costs(prem, max(0.05, prem + pts * 0.70),
-                                                s['option']['lot'])['total_costs']
                 since = d.loc[pd.Timestamp(s['t_breakout']):]
                 if s.get('exit_t'):
                     since = since.loc[:pd.Timestamp(s['exit_t'])]
                 fav = (since['high'].max() - s['spot']) if dirn == 1 else (s['spot'] - since['low'].min())
                 hits = f"TGT 1R{' ✓' if fav >= abs(s['target'] - s['spot']) else ''}"
                 s.update(spot_now=spot, live_pts=round(pts, 2),
-                         live_pnl_rs=round(pts * 0.70 * s['option']['lot'] - costs, 1),
                          r_mult=round(pts / s['depth'], 2) if s['depth'] else 0.0, hits=hits)
                 classify_signal(s, d)
                 if s.get('status') == 'CLOSED' and not s.get('exit_t'):
@@ -2335,7 +2384,7 @@ def main():
                 if isinstance(s.get('premium'), dict) and s['premium'].get('entry'):
                     if premium_exit_is_causal(s, d):
                         try:
-                            update_real_premium(s, get_chain(sym), calculate_trading_costs)
+                            update_real_premium(s, get_chain(sym), option_cost_fn(sym))
                         except Exception as exc:
                             logger.warning("premium exit failed for %s: %s", sym, type(exc).__name__)
                     else:
