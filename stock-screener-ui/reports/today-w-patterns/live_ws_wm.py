@@ -18,7 +18,7 @@ Reuses the existing stack instead of duplicating it:
   bar aggregator, tick heartbeat, duplicate-frame guard and exponential backoff.
 * ``live_nifty_sensex.py`` — canonical v3 ``format_signal_alert``, REST
   ``fetch_1m`` history, ``itm_option``, ``_premium_leg``, ``tier`` /
-  ``vg_time_ok`` (09:30-14:55 IST guard) and GET-only ``fetch_chain_quotes``.
+  ``vg_time_ok`` (09:30-15:30 IST guard) and GET-only ``fetch_chain_quotes``.
 * ``chart_patterns.detectors.structure.enumerate_structural_patterns`` — causal
   completed-bar W/M structure (neckline, base, depth, ATR, grade).
 * ``telegram_chart.send_for_row`` — compact IST chart photo with v3 caption;
