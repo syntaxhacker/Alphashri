@@ -4591,6 +4591,8 @@ _include_api("api.chart_patterns", "router", "chart patterns", msg="✅ Chart Pa
 
 _include_api("api.pattern_images", "router", "pattern images", msg="✅ Pattern Images API loaded at /api/chart-patterns/images", defer=True)
 
+_include_api("api.admin_pattern_params", "router", "pattern params", msg="✅ Pattern params API loaded at /api/admin/pattern-params", defer=True)
+
 _include_api("api.heatmap", "router", "heatmap", msg="✅ Heatmap API loaded at /api/heatmap", defer=True)
 
 _include_api("api.symbols", "router", "symbols", msg="✅ Symbols API loaded at /api/symbols")
@@ -4602,6 +4604,9 @@ _include_api("api.news_routes", "router", "news", msg="✅ News API loaded", def
 def _mount_admin_and_notifications() -> None:
     from api.admin_routes import router as admin_router
     app.include_router(admin_router)
+
+    from api.admin_pattern_params import router as pattern_params_router
+    app.include_router(pattern_params_router)
 
     from api.notifications_api import router as notifications_router
     app.include_router(notifications_router)

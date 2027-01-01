@@ -6,6 +6,7 @@ import { LLMStatsPanel } from "./admin/LLMStatsPanel";
 import { Admin52wRangePanel } from "./admin/Admin52wRangePanel";
 import { NewsQueuePanel } from "./admin/NewsQueuePanel";
 import { AdminPatternTimeframesPanel } from "./admin/AdminPatternTimeframesPanel";
+import { AdminPatternParamsPanel } from "./admin/AdminPatternParamsPanel";
 
 /** Panels own their own scroll; the tab panel only supplies the flex box. */
 const PANEL_CLASS = "min-w-0 min-h-0 flex-1 overflow-hidden flex flex-col";
@@ -81,6 +82,9 @@ export default function AdminPage() {
                 <Tabs.Tab value="pattern-timeframes" data-testid="admin-tab-pattern-timeframes">
                   Pattern timeframes
                 </Tabs.Tab>
+                <Tabs.Tab value="pattern-params" data-testid="admin-tab-pattern-params">
+                  Pattern parameters
+                </Tabs.Tab>
                 <Tabs.Tab value="pattern-images" data-testid="admin-tab-pattern-images">
                   Pattern images
                 </Tabs.Tab>
@@ -104,6 +108,11 @@ export default function AdminPage() {
           </Tabs.Panel>
           <Tabs.Panel value="pattern-timeframes" data-testid="admin-panel-pattern-timeframes" className={PANEL_CLASS}>
             <AdminPatternTimeframesPanel />
+          </Tabs.Panel>
+          <Tabs.Panel value="pattern-params" data-testid="admin-panel-pattern-params" className={PANEL_CLASS}>
+            <Box className={PANEL_BODY_CLASS}>
+              <AdminPatternParamsPanel />
+            </Box>
           </Tabs.Panel>
           <Tabs.Panel value="pattern-images" data-testid="admin-panel-pattern-images" className={PANEL_CLASS}>
             <Box className="min-h-0 flex-1 overflow-auto px-1 pb-1">
