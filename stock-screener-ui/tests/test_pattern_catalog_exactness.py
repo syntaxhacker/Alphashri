@@ -25,7 +25,7 @@ pytestmark = pytest.mark.unit
 
 UI_ROOT = Path(__file__).resolve().parents[1]
 CATALOG_PATH = UI_ROOT / "pattern_params_catalog.json"
-AUDIT_PATH = UI_ROOT / "_agent_artifacts" / "pattern_params_audit.md"
+AUDIT_PATH = UI_ROOT / "docs" / "admin-pattern-parameters-audit.md"
 ADMIN_PARAMS_PATH = UI_ROOT / "api" / "admin_pattern_params.py"
 
 SOURCE_PREFIXES = ("chart_patterns/", "reports/today-w-patterns/")
@@ -306,8 +306,8 @@ def test_min_depth_atr_conflict_is_documented():
         )
 
     audit_text = AUDIT_PATH.read_text(encoding="utf-8") if AUDIT_PATH.exists() else ""
-    # The tracked admin module carries the same conflict note so the guard holds
-    # even when the untracked _agent_artifacts/ audit is absent in CI.
+    # Retain the existing alternate documentation surfaces as defense-in-depth,
+    # while requiring the tracked audit itself below for CI-safe coverage.
     tracked_notes = ADMIN_PARAMS_PATH.read_text(encoding="utf-8")
     notes_text = " ".join(
         str(entry.get("note", ""))
@@ -323,7 +323,7 @@ def test_min_depth_atr_conflict_is_documented():
             and re.search(r"conflict|inconsistent", text, re.IGNORECASE) is not None
             and all(
                 module in text
-                for module in ("structure.py", "reversal.py", "live_ws_wm.py")
+                for module in ("structure.py", "reversal.py", "live_ws_wm.py", "quick_check.py")
             )
             and all(value in text for value in ("0.3", "0.5", "1.0"))
         )
@@ -340,3 +340,39 @@ def test_min_depth_atr_conflict_is_documented():
         f"{AUDIT_PATH.relative_to(UI_ROOT)}, {ADMIN_PARAMS_PATH.relative_to(UI_ROOT)} "
         "or catalog notes"
     )
+    # The tracked audit must pass on its own; an alternate docstring or catalog
+    # note must not hide a missing/stale audit in a clean CI checkout.
+    assert _documents_conflict(audit_text), (
+        "MIN_DEPTH_ATR cross-module conflict is not fully documented in "
+        f"{AUDIT_PATH.relative_to(UI_ROOT)}"
+    )
+
+
+def test_chart_context_geometry_is_documented_and_current():
+    source_path = UI_ROOT / "reports" / "today-w-patterns" / "telegram_chart.py"
+    doc_paths = (UI_ROOT / "docs" / "admin-pattern-parameters.md", AUDIT_PATH)
+    formulas = (
+        "vis_lo = max(0, min(shape['l'], shape['b1']) - 43)",
+        "vis_hi = min(len(frame) - 1, max(dec_idx, shape['r']) + FORWARD_CONTEXT + 40)",
+        "vis_lo = max(0, dec_idx - COMPACT_LOOKBACK - 40)",
+        "vis_hi = min(len(frame) - 1, dec_idx + FORWARD_CONTEXT + 40)",
+    )
+
+    def normalized(text: str) -> str:
+        return re.sub(r"\s+", "", text)
+
+    source_text = source_path.read_text(encoding="utf-8")
+    for formula in formulas:
+        assert normalized(formula) in normalized(source_text), (
+            f"current telegram_chart.py lost chart-context formula: {formula}"
+        )
+
+    for path in doc_paths:
+        text = path.read_text(encoding="utf-8")
+        for formula in formulas:
+            assert normalized(formula) in normalized(text), (
+                f"{path.relative_to(UI_ROOT)} missing chart-context formula: {formula}"
+            )
+        assert "40 extra bars per side" in text
+        assert "FORWARD_CONTEXT = 6" in text
+        assert "not the total rendered forward context" in text
