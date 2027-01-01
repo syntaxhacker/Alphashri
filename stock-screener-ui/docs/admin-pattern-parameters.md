@@ -16,26 +16,67 @@ Typical operator flow:
 4. **Save overrides** — persisted as tuned overrides for the selected symbol/timeframe/family.
 5. **Copy tuned JSON** — emit a JSON blob of the tuned parameter set to copy/paste back to the main agent (or into the detector config) so the tuned values take effect in the live pipeline.
 
-## 2. Top 10 high-leverage W/M parameters (exact current defaults)
+---
+
+## 2. API endpoints
+
+### `GET /api/admin/pattern-params/meta` (admin-gated)
+
+Returns canonical data for the admin panel:
+
+- **`symbols`** — list of strings from `chart_patterns.indices.INDEX_KEYS` for NIFTY/SENSEX, plus `api.reports_api.movers.NIFTY50_WEIGHTS`, plus US futures `MNQ=F/MGC=F/CL=F/MES=F/M6E1`
+- **`symbol_details`** — `{ universe, segment, instrument_key }` per symbol
+- **`timeframes`** — from `chart_patterns.timeframes.TIMEFRAMES`
+
+### `POST /api/admin/pattern-params/preview`
+
+Returns a preview of pattern detection:
+
+- **`candles`** — last ~60 causal IST bars (completed bars up to the decision bar only, `right=0`)
+- **`shape`** — W/M geometry indexed into candles (neckline pivot points, B1/B2 markers)
+- **`levels`** — marker-only `{ NECKLINE, ENTRY, STOP, 0.5R, TGT }` for the inline dense candlestick chart
+
+The admin screen uses `SymbolAutocomplete` symbol search, `/meta` timeframe selector, an inline dense candlestick chart with W/M geometry and marker-only levels, and preview/save/reset/copy controls for the tuned JSON. **No advisory/disclaimer block on the panel.**
+
+---
+
+## 3. Live W/M alerts — end-to-end compactness gate
+
+Live W/M alerts enforce the following compactness constraints (end-to-end, from bar completion to breakout):
+
+- **B2 → breakout <= 10 min** (scaled by timeframe)
+- **B1 → breakout <= 30 min** (scaled by timeframe)
+- **Immediate L leg <= 6 min** / **<= 2x depth** (scaled by timeframe)
+- **Show 40 extra bars of context per side** of the Telegram chart
+
+These gates ensure W/M patterns qualify for live alerts only when the breakout occurs within a compact time window relative to the pattern legs.
+
+---
+
+## 4. Top 10 high-leverage W/M parameters (exact current defaults)
 
 These are the parameters with the highest impact on W/M (Inverse-W) pattern quality, taken from `_agent_artifacts/pattern_params_audit.md` (§Top 10 Leverage Parameters). They are the priority tuning targets.
 
 | Rank | Parameter | Current default | Module:line | What it gates | Leverage rationale |
-|:--:|---|---:|---|---|---|
+|:--:|---|:::|:--:|---|---|
 | 1 | `PRE_DEPTH_ATR` | `0.8` | `live_ws_wm.py:174` | PRE-forming watch depth | Minimum depth at decision bar: `depth >= 0.8 * ATR(14)`. Directly gates whether a structure qualifies as a W/M. Raising to 1.0 filters tighter; lowering expands the universe. |
 | 2 | `NECK_TOL_ATR` | `0.1` | `live_ws_wm.py:170` | Neckline cross tolerance | `max(0.0005 * neck, 0.1 * ATR)`. Tighter tolerance → fewer, higher-quality patterns. |
-| 3 | `PRE_SIM_TOL` | `0.15` | `live_ws_wm.py:173` | Paired inner-pivot similarity | `|B1 - B2| <= 0.15 * depth`. Single most impactful quality gate — raising to 0.25 dramatically increases hit rate but lowers average quality. |
-| 4 | `PRE_APPROACH_ATR` | `0.35` | `live_ws_wm.py:175` | Approach / breakout timing | LTP must stay within `0.35 * ATR` of neckline without crossing. Tightening prevents fake-out entries. |
+| 3 | `PRE_SIM_TOL` | `0.18` | `live_ws_wm.py:173` | Paired inner-pivot similarity | `|B1 - B2| <= 0.18 * depth` (loosened from 0.15 to stop missing fast 1m formations). Raising further increases hit rate but lowers average quality. |
+| 4 | `PRE_APPROACH_ATR` | `1.0` | `live_ws_wm.py:175` | Approach / breakout timing | LTP must stay within `1.0 * ATR` of neckline without crossing (loosened from 0.35); paired with `PRE_FLIP_BUFFER_ATR = 0.15` so tiny neckline ticks do not flip W→M. |
 | 5 | `MIN_DEPTH_ATR` | `0.3` | `structure.py:67` | W/M enumeration depth floor | `depth/ATR >= 0.3`; structures below are suppressed as "too tight". See conflict note in §6. |
 | 6 | `_SIM_MAX_PCT` | `4.0` | `local_wm.py:82` | Max W/Inverse-W similarity | Caps inner-pivot similarity at 4.0% of window mean price. Raising admits marginally similar pivots; lowering excludes valid structures. |
 | 7 | `_MIN_SIDE_FRAC` | `0.55` | `local_wm.py:83` | Leg depth balance | Both legs must be >= 55% of depth; critical for W symmetry. |
 | 8 | `QUALITY_TIERS` | PLATINUM 90 / GOLD 80 / STANDARD 65 / WEAK 50 / REJECT 0 | `local_wm.py:1-5` | Quality scoring | Five-tier scoring (PLATINUM/GOLD/STANDARD/WEAK/REJECT) with `min_score` thresholds. Determines which patterns are acted upon. |
-| 9 | `PRE_COOLDOWN_SEC` | `900.0` | `live_ws_wm.py:176` | Alert cooldown | 15-minute cooldown per symbol per 15-min window. Prevents duplicate alerts for the same structure. |
+| 9 | `PRE_COOLDOWN_SEC` | `900.0` | `live_ws_wm.py:176` | PRE throttle | One PRE watch per symbol per 15 min (`900.0`); paired with `POST_SIGNAL_PRE_QUIET_SEC = 180.0` (3-min quiet after a real signal) so genuinely new formations are not suppressed. |
 | 10 | `FORWARD_CONTEXT` | `6` | `telegram_chart.py:36` | Chart rendering | Forward context bars included after the decision bar in the visual causal chart; affects the P&L attribution window. |
 
 **Leverage summary:** The top 4 (`PRE_DEPTH_ATR`, `NECK_TOL_ATR`, `PRE_SIM_TOL`, `PRE_APPROACH_ATR`) all live in `live_ws_wm.py` and collectively control the W/M qualification gate. The next 3 (`MIN_DEPTH_ATR`, `_SIM_MAX_PCT`, `_MIN_SIDE_FRAC`) live in `structure.py` / `local_wm.py` and govern geometric constraints. The last 3 (`QUALITY_TIERS`, `PRE_COOLDOWN_SEC`, `FORWARD_CONTEXT`) are post-detection filters and presentation parameters.
 
-## 3. Full family list with parameter counts
+**Additional PRE gates (`live_ws_wm.py`):** `PRE_FLIP_BUFFER_ATR = 0.15` requires a real neckline breach beyond `0.15 * ATR` before an opposite-kind PRE (W→M flip on tiny ticks), and the best candidate is chosen by nearest neckline to LTP. `POST_SIGNAL_PRE_QUIET_SEC = 180.0` and `PRE_COOLDOWN_SEC = 900.0` are unchanged; `_check_pre_formation` logs `PRE suppressed by post-signal quiet` / `PRE suppressed by 15m throttle` once per formation via `_pre_suppressed_logged`.
+
+---
+
+## 5. Full family list with parameter counts
 
 Parameter counts below are derived from `pattern_params_catalog.json` (one entry per family key). The audit (`pattern_params_audit.md`) reports 83 unique entries / 107 per-file (counting cross-family duplicates separately); totals differ because the audit and the catalog count shared/private keys differently.
 
@@ -55,9 +96,26 @@ Parameter counts below are derived from `pattern_params_catalog.json` (one entry
 | `telegram_chart` | `reports/today-w-patterns/telegram_chart.py` | 6 | Forward context, compact lookback/span/sim, swing radius, pivot gap |
 | `quick_check` | `reports/today-w-patterns/quick_check.py` | 2 | Quality settings, geometry min depth ATR |
 
-**Total catalog entries:** ~141 keys across 13 families (counts above). Use the per-family count to know how many knobs a given family exposes; the top-10 table (§2) is where to start for W/M.
+**Total catalog entries:** ~141 keys across 13 families (counts above). Use the per-family count to know how many knobs a given family exposes; the top-10 table (§4) is where to start for W/M.
 
-## 4. Wiring checklist — does `AdminPage.tsx` render the panel?
+---
+
+## 6. `MIN_DEPTH_ATR` conflict — which value governs live alerts?
+
+`MIN_DEPTH_ATR` is defined with **different values in four modules**:
+
+| Module | File:line | Value | Role |
+|---|---|:--:|---|
+| `structure` | `chart_patterns/detectors/structure.py:67` | `0.3` | Tight depth floor for W/M enumeration (`depth/ATR >= 0.3`); most permissive — allows shallow structures |
+| `reversal` | `chart_patterns/detectors/reversal.py:82` | `0.5` | Minimum depth as fraction of ATR (scales with percentage floor) |
+| `live_ws_wm` | `reports/today-w-patterns/live_ws_wm.py:157` | `1.0` | **Live-alert qualifying depth threshold** |
+| `quick_check` | `reports/today-w-patterns/quick_check.py:211` | `1.0` | `GEOMETRY_MIN_DEPTH_ATR` — geometry minimum depth ATR at decision |
+
+**Which governs live alerts:** `live_ws_wm.py`'s `MIN_DEPTH_ATR = 1.0`. It is used in `qualifies_structure()` (`live_ws_wm.py:309–316`), the gate that decides whether a completed/f forming W/M structure emits a live FORMING/CONFIRMED alert (combined with `QUALIFYING_GRADES = APEX, EDGE, PLATINUM, GOLD` at line 154). `structure.py`'s `0.3` is only the enumeration floor inside the detector and is **not** the live gate — do not assume the 0.3 value applies to live alerts.
+
+---
+
+## 7. Wiring checklist — does `AdminPage.tsx` render the panel?
 
 | # | Check | `src/pages/AdminPage.tsx` | Status |
 |---|---|---|---|
@@ -69,23 +127,13 @@ Parameter counts below are derived from `pattern_params_catalog.json` (one entry
 
 Note: the sibling timeframes panel (`AdminPatternTimeframesPanel`) is wired identically at import line 8, tab line 82–84, panel lines 109–111.
 
-## 5. `MIN_DEPTH_ATR` conflict — which value governs live alerts?
+---
 
-`MIN_DEPTH_ATR` is defined with **different values in four modules**:
-
-| Module | File:line | Value | Role |
-|---|---|---:|---|
-| `structure` | `chart_patterns/detectors/structure.py:67` | `0.3` | Tight depth floor for W/M enumeration (`depth/ATR >= 0.3`); most permissive — allows shallow structures |
-| `reversal` | `chart_patterns/detectors/reversal.py:82` | `0.5` | Minimum depth as fraction of ATR (scales with percentage floor) |
-| `live_ws_wm` | `reports/today-w-patterns/live_ws_wm.py:157` | `1.0` | **Live-alert qualifying depth threshold** |
-| `quick_check` | `reports/today-w-patterns/quick_check.py:211` | `1.0` | `GEOMETRY_MIN_DEPTH_ATR` — geometry minimum depth ATR at decision |
-
-**Which governs live alerts:** `live_ws_wm.py`'s `MIN_DEPTH_ATR = 1.0`. It is used in `qualifies_structure()` (`live_ws_wm.py:309–316`), the gate that decides whether a completed/f forming W/M structure emits a live FORMING/CONFIRMED alert (combined with `QUALIFYING_GRADES = APEX, EDGE, PLATINUM, GOLD` at line 154). `structure.py`'s `0.3` is only the enumeration floor inside the detector and is **not** the live gate — do not assume the 0.3 value applies to live alerts.
-
-## 6. Advisory / no-orders + causal-prefix caveats
+## 8. Advisory / no-orders + causal-prefix caveats
 
 - **Advisory only, no orders.** `live_ws_wm.py` is explicitly advisory: read-only GET/WS, **no orders, no DB writes**, no `signals.json` / `nifty-sensex-tomorrow.html` writes, credentials never logged. Pattern parameter changes affect detection/alerts only — they never place or modify orders.
-- **Causal prefix.** Detection and chart rendering are causal: they use completed bars up to the decision bar only (`right=0` keeps the decision bar eligible without reading future bars; `telegram_chart._compact_shape` uses `COMPACT_LOOKBACK=40`, `COMPACT_MAX_SPAN=24` causal bars). The chart's forward context (`FORWARD_CONTEXT=6`) adds bars after the decision bar purely for P&L attribution visualization — it is not lookahead in detection.
+- **Causal prefix.** Detection and chart rendering are causal: they use completed bars up to the decision bar only (`right=0` keeps the decision bar eligible without reading future bars; `telegram_chart._compact_shape` uses `COMPACT_LOOKBACK=100`, `COMPACT_MAX_SPAN=24` causal bars). The chart's forward context (`FORWARD_CONTEXT=6`) adds bars after the decision bar purely for P&L attribution visualization — it is not lookahead in detection.
 - **No orders.** The screen tunes parameters; it does not route to a broker. Any execution decision remains manual and out of scope.
 - **Qualifying grades.** Live alerts require grade in `QUALIFYING_GRADES = (APEX, EDGE, PLATINUM, GOLD)` (`live_ws_wm.py:154`) AND `depth_atr >= MIN_DEPTH_ATR (1.0)` (`qualifies_structure`, line 315). STANDARD/WEAK are excluded after geometry proofing.
-- **Dedup.** Alerts are deduped on `(symbol, tf, kind, t_breakout)` in `live_ws_wm_seen.json`; PRE watches have a 15-min (`PRE_COOLDOWN_SEC = 900`) per-symbol cooldown.
+- **Dedup / PRE gating.** Alerts are deduped on `(symbol, tf, kind, t_breakout)` in `live_ws_wm_seen.json`; PRE watches are throttled to one per symbol per 15 min (`PRE_COOLDOWN_SEC = 900.0`) with a brief 3-min quiet after a real signal (`POST_SIGNAL_PRE_QUIET_SEC = 180.0`) and `_seen` formation dedupe unchanged. The short quiet window lets newly forming W/M structures PRE minutes after a real signal instead of being strangled by a 900s quiet. Suppression is logged once per formation (`PRE suppressed by post-signal quiet` / `PRE suppressed by 15m throttle`).
+- **Compactness gate (live W/M).** Live W/M alerts enforce end-to-end timing gates: B2→breakout <=10 min, B1→breakout <=30 min (scaled by TF), immediate L leg <=6 min / <=2x depth (scaled by TF), and 40 extra bars of context per side of the Telegram chart.

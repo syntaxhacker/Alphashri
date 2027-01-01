@@ -1,4 +1,4 @@
-import { Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { API_BASE } from "@/api/config";
 import {
   ActionIcon,
@@ -15,6 +15,8 @@ import {
   ToolbarRow,
 } from "@/ui";
 import { Icon } from "../../components/common/Icons";
+import { AdminPatternChart } from "./AdminPatternChart";
+import SymbolAutocomplete from "@/components/common/SymbolAutocomplete";
 import { useAuth } from "../../components/auth/AuthProvider";
 
 const MONO = "font-mono tabular-nums text-ui-micro";
@@ -45,9 +47,22 @@ interface PatternParamsResponse {
 
 interface PreviewHit {
   symbol: string;
-  time: string;
+  time?: string | null;
   price?: number | null;
   [key: string]: unknown;
+}
+
+interface MetaTimeframe {
+  id?: unknown;
+  label?: unknown;
+  minutes?: unknown;
+  native?: unknown;
+  source_tf?: unknown;
+}
+
+interface TimeframeOption {
+  value: string;
+  label: string;
 }
 
 interface PreviewResponse {
@@ -55,13 +70,17 @@ interface PreviewResponse {
   hits: PreviewHit[];
   params_used: Record<string, number | string>;
   source: string;
+  candles?: Array<{ t: string; open: number; high: number; low: number; close: number }>;
+  shape?: {
+    l: number; b1: number; p: number; b2: number; r: number;
+    l_y: number; b1_y: number; p_y: number; b2_y: number; r_y: number;
+  } | null;
+  levels?: Array<{ label: string; value: number; color?: string }>;
 }
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                          */
 /* ------------------------------------------------------------------ */
-
-type Timeframe = (typeof TIMEFRAMES)[number];
 
 const TIMEFRAMES = ["1m", "5m", "15m", "30m", "1h", "4h", "1D"] as const;
 
@@ -152,6 +171,50 @@ function formatValue(value: number | string | boolean | undefined): string {
   return String(value);
 }
 
+function nonEmptyText(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function minutesToTf(minutes: unknown): string | undefined {
+  if (typeof minutes !== "number" || !Number.isFinite(minutes) || minutes <= 0) return undefined;
+  if (minutes % 1440 === 0) return `${minutes / 1440}D`;
+  if (minutes % 60 === 0) return `${minutes / 60}h`;
+  return `${minutes}m`;
+}
+
+/** /meta returns TFSpec objects; accept legacy string entries too. */
+function normalizeMetaTimeframes(raw: unknown): TimeframeOption[] {
+  if (!Array.isArray(raw)) return [];
+  const out: TimeframeOption[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    let value: string | undefined;
+    let label: string | undefined;
+    if (typeof entry === "string") {
+      value = nonEmptyText(entry);
+      label = value;
+    } else if (entry && typeof entry === "object") {
+      const tf = entry as MetaTimeframe;
+      const fallback = minutesToTf(tf.minutes);
+      value = nonEmptyText(tf.id) ?? nonEmptyText(tf.label) ?? fallback;
+      label = nonEmptyText(tf.label) ?? nonEmptyText(tf.id) ?? fallback;
+    }
+    if (!value || !label || seen.has(value)) continue;
+    seen.add(value);
+    out.push({ value, label });
+  }
+  return out;
+}
+
+function hitField(hit: PreviewHit | undefined, keys: string[]): string | undefined {
+  if (!hit) return undefined;
+  for (const key of keys) {
+    const text = nonEmptyText(hit[key]);
+    if (text) return text;
+  }
+  return undefined;
+}
+
 /* ------------------------------------------------------------------ */
 /* Panel                                                              */
 /* ------------------------------------------------------------------ */
@@ -168,7 +231,7 @@ export function AdminPatternParamsPanel() {
   const [edits, setEdits] = createSignal<Record<string, Record<string, number | string | boolean>>>({});
 
   const [symbol, setSymbol] = createSignal("NIFTY");
-  const [timeframe, setTimeframe] = createSignal<Timeframe>("15m");
+  const [timeframe, setTimeframe] = createSignal("15m");
   const [family, setFamily] = createSignal("all");
 
   const [loading, setLoading] = createSignal(true);
@@ -178,6 +241,9 @@ export function AdminPatternParamsPanel() {
   const [previewing, setPreviewing] = createSignal(false);
   const [previewResult, setPreviewResult] = createSignal<PreviewResponse | null>(null);
   const [previewError, setPreviewError] = createSignal<string | null>(null);
+  const [timeframeOptionsFromMeta, setTimeframeOptionsFromMeta] = createSignal<
+    TimeframeOption[] | undefined
+  >(undefined);
 
   const [saving, setSaving] = createSignal(false);
   const [resetting, setResetting] = createSignal(false);
@@ -219,6 +285,23 @@ export function AdminPatternParamsPanel() {
     });
   });
 
+  // Fetch meta endpoint for canonical timeframes, with safe local fallback
+  createEffect(() => {
+    fetchWithAuth(`${API_BASE}/api/admin/pattern-params/meta`)
+      .then((res) => {
+        if (!res.ok) throw new Error("meta not available");
+        return res.json();
+      })
+      .then((data: unknown) => {
+        const tfOptions = normalizeMetaTimeframes((data as { timeframes?: unknown } | null)?.timeframes);
+        setTimeframeOptionsFromMeta(tfOptions.length > 0 ? tfOptions : undefined);
+      })
+      .catch(() => {
+        // Safe local fallback: use existing frontend TIMEFRAMES constant
+        setTimeframeOptionsFromMeta(undefined);
+      });
+  });
+
   /* ------------------------------------------------------------------ */
   /* Derived views                                                      */
   /* ------------------------------------------------------------------ */
@@ -227,9 +310,9 @@ export function AdminPatternParamsPanel() {
     FAMILIES.map((f) => ({ value: f.key, label: f.label })),
   );
 
-  const timeframeOptions = createMemo(() => TIMEFRAMES.map((tf) => ({ value: tf, label: tf })));
-
-  const symbolOptions = createMemo(() => SYMBOLS.map((s) => ({ value: s, label: s })));
+  const timeframeOptions = createMemo(
+    () => timeframeOptionsFromMeta() ?? TIMEFRAMES.map((tf) => ({ value: tf, label: tf })),
+  );
 
   /** Pattern keys in the selected family, sorted by label. */
   const familyPatternKeys = createMemo(() => {
@@ -292,6 +375,20 @@ export function AdminPatternParamsPanel() {
     const cat = catalog();
     const keys = familyPatternKeys();
     return keys.map((pk) => ({ key: pk, entry: cat[pk]! }));
+  });
+
+  const previewChartMeta = createMemo(() => {
+    const result = previewResult();
+    const hit = result?.hits?.[0];
+    const kind = hitField(hit, ["kind"])?.toUpperCase();
+    const rawSetup = hitField(hit, ["pattern_name"]);
+    const setup = kind && rawSetup?.toUpperCase().startsWith(`${kind} `)
+      ? rawSetup.slice(kind.length).trim()
+      : rawSetup;
+    const grade = hitField(hit, ["grade", "quality_grade", "quality_badge"]);
+    const setupLabel = [setup, grade].filter(Boolean).join(" · ") || undefined;
+    const decisionTs = hitField(hit, ["time", "timestamp", "ts"]) ?? result?.candles?.at(-1)?.t;
+    return { kind, setupLabel, decisionTs };
   });
 
   /* ------------------------------------------------------------------ */
@@ -434,23 +531,13 @@ export function AdminPatternParamsPanel() {
       <ToolbarRow gap={4} wrap className="shrink-0 px-1 py-[2px]" data-testid="admin-params-controls">
         <Box className="flex min-w-0 flex-col gap-1">
           <Text size="xs" c="dimmed" fw={600}>Symbol</Text>
-          <div className="relative w-full min-w-0">
-            <input
-              list="admin-params-symbol-list"
-              value={symbol()}
-              onInput={(e) => setSymbol((e.currentTarget as HTMLInputElement).value)}
-              className="flex w-full min-w-0 border bg-fin-surface rounded-[6px] border-fin-border-control text-fin-text placeholder:text-fin-text-muted h-[30px] px-2 text-xs leading-none"
-              data-testid="admin-params-symbol"
-            />
-            <datalist id="admin-params-symbol-list">
-              {symbolOptions().map((opt) => (
-                <option value={opt.value} />
-              ))}
-            </datalist>
-          </div>
-          <Text size="xs" c="dimmed" className="text-ui-micro">
-            Free text or pick from {SYMBOLS.length} symbols
-          </Text>
+          <SymbolAutocomplete
+            value={symbol()}
+            onChange={setSymbol}
+            testid="admin-params-symbol"
+            extraOptions={[...SYMBOLS]}
+            size="sm"
+          />
         </Box>
 
         <Box className="flex min-w-0 flex-col gap-1">
@@ -459,7 +546,7 @@ export function AdminPatternParamsPanel() {
             size="sm"
             data={timeframeOptions()}
             value={timeframe()}
-            onChange={(value) => setTimeframe((value ?? "15m") as Timeframe)}
+            onChange={(value) => setTimeframe(value ?? "15m")}
             data-testid="admin-params-timeframe"
             w={96}
           />
@@ -726,6 +813,19 @@ export function AdminPatternParamsPanel() {
                 </Text>
               </Box>
             </ToolbarRow>
+            {/* Inline W/M chart — rendered when candles data is available from preview */}
+            {(previewResult()!.candles?.length ?? 0) > 0 && (
+              <AdminPatternChart
+                candles={previewResult()!.candles ?? []}
+                shape={previewResult()!.shape}
+                levels={previewResult()!.levels}
+                symbol={symbol()}
+                tf={timeframe()}
+                kind={previewChartMeta().kind}
+                setupLabel={previewChartMeta().setupLabel}
+                decisionTs={previewChartMeta().decisionTs}
+              />
+            )}
             <Show when={previewResult()!.hits.length > 0}>
               <Box className="max-h-48 overflow-y-auto border border-fin-border/40 rounded-[4px] bg-fin-surface-alt/40 p-1 mt-1">
                 <Text size="xs" c="dimmed" fw={600} className="mb-1">
@@ -764,22 +864,6 @@ export function AdminPatternParamsPanel() {
         </Box>
       </Show>
 
-      {/* Advisory / disclaimer */}
-      <Alert color="info" variant="light" data-testid="admin-params-advisory">
-        <Text size="xs" fw={600}>
-          Advisory — no orders are placed
-        </Text>
-        <Text size="xs" c="dimmed" className="mt-[2px]">
-          Preview / Test only evaluates pattern parameters against historical data. It does not
-          place, modify, or cancel any orders. Parameter overrides are saved to the server and
-          affect future scans; tune carefully and validate before relying on them.
-        </Text>
-        <Text size="xs" c="dimmed" className="mt-[2px]">
-          Data may be stale or delayed. Hit counts are backtest-style results — not a forecast,
-          not investment advice, and not a guarantee of future performance. Always verify the
-          data source and timestamp shown above.
-        </Text>
-      </Alert>
     </Stack>
   );
 }

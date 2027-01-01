@@ -881,7 +881,7 @@ def test_pre_formation_w_does_not_flip_to_m_on_neckline_tick_noise():
 
 
 def test_pre_cooldown_prevents_duplicate_and_post_signal_flood(engine):
-    """One PRE watch per symbol per 15 min, and none for 15 min after a real signal."""
+    """One PRE watch per symbol per 15 min, brief quiet after a real signal."""
     from datetime import timedelta
     now = datetime.now(wm.IST)
     engine._last_pre_ts["KOTAKBANK"] = now - timedelta(seconds=60)
@@ -889,6 +889,7 @@ def test_pre_cooldown_prevents_duplicate_and_post_signal_flood(engine):
     engine._last_pre_ts.clear()
     engine._last_signal_ts["KOTAKBANK"] = now - timedelta(seconds=60)
     assert engine._check_pre_formation("KOTAKBANK", 516.0, now) == 0
+    assert wm.POST_SIGNAL_PRE_QUIET_SEC <= 180.0
     engine._last_signal_ts.clear()
     assert wm.PRE_COOLDOWN_SEC >= 900.0
 

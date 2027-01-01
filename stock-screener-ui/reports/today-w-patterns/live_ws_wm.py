@@ -170,10 +170,12 @@ NECK_TOL_PCT = 0.0005
 NECK_TOL_ATR = 0.1
 # Causal pre-formation watch parameters (bars <= decision bar only; compact geometry)
 PRE_LOOKBACK_BARS = 20
-PRE_SIM_TOL = 0.15          # |B1 - B2| <= 0.15 * depth
+PRE_SIM_TOL = 0.18          # |B1 - B2| <= 0.18 * depth
 PRE_DEPTH_ATR = 0.8         # depth >= 0.8 * ATR(14)
-PRE_APPROACH_ATR = 0.35     # LTP within 0.35 * ATR of neckline, not crossed
-PRE_COOLDOWN_SEC = 900.0    # one PRE watch per symbol per 15 min; no post-signal PRE flood
+PRE_APPROACH_ATR = 1.0      # LTP within 1.0 * ATR of neckline, not crossed
+PRE_FLIP_BUFFER_ATR = 0.15  # real breach beyond this ATR fraction before opposite-kind PRE
+PRE_COOLDOWN_SEC = 900.0    # one PRE watch per symbol per 15 min
+POST_SIGNAL_PRE_QUIET_SEC = 180.0  # brief quiet after a real signal; new formations can still PRE
 
 
 @dataclass(frozen=True)
@@ -409,7 +411,7 @@ def detect_pre_formation(
                     ):
                         continue
                     gap = (p - ltp) if kind == "W" else (ltp - p)
-                    if gap < 0 or gap > PRE_APPROACH_ATR * atr:
+                    if gap < PRE_FLIP_BUFFER_ATR * atr or gap > PRE_APPROACH_ATR * atr:
                         continue
                     cand = PreFormation(
                         kind=kind, b1_idx=offset + i1, ip_idx=offset + ip,
@@ -418,9 +420,10 @@ def detect_pre_formation(
                         b1=v1, p=p, b2=v2, l=l0,
                         depth=depth, atr=atr, ltp=ltp,
                     )
-                    score = (cand.b2_idx, -abs(gap), -abs(v1 - v2) / depth)
+                    score = (-abs(gap) / atr, cand.b2_idx, -abs(v1 - v2) / depth)
                     best_score = (
-                        (best.b2_idx, -abs(best.b1 - best.b2) / best.depth) if best else None
+                        (-abs(best.ltp - best.p) / best.atr, best.b2_idx,
+                         -abs(best.b1 - best.b2) / best.depth) if best else None
                     )
                     if best_score is None or score > best_score:
                         best = cand
@@ -737,6 +740,7 @@ class WmWsEngine:
             self._pre_msgs = {}
         self._last_pre_ts: dict[str, datetime] = {}
         self._last_signal_ts: dict[str, datetime] = {}
+        self._pre_suppressed_logged: set[str] = set()
         self._supervisor: WsSupervisor | None = None
         self._last_rest_poll = 0.0
         self._last_ltp: dict[str, float] = {}
@@ -1145,9 +1149,6 @@ class WmWsEngine:
         if frame is None or len(frame) < 15 or not vg_time_ok(_ist_minute(tick_dt)):
             return 0
         now = datetime.now(IST)
-        for stamp in (self._last_signal_ts.get(sym), self._last_pre_ts.get(sym)):
-            if stamp is not None and (now - stamp).total_seconds() < PRE_COOLDOWN_SEC:
-                return 0
         try:
             pre = detect_pre_formation(frame, ltp)
         except Exception as exc:
@@ -1158,6 +1159,20 @@ class WmWsEngine:
         b1_iso = pd.Timestamp(pre.b1_ts).tz_convert(IST).isoformat()
         # Kind-agnostic dedupe: one PRE watch per formation, never W->M flip on a neckline tick.
         key = f"PRE|{sym}|{tf}|{b1_iso}"
+        sig_stamp = self._last_signal_ts.get(sym)
+        if sig_stamp is not None and (now - sig_stamp).total_seconds() < POST_SIGNAL_PRE_QUIET_SEC:
+            if key not in self._pre_suppressed_logged:
+                self._pre_suppressed_logged.add(key)
+                logger.info("PRE suppressed by post-signal quiet %s %s %s (%.0fs)",
+                            sym, tf, pre.kind, (now - sig_stamp).total_seconds())
+            return 0
+        pre_stamp = self._last_pre_ts.get(sym)
+        if pre_stamp is not None and (now - pre_stamp).total_seconds() < PRE_COOLDOWN_SEC:
+            if key not in self._pre_suppressed_logged:
+                self._pre_suppressed_logged.add(key)
+                logger.info("PRE suppressed by 15m throttle %s %s %s (%.0fs)",
+                            sym, tf, pre.kind, (now - pre_stamp).total_seconds())
+            return 0
         if key in self._seen:
             return 0
         self._seen.add(key)

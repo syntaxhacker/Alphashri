@@ -34,7 +34,7 @@ LINE = '#facc15'
 TEXT = '#e8e8e8'
 MUTED = '#9ba3af'
 FORWARD_CONTEXT = 6
-COMPACT_LOOKBACK = 40
+COMPACT_LOOKBACK = 100
 COMPACT_MAX_SPAN = 24
 COMPACT_SIM_TOL = 0.30
 SWING_RADIUS = 2
@@ -265,12 +265,12 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
     badge_color = UP if (not override and shape and confirmed) else '#f59e0b'
 
     if shape is not None:
-        # Compact viewport: only the W/M formation plus 3 bars of context.
-        vis_lo = max(0, min(shape['l'], shape['b1']) - 3)
-        vis_hi = min(len(frame) - 1, max(dec_idx, shape['r']) + FORWARD_CONTEXT)
+        # W/M formation plus 40 extra bars of context on both sides.
+        vis_lo = max(0, min(shape['l'], shape['b1']) - 43)
+        vis_hi = min(len(frame) - 1, max(dec_idx, shape['r']) + FORWARD_CONTEXT + 40)
     else:
         vis_lo = max(0, dec_idx - COMPACT_LOOKBACK - 8, dec_idx - COMPACT_LOOKBACK - 5)
-        vis_hi = min(len(frame) - 1, dec_idx + FORWARD_CONTEXT)
+        vis_hi = min(len(frame) - 1, dec_idx + FORWARD_CONTEXT + 40)
     vis = frame.iloc[vis_lo:vis_hi + 1]
     xs = np.arange(len(vis))
     o, h, l, c = (vis[k].to_numpy(float) for k in ('open', 'high', 'low', 'close'))

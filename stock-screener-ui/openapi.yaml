@@ -2604,6 +2604,75 @@ components:
       - symbol
       title: OptionsAnalyticsResponse
       type: object
+    PatternCatalogEntryModel:
+      properties:
+        label:
+          title: Label
+          type: string
+        params:
+          additionalProperties:
+            $ref: '#/components/schemas/PatternParamModel'
+          title: Params
+          type: object
+      required:
+      - label
+      - params
+      title: PatternCatalogEntryModel
+      type: object
+    PatternParamModel:
+      properties:
+        current:
+          title: Current
+        key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Key
+        label:
+          title: Label
+          type: string
+        max:
+          title: Max
+        min:
+          title: Min
+        pattern_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Pattern Key
+        source_file:
+          title: Source File
+          type: string
+        step:
+          title: Step
+        type:
+          title: Type
+          type: string
+      required:
+      - label
+      - current
+      - type
+      - source_file
+      title: PatternParamModel
+      type: object
+    PatternParamsResponse:
+      properties:
+        catalog:
+          additionalProperties:
+            $ref: '#/components/schemas/PatternCatalogEntryModel'
+          title: Catalog
+          type: object
+        overrides:
+          additionalProperties:
+            additionalProperties: true
+            type: object
+          title: Overrides
+          type: object
+      required:
+      - catalog
+      - overrides
+      title: PatternParamsResponse
+      type: object
     PatternTimeframeCreateRequest:
       properties:
         id:
@@ -2868,6 +2937,77 @@ components:
       required:
       - legs
       title: PremiumTrackerResponse
+      type: object
+    PreviewRequest:
+      properties:
+        as_of:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: As Of
+        overrides:
+          additionalProperties: true
+          title: Overrides
+          type: object
+        pattern_key:
+          title: Pattern Key
+          type: string
+        symbol:
+          title: Symbol
+          type: string
+        timeframe:
+          title: Timeframe
+          type: string
+      required:
+      - symbol
+      - timeframe
+      - pattern_key
+      title: PreviewRequest
+      type: object
+    PreviewResponse:
+      properties:
+        candles:
+          default: []
+          items:
+            additionalProperties: true
+            type: object
+          title: Candles
+          type: array
+        count:
+          title: Count
+          type: integer
+        hits:
+          items:
+            additionalProperties: true
+            type: object
+          title: Hits
+          type: array
+        levels:
+          default: []
+          items:
+            additionalProperties: true
+            type: object
+          title: Levels
+          type: array
+        params_used:
+          additionalProperties: true
+          title: Params Used
+          type: object
+        shape:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Shape
+        source:
+          title: Source
+          type: string
+      required:
+      - count
+      - hits
+      - params_used
+      - source
+      title: PreviewResponse
       type: object
     PriceSource:
       properties:
@@ -3500,6 +3640,32 @@ components:
       - touches
       - score
       title: SRZone
+      type: object
+    SaveOverridesRequest:
+      properties:
+        overrides:
+          additionalProperties:
+            additionalProperties: true
+            type: object
+          title: Overrides
+          type: object
+      title: SaveOverridesRequest
+      type: object
+    SaveOverridesResponse:
+      properties:
+        ok:
+          title: Ok
+          type: boolean
+        overrides:
+          additionalProperties:
+            additionalProperties: true
+            type: object
+          title: Overrides
+          type: object
+      required:
+      - ok
+      - overrides
+      title: SaveOverridesResponse
       type: object
     ScanRequest:
       properties:
@@ -6338,6 +6504,103 @@ paths:
       security:
       - bearerAuth: []
       summary: Get News Queue Status
+      tags:
+      - admin
+  /api/admin/pattern-params:
+    delete:
+      operationId: delete_pattern_params_api_admin_pattern_params_delete
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SaveOverridesResponse'
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Clear all saved pattern parameter overrides
+      tags:
+      - admin
+    get:
+      operationId: get_pattern_params_api_admin_pattern_params_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatternParamsResponse'
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Get pattern parameter catalog and saved overrides
+      tags:
+      - admin
+    put:
+      operationId: put_pattern_params_api_admin_pattern_params_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveOverridesRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SaveOverridesResponse'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Validate, merge and save pattern parameter overrides
+      tags:
+      - admin
+  /api/admin/pattern-params/meta:
+    get:
+      description: Expose canonical symbols and TFs from existing app registries.
+      operationId: get_pattern_params_meta_api_admin_pattern_params_meta_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Canonical symbols and timeframes for the admin pattern-parameter studio
+      tags:
+      - admin
+  /api/admin/pattern-params/preview:
+    post:
+      operationId: preview_pattern_params_api_admin_pattern_params_preview_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PreviewRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreviewResponse'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Causally preview a pattern parameter set on one symbol/timeframe
       tags:
       - admin
   /api/admin/pattern-timeframes:

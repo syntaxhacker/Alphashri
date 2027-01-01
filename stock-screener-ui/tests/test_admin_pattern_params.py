@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -108,3 +109,80 @@ def test_preview_causal_prefix(admin_client, monkeypatch):
         tb = hit.get("t_breakout")
         if tb:
             assert pd.Timestamp(tb).tz_convert("Asia/Kolkata") <= last_ts
+
+
+def test_meta_returns_canonical_symbols_and_timeframes(admin_client):
+    resp = admin_client.get("/api/admin/pattern-params/meta")
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    symbols, tfs = data["symbols"], data["timeframes"]
+    assert {"NIFTY", "SENSEX", "HDFCBANK", "MNQ=F", "MGC=F"} <= set(symbols)
+    assert {"1m", "5m", "15m"} <= {tf["id"] for tf in tfs}
+    assert all(tf["minutes"] > 0 for tf in tfs)
+    assert len(data["symbol_details"]) == len(symbols)
+
+
+def test_meta_admin_gated(admin_client):
+    from api.auth import get_current_user
+    from api_server_fastapi import app
+    app.dependency_overrides[get_current_user] = lambda: {"id": 2, "is_admin": False}
+    try:
+        assert admin_client.get("/api/admin/pattern-params/meta").status_code == 403
+    finally:
+        app.dependency_overrides[get_current_user] = lambda: {
+            "id": 1, "email": "admin@test.local", "is_admin": True,
+        }
+
+
+def test_preview_includes_candles(admin_client):
+    resp = admin_client.post("/api/admin/pattern-params/preview", json={
+        "symbol": "NIFTY", "timeframe": "5m", "pattern_key": "wm_structure",
+        "overrides": {},
+    })
+    assert resp.status_code == 200, resp.text
+    candles = resp.json()["candles"]
+    assert isinstance(candles, list) and len(candles) > 0
+    assert all({"t", "open", "high", "low", "close"} <= set(c) for c in candles)
+    assert "Asia/Kolkata" in candles[-1]["t"] or "+05:30" in candles[-1]["t"]
+
+
+def test_preview_includes_shape_and_levels(admin_client):
+    resp = admin_client.post("/api/admin/pattern-params/preview", json={
+        "symbol": "NIFTY", "timeframe": "5m", "pattern_key": "wm_structure",
+        "overrides": {},
+    })
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    n = len(data["candles"])
+    assert isinstance(data["levels"], list)
+    if data["hits"] and data["shape"] is not None:
+        shape = data["shape"]
+        for key in ("l", "b1", "p", "b2", "r"):
+            assert 0 <= shape[key] < n
+        for key in ("l_y", "b1_y", "p_y", "b2_y", "r_y"):
+            assert isinstance(shape[key], (int, float))
+        assert {lvl["label"] for lvl in data["levels"]} >= {
+            "NECKLINE", "ENTRY", "STOP", "0.5R", "TGT"
+        }
+
+
+def test_preview_causality_as_of(admin_client):
+    resp = admin_client.post("/api/admin/pattern-params/preview", json={
+        "symbol": "NIFTY", "timeframe": "5m", "pattern_key": "wm_structure",
+        "overrides": {}, "as_of": "2026-12-31T12:00:00+05:30",
+    })
+    assert resp.status_code == 200, resp.text
+    as_of_pd = pd.Timestamp("2026-12-31T12:00:00+05:30").tz_convert("Asia/Kolkata")
+    for c in resp.json()["candles"]:
+        assert pd.Timestamp(c["t"]).tz_convert("Asia/Kolkata") <= as_of_pd
+
+
+def test_preview_levels_marker_only(admin_client):
+    resp = admin_client.post("/api/admin/pattern-params/preview", json={
+        "symbol": "NIFTY", "timeframe": "5m", "pattern_key": "wm_structure",
+        "overrides": {},
+    })
+    assert resp.status_code == 200, resp.text
+    for lvl in resp.json()["levels"]:
+        assert {"label", "value"} <= set(lvl)
+        assert not {"line", "start", "end", "x", "y"} & set(lvl)

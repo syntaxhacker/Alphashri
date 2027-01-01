@@ -373,6 +373,9 @@ class PreviewResponse(BaseModel):
     hits: List[Dict[str, Any]]
     params_used: Dict[str, Any]
     source: str
+    candles: List[Dict[str, Any]] = []
+    shape: Optional[Dict[str, Any]] = None
+    levels: List[Dict[str, Any]] = []
 
 
 # ---------------------------------------------------------------------------
@@ -1484,6 +1487,76 @@ def _pattern_hit_to_dict(
     return _json_safe(data)
 
 
+def _preview_chart_payload(
+    frame: pd.DataFrame, hits: List[Dict[str, Any]], limit: int = 60,
+) -> Dict[str, Any]:
+    """Build compact marker-only candlestick + W/M geometry payload for the admin chart."""
+    if frame is None or frame.empty:
+        return {"candles": [], "shape": None, "levels": []}
+    vis = frame.iloc[-limit:]
+    offset = len(frame) - len(vis)
+    candles = [
+        {
+            "t": _to_ist_iso(ts),
+            "open": float(row["open"]),
+            "high": float(row["high"]),
+            "low": float(row["low"]),
+            "close": float(row["close"]),
+        }
+        for ts, row in vis.iterrows()
+    ]
+    shape: Optional[Dict[str, Any]] = None
+    levels: List[Dict[str, Any]] = []
+    for hit in hits:
+        if not isinstance(hit, dict):
+            continue
+        keys = ("i1", "i2", "ip", "breakout", "neckline", "depth")
+        if not all(k in hit for k in keys):
+            continue
+        try:
+            i1, i2, ip, brk = (int(hit[k]) - offset for k in ("i1", "i2", "ip", "breakout"))
+            neck = float(hit["neckline"])
+            depth = float(hit["depth"])
+        except (TypeError, ValueError):
+            continue
+        n = len(candles)
+        if not (0 <= i1 < n and 0 <= i2 < n and 0 <= ip < n and 0 <= brk < n):
+            continue
+        up = str(hit.get("kind") or "W").upper() == "W"
+        outer_col, prior_col = ("low", "high") if up else ("high", "low")
+        b1_y = float(vis[outer_col].iloc[i1])
+        b2_y = float(vis[outer_col].iloc[i2])
+        r_idx = max(i1, i2, ip, brk)
+        r_y = float(vis["close"].iloc[brk])
+        l_idx, l_y = i1, b1_y
+        near_tol = 0.3 * max(depth, 1e-9)
+        for k in range(i1 - 1, max(-1, i1 - 7), -1):
+            if (vis.index[i1] - vis.index[k]).total_seconds() > 360:
+                break
+            v = float(vis[prior_col].iloc[k])
+            beyond = (v >= neck - near_tol) if up else (v <= neck + near_tol)
+            if beyond and abs(v - b1_y) <= 2.0 * max(depth, 1e-9):
+                l_idx, l_y = k, v
+                break
+        shape = {
+            "l": l_idx, "b1": i1, "p": ip, "b2": i2, "r": r_idx,
+            "l_y": l_y, "b1_y": b1_y, "p_y": neck, "b2_y": b2_y, "r_y": r_y,
+            "depth": depth,
+        }
+        entry = r_y
+        stop = entry - (0.5 * depth if up else -0.5 * depth)
+        tgt = entry + (depth if up else -depth)
+        levels = [
+            {"label": "NECKLINE", "value": neck},
+            {"label": "ENTRY", "value": entry},
+            {"label": "STOP", "value": stop},
+            {"label": "0.5R", "value": (entry + tgt) / 2.0},
+            {"label": "TGT", "value": tgt},
+        ]
+        break
+    return {"candles": candles, "shape": shape, "levels": levels}
+
+
 def _run_registered_detectors(
     df: pd.DataFrame,
     symbol: str,
@@ -1705,6 +1778,44 @@ def _detect_preview(
 
 
 @router.get(
+    "/pattern-params/meta",
+    summary="Canonical symbols and timeframes for the admin pattern-parameter studio",
+)
+def get_pattern_params_meta(current_user=Depends(get_current_user)):
+    """Expose canonical symbols and TFs from existing app registries."""
+    _require_admin(current_user)
+    from chart_patterns.timeframes import TIMEFRAMES
+    from chart_patterns.indices import INDEX_KEYS
+    from api.reports_api.movers import NIFTY50_WEIGHTS
+
+    timeframes = [
+        {"id": tf.id, "label": tf.label, "minutes": tf.minutes,
+         "native": tf.native, "source_tf": tf.source_tf}
+        for tf in TIMEFRAMES
+    ]
+    keys: Dict[str, Dict[str, Any]] = {
+        sym: {"instrument_key": key, "universe": "india", "segment": "index"}
+        for sym, key in INDEX_KEYS.items()
+        if sym in ("NIFTY", "SENSEX", "BANKNIFTY")
+    }
+    for sym in sorted(NIFTY50_WEIGHTS, key=lambda s: -NIFTY50_WEIGHTS[s]):
+        keys.setdefault(sym, {"universe": "india", "segment": "NSE_EQ"})
+    for sym in ("MNQ=F", "MGC=F", "CL=F", "MES=F", "M6E1"):
+        keys[sym] = {"universe": "us",
+                     "segment": "quote-only" if sym == "M6E1" else "future"}
+    ordered = sorted(keys.items(), key=lambda kv: (kv[1]["universe"] != "india", kv[0]))
+    return {
+        "symbols": [sym for sym, _ in ordered],
+        "symbol_details": [
+            {"symbol": sym, "label": sym, "universe": meta["universe"],
+             "segment": meta["segment"], "instrument_key": meta.get("instrument_key")}
+            for sym, meta in ordered
+        ],
+        "timeframes": timeframes,
+    }
+
+
+@router.get(
     "/pattern-params",
     response_model=PatternParamsResponse,
     summary="Get pattern parameter catalog and saved overrides",
@@ -1833,6 +1944,7 @@ def preview_pattern_params(
             "hits": [],
             "params_used": _json_safe(params_used),
             "source": source,
+            **_preview_chart_payload(frame, []),
         }
 
     tf_frame = _resample_causal(frame, spec.minutes)
@@ -1842,6 +1954,7 @@ def preview_pattern_params(
             "hits": [],
             "params_used": _json_safe(params_used),
             "source": source,
+            **_preview_chart_payload(tf_frame, []),
         }
 
     try:
@@ -1895,4 +2008,5 @@ def preview_pattern_params(
         "hits": hits,
         "params_used": _json_safe(params_used),
         "source": source,
+        **_preview_chart_payload(tf_frame, hits),
     }
