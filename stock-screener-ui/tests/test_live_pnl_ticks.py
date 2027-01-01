@@ -145,25 +145,9 @@ def test_compute_tick_pnl_uses_cost_fn_and_market_to_markup(one_signal_file):
     }
     cost_fn.assert_called_once_with(100.0, 110.0, 65)
     assert " IST" in row["ts_ist"]
-    assert "tick_ltp_pnl" in mod.LABEL.lower()
+    assert "tick ltp p&l" in mod.LABEL.lower()
+    assert "not bid fill" in mod.LABEL.lower()
     assert "bid" not in row
-
-
-def _signals_file_for_one():
-    return _SINGLE_SIGNAL_FILE
-
-
-_SINGLE_SIGNAL_FILE = None
-
-
-@pytest.fixture(autouse=True)
-def _single_signal_file(workdir):
-    global _SINGLE_SIGNAL_FILE
-    path = workdir / "one.json"
-    path.write_text(json.dumps({"signals": [_signal()]}), encoding="utf-8")
-    _SINGLE_SIGNAL_FILE = path
-    yield
-    _SINGLE_SIGNAL_FILE = None
 
 
 @pytest.mark.parametrize("tick", [
@@ -175,21 +159,21 @@ def _single_signal_file(workdir):
     {"instrument_key": "NSE_FO|44013"},
     None,
 ])
-def test_compute_tick_pnl_rejects_mismatched_or_non_positive_ticks(tick):
-    position = mod.load_live_positions(_SINGLE_SIGNAL_FILE)[0]
+def test_compute_tick_pnl_rejects_mismatched_or_non_positive_ticks(tick, one_signal_file):
+    position = mod.load_live_positions(one_signal_file)[0]
     assert mod.compute_tick_pnl(position, tick, calculate_trading_costs) is None
 
 
-def test_compute_tick_pnl_guards_scalar_tick_with_explicit_instrument_key():
-    position = mod.load_live_positions(_SINGLE_SIGNAL_FILE)[0]
+def test_compute_tick_pnl_guards_scalar_tick_with_explicit_instrument_key(one_signal_file):
+    position = mod.load_live_positions(one_signal_file)[0]
     assert mod.compute_tick_pnl(position, 105.0, calculate_trading_costs,
                                 instrument_key="NSE_FO|44013") is not None
     assert mod.compute_tick_pnl(position, 105.0, calculate_trading_costs,
                                 instrument_key="NSE_FO|44042") is None
 
 
-def test_compute_tick_pnl_handles_loss_and_missing_margin():
-    position = mod.load_live_positions(_SINGLE_SIGNAL_FILE)[0]
+def test_compute_tick_pnl_handles_loss_and_missing_margin(one_signal_file):
+    position = mod.load_live_positions(one_signal_file)[0]
     position["margin_used_rs"] = None
     row = mod.compute_tick_pnl(position, 90.0, calculate_trading_costs)
     costs = calculate_trading_costs(100.0, 90.0, 65)["total_costs"]
@@ -232,7 +216,8 @@ def test_write_ticks_preserves_previous_file_when_replace_fails(workdir, signals
     out.write_text('{"previous": true}', encoding="utf-8")
     monkeypatch.setattr(mod.os, "replace", MagicMock(side_effect=OSError("no replace")))
     positions = mod.load_live_positions(signals_file)
-    mod.write_ticks(out, positions, {"NSE_FO|44013": 110.0})
+    with pytest.raises(OSError):
+        mod.write_ticks(out, positions, {"NSE_FO|44013": 110.0})
     assert out.read_text(encoding="utf-8") == '{"previous": true}'
     assert not list(workdir.glob("*.tmp"))
 

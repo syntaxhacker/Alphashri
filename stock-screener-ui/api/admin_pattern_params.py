@@ -1539,6 +1539,87 @@ def _pattern_hit_to_dict(
     return _json_safe(data)
 
 
+def _extreme_pos(
+    values: Any, lo: int, hi: int, want_min: bool
+) -> int:
+    if lo < 0 or hi < lo or hi >= len(values):
+        return -1
+    candidates = range(lo, hi + 1)
+    return (
+        min(candidates, key=lambda i: values[i])
+        if want_min
+        else max(candidates, key=lambda i: values[i])
+    )
+
+
+def _compact_wm_geometry(
+    frame: pd.DataFrame, decision_rel: int, neck: Optional[float], kind: str
+) -> Optional[Dict[str, Any]]:
+    """Derive a real-bar compact W/M shape around a causal decision bar."""
+    if decision_rel < 0 or decision_rel >= len(frame):
+        return None
+    up = str(kind or "W").upper() == "W"
+    outer = frame["low" if up else "high"].to_numpy(dtype=float)
+    prior = frame["high" if up else "low"].to_numpy(dtype=float)
+    closes = frame["close"].to_numpy(dtype=float)
+    b2_hi = max(0, decision_rel - 1)
+    b2 = _extreme_pos(outer, max(0, b2_hi - 5), b2_hi, up)
+    b1 = _extreme_pos(outer, max(0, b2 - 21), b2 - 1, up) if b2 > 0 else -1
+    if b1 < 0 or b1 >= b2:
+        return None
+    ip = _extreme_pos(prior, b1, b2, not up)
+    if ip < 0:
+        return None
+    b1_y, b2_y, r_y = float(outer[b1]), float(outer[b2]), float(closes[decision_rel])
+    if neck is None or not math.isfinite(neck):
+        neck = float(prior[ip])
+    base = min(b1_y, b2_y) if up else max(b1_y, b2_y)
+    depth = (neck - base) if up else (base - neck)
+    if not math.isfinite(depth) or depth <= 0:
+        return None
+    return {
+        "i1": b1, "i2": b2, "ip": ip, "breakout": decision_rel,
+        "neckline": neck, "depth": depth,
+        "l": b1, "b1": b1, "p": ip, "b2": b2, "r": decision_rel,
+        "l_y": b1_y, "b1_y": b1_y, "p_y": neck, "b2_y": b2_y, "r_y": r_y,
+    }
+
+
+def _telegram_preview_chart(
+    tf_frame: pd.DataFrame, hits: List[Dict[str, Any]]
+) -> Tuple[pd.DataFrame, List[Dict[str, Any]]]:
+    """Anchor the inline chart on the latest causal Telegram decision bar."""
+    if tf_frame is None or tf_frame.empty or not hits:
+        return tf_frame, hits
+    for pos in range(len(hits) - 1, -1, -1):
+        hit = hits[pos]
+        if not isinstance(hit, dict):
+            continue
+        iso = _to_ist_iso(hit.get("time"))
+        try:
+            ts = pd.Timestamp(iso) if iso is not None else pd.NaT
+        except Exception:
+            ts = pd.NaT
+        neck = _safe_price(hit.get("neckline"))
+        if pd.isna(ts):
+            continue
+        decision_idx = int(tf_frame.index.searchsorted(ts, side="right")) - 1
+        if decision_idx < 0 or decision_idx >= len(tf_frame):
+            continue
+        start = max(0, decision_idx - 40)
+        end = min(len(tf_frame), start + 60)
+        chart_frame = tf_frame.iloc[start:end]
+        geometry = _compact_wm_geometry(
+            chart_frame, decision_idx - start, neck, str(hit.get("kind") or "W")
+        )
+        if geometry is None:
+            continue
+        enriched = [dict(h) for h in hits]
+        enriched[pos].update(geometry)
+        return chart_frame, enriched
+    return tf_frame.iloc[-60:], hits
+
+
 def _preview_chart_payload(
     frame: pd.DataFrame, hits: List[Dict[str, Any]], limit: int = 60,
 ) -> Dict[str, Any]:
@@ -1988,12 +2069,13 @@ def preview_pattern_params(
         adapter = _load_telegram_wm_adapter()
         alerts = adapter.load_telegram_alerts(symbols=[symbol], since=payload.as_of)
         hits = _json_safe(adapter.to_preview_hits(alerts))
+        chart_frame, chart_hits = _telegram_preview_chart(tf_frame, hits)
         return {
             "count": len(hits),
             "hits": hits,
             "params_used": {},
             "source": "telegram-wm-alerts",
-            **_preview_chart_payload(tf_frame, hits),
+            **_preview_chart_payload(chart_frame, chart_hits),
         }
 
     pattern_key_raw = str(payload.pattern_key or "").strip()

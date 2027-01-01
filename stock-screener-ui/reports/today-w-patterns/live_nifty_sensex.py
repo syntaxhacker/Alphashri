@@ -296,6 +296,29 @@ def empty_premium() -> dict:
             'margin_used_rs': None, 'costs_rs': None, 'gross_rs': None, 'roi_pct': None}
 
 
+def normalize_premium_accounting(s: dict) -> None:
+    """Derive accounting fields for causal real premiums saved before they existed."""
+    prem = s.get('premium') if isinstance(s.get('premium'), dict) else None
+    if not isinstance(prem, dict) or not prem.get('entry') or not prem.get('exit'):
+        return
+    if prem.get('margin_used_rs') is not None:
+        return
+    entry, exit_leg = prem['entry'], prem['exit']
+    if entry.get('instrument_key') and entry.get('instrument_key') != exit_leg.get('instrument_key'):
+        return
+    ask, bid = _num(entry.get('ask')), _num(exit_leg.get('fill'))
+    if ask is None or bid is None or ask <= 0:
+        return
+    from backtest.costs import calculate_trading_costs
+    lot = s['option']['lot']
+    margin = round(ask * lot, 2)
+    gross = round((bid - ask) * lot, 2)
+    costs = round(calculate_trading_costs(ask, bid, lot)['total_costs'], 2)
+    net = round(gross - costs, 1)
+    prem.update(margin_used_rs=margin, gross_rs=gross, costs_rs=costs,
+                real_net_rs=net, roi_pct=round(net / margin * 100, 2))
+
+
 def clear_real_premium(prem: dict) -> None:
     prem.update({'exit': None, 'real_net_rs': None, 'best_bid': None,
                  'best_bid_ts_ist': None, 'best_bid_leg': None,
@@ -1170,6 +1193,8 @@ def main():
             for s in signals:
                 if s.get('backfill') or not premium_is_causal(s):
                     s['premium'] = empty_premium()
+                else:
+                    normalize_premium_accounting(s)
             seen |= {_sig_key(s['symbol'], s.get('tf', '1m'), s['kind'], s['t_breakout'])
                      for s in signals}
         except Exception:
