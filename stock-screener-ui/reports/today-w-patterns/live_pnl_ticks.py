@@ -40,7 +40,7 @@ from dotenv import load_dotenv  # noqa: E402
 load_dotenv(ROOT / ".env")
 
 from api.upstox_token import get_upstox_token  # noqa: E402
-from backtest.costs import calculate_trading_costs  # noqa: E402
+from backtest.costs import calculate_option_costs  # noqa: E402
 from chart_patterns.live_ws import (  # noqa: E402
     IST,
     _is_recognized_feed,
@@ -88,9 +88,18 @@ def _num(value: Any) -> float | None:
         return None
     try:
         out = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return out if math.isfinite(out) else None
+
+
+def _option_costs_for_position(
+    position: Mapping[str, Any], entry_price: float, exit_price: float, quantity: float,
+) -> Mapping[str, Any]:
+    exchange = str(position.get("instrument_key") or "").partition("_")[0].upper()
+    if exchange not in ("NSE", "BSE"):
+        raise ValueError("unsupported option instrument_key exchange")
+    return calculate_option_costs(entry_price, exit_price, quantity, exchange=exchange)
 
 
 def _new_warning_counts() -> dict[str, int]:
@@ -271,6 +280,10 @@ def load_live_positions(
             continue
         if not _position_is_active(sig, now_epoch, counts):
             continue
+        if any(sig.get(field) is None or not str(sig.get(field)).strip()
+               for field in ("symbol", "tf", "kind", "t_breakout")):
+            _count_warning(counts, "invalid_position")
+            continue
         prem = sig.get("premium") if isinstance(sig.get("premium"), Mapping) else {}
         entry = prem.get("entry") if isinstance(prem.get("entry"), Mapping) else {}
         opt = sig.get("option") if isinstance(sig.get("option"), Mapping) else {}
@@ -355,7 +368,7 @@ def _validated_tick(
 def compute_tick_pnl(
     position: Mapping[str, Any],
     tick_ltp: Any,
-    cost_fn: Callable[[float, float, float], Mapping[str, Any]] = calculate_trading_costs,
+    cost_fn: Callable[[float, float, float], Mapping[str, Any]] | None = None,
     *,
     instrument_key: str | None = None,
     ts_ist: Any = None,
@@ -386,8 +399,10 @@ def compute_tick_pnl(
         _count_warning(warning_counts, "invalid_position")
         return None
     try:
-        costs = _num(cost_fn(entry_ask, ltp, lot)["total_costs"])
-    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        cost_result = (cost_fn(entry_ask, ltp, lot) if cost_fn is not None
+                       else _option_costs_for_position(position, entry_ask, ltp, lot))
+        costs = _num(cost_result["total_costs"])
+    except Exception as exc:
         _count_warning(warning_counts, "cost_calculation_failed")
         logger.warning("cost calculation failed (%s)", _safe_err(exc))
         return None
@@ -428,7 +443,7 @@ def write_ticks(
     positions: list[Mapping[str, Any]],
     tick_map: Mapping[str, Any],
     *,
-    cost_fn: Callable[[float, float, float], Mapping[str, Any]] = calculate_trading_costs,
+    cost_fn: Callable[[float, float, float], Mapping[str, Any]] | None = None,
     now_fn: Callable[[], Any] | None = None,
     max_bytes: int = MAX_BYTES,
     dry_run: bool = False,
@@ -478,6 +493,9 @@ def write_ticks(
                     tick_epoch = _epoch_seconds(previous.get("ts_ist"))
                 if tick_epoch is None:
                     _count_warning(counts, "invalid_existing_row")
+                    continue
+                if abs(tick_epoch - now_epoch) > MAX_TICK_SKEW_SECONDS:
+                    _count_warning(counts, "stale_tick")
                     continue
                 row = {field: previous[field] for field in ROW_FIELDS if field in previous}
                 row["tick_ts"] = tick_epoch
@@ -666,7 +684,7 @@ class TickPnlLoop:
         *,
         signals_path: str | Path = DEFAULT_SIGNALS,
         out_path: str | Path = DEFAULT_OUT,
-        cost_fn: Callable[[float, float, float], Mapping[str, Any]] = calculate_trading_costs,
+        cost_fn: Callable[[float, float, float], Mapping[str, Any]] | None = None,
         stop_event: threading.Event | None = None,
         write_interval: float = MIN_WRITE_INTERVAL,
         token_provider: Callable[[], str] = get_upstox_token,
@@ -691,6 +709,7 @@ class TickPnlLoop:
         self._queue: queue.Queue = queue.Queue(maxsize=QUEUE_MAXSIZE)
         self._lock = threading.Lock()
         self._streamer: Any = None
+        self._streamer_keys: list[str] | None = None
         self._positions: list[dict[str, Any]] = []
         self._tick_map: dict[str, dict[str, Any]] = {}
         self._warning_counts = _new_warning_counts()
@@ -710,6 +729,9 @@ class TickPnlLoop:
             self._positions = positions
             active = {str(p["instrument_key"]) for p in positions}
             self._tick_map = {k: v for k, v in self._tick_map.items() if k in active}
+            if (self._streamer is not None and self._streamer_keys is not None
+                    and active != set(self._streamer_keys)):
+                self._disconnected.set()
         return positions
 
     def subscribed_keys(self) -> list[str]:
@@ -719,6 +741,7 @@ class TickPnlLoop:
     def _drop_streamer(self) -> None:
         with self._lock:
             streamer, self._streamer = self._streamer, None
+            self._streamer_keys = None
         if streamer is not None:
             try:
                 streamer.disconnect()
@@ -810,6 +833,7 @@ class TickPnlLoop:
                 )
                 with self._lock:
                     self._streamer = streamer
+                    self._streamer_keys = list(keys)
                 streamer.connect()
                 attempt = 0
             except Exception as exc:

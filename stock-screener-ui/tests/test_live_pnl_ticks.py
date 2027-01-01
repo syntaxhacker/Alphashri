@@ -16,7 +16,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from backtest.costs import calculate_trading_costs
+from backtest.costs import calculate_option_costs, calculate_trading_costs
 
 MODULE_PATH = (
     Path(__file__).resolve().parents[1]
@@ -531,3 +531,82 @@ def test_reconnect_backoff_is_bounded():
     delays = [mod._reconnect_delay(n) for n in range(1, 12)]
     assert all(0 <= d <= 30.0 for d in delays)
     assert delays[-1] >= 0
+
+
+@pytest.mark.parametrize("instrument_key,exchange", [
+    ("NSE_FO|44013", "NSE"),
+    ("BSE_FO|832349", "BSE"),
+])
+def test_compute_tick_pnl_default_uses_exchange_option_costs(
+    one_signal_file, instrument_key, exchange,
+):
+    position = mod.load_live_positions(one_signal_file, now_fn=lambda: NOW)[0]
+    position["instrument_key"] = instrument_key
+
+    row = mod.compute_tick_pnl(
+        position,
+        {"instrument_key": instrument_key, "ltp": 110.0, "ts": NOW_MS},
+        now_fn=lambda: NOW,
+    )
+
+    expected = calculate_option_costs(100.0, 110.0, 65, exchange=exchange)["total_costs"]
+    assert row is not None
+    assert row["costs_rs"] == expected
+    assert row["tick_ltp_pnl_rs"] == round(650.0 - expected, 2)
+
+
+def test_write_ticks_drops_previous_row_once_its_tick_is_stale(workdir, one_signal_file):
+    position = mod.load_live_positions(one_signal_file, now_fn=lambda: NOW)[0]
+    ik = position["instrument_key"]
+    out = workdir / "stale-previous.json"
+    first = mod.write_ticks(
+        out, [position],
+        {ik: {"instrument_key": ik, "ltp": 110.0, "ts": NOW_MS}},
+        now_fn=lambda: NOW,
+    )
+    assert set(first["positions"]) == {position["key"]}
+
+    payload = mod.write_ticks(
+        out, [position], {},
+        now_fn=lambda: NOW + mod.MAX_TICK_SKEW_SECONDS + 1,
+    )
+
+    assert payload["positions"] == {}
+    assert payload["warnings"]["stale_tick"] == 1
+    assert json.loads(out.read_text(encoding="utf-8"))["positions"] == {}
+
+
+def test_load_live_positions_skips_malformed_key_fields(workdir):
+    valid = _signal()
+    broken = _signal(symbol="BROKEN", instrument_key="BSE_FO|1")
+    del broken["tf"]
+    path = workdir / "malformed.json"
+    path.write_text(json.dumps({"signals": [valid, broken]}), encoding="utf-8")
+    counts = mod._new_warning_counts()
+
+    positions = mod.load_live_positions(
+        path, now_fn=lambda: NOW, warning_counts=counts,
+    )
+
+    assert [position["symbol"] for position in positions] == ["NIFTY"]
+    assert counts["invalid_position"] == 1
+
+
+def test_refresh_positions_disconnects_when_subscription_keys_change(one_signal_file):
+    loop = mod.TickPnlLoop(signals_path=one_signal_file, now_fn=lambda: NOW)
+    loop.refresh_positions()
+    loop._streamer = MagicMock()
+    loop._streamer_keys = loop.subscribed_keys()
+    second = _signal(
+        symbol="SENSEX", tf="1m", kind="W",
+        t_breakout="2027-01-01T14:25:00+05:30",
+        instrument_key="BSE_FO|832349",
+    )
+    one_signal_file.write_text(
+        json.dumps({"signals": [_signal(), second]}), encoding="utf-8",
+    )
+
+    positions = loop.refresh_positions()
+
+    assert len(positions) == 2
+    assert loop._disconnected.is_set()

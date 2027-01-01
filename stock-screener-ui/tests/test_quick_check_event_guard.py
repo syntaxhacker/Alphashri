@@ -472,3 +472,66 @@ def test_geometry_depth_atr_floor_excludes_below_1x_atr(monkeypatch):
     assert res["sent"] == 3 and res["skipped"] == 0
     assert sent == [rows[1], rows[2], rows[3]]
     state.unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("flag,result_key", [
+    ("--telegram", "telegram"),
+    ("--telegram-charts", "telegram_charts"),
+])
+def test_until_suppresses_alert_side_effects_when_guard_is_inactive(
+    monkeypatch, flag, result_key,
+):
+    out = _minimal_out()
+    monkeypatch.setattr(qc, "run", lambda args: out)
+    monkeypatch.setattr(qc, "parse_until", lambda text: pd.Timestamp("2020-01-01T00:00:00Z"))
+    calls = []
+    monkeypatch.setattr(
+        qc, "telegram_send_qualifying",
+        lambda result: calls.append("telegram") or {"status": "ok", "sent": 1, "skipped": 0},
+    )
+    monkeypatch.setattr(
+        qc, "telegram_send_charts",
+        lambda result: calls.append("charts") or {"status": "ok", "sent": 1, "skipped": 0},
+    )
+    monkeypatch.setattr(sys, "argv", [
+        "quick_check.py", "--event-guard-minutes", "0", flag,
+        "--loop", "300", "--until", "00:00 IST", "--no-sr",
+    ])
+
+    assert qc.main() == 0
+    assert calls == []
+    assert "UNTIL" in out[result_key]["status"]
+
+
+def test_telegram_dedupe_key_includes_decision_timestamp(monkeypatch):
+    seen = set()
+    monkeypatch.setattr(qc, "telegram_ready", lambda: True)
+    monkeypatch.setattr(qc, "load_seen", lambda *a, **kw: set(seen))
+
+    def save_seen(values, *a, **kw):
+        seen.clear()
+        seen.update(values)
+
+    monkeypatch.setattr(qc, "save_seen", save_seen)
+    import live_nifty_sensex as monitor
+    import trading.telegram_notifier as notifier
+    monkeypatch.setattr(monitor, "format_signal_alert", lambda signal: "alert")
+    cooldown_keys = []
+    monkeypatch.setattr(
+        notifier, "send_alert",
+        lambda message, **kw: cooldown_keys.append(kw["cooldown_key"]) or True,
+    )
+    timestamps = ("2026-12-30T19:31:00+00:00", "2026-12-31T19:31:00+00:00")
+    rows = []
+    for timestamp in timestamps:
+        row = _qualifying_row()
+        row["decision_ts"] = timestamp
+        rows.append(row)
+    out = _minimal_out()
+    out["rows"] = rows
+
+    result = qc.telegram_send_qualifying(out)
+
+    assert result["sent"] == 2 and result["skipped"] == 0
+    assert len(cooldown_keys) == len(set(cooldown_keys)) == 2
+    assert all(timestamp in key for timestamp, key in zip(timestamps, cooldown_keys))

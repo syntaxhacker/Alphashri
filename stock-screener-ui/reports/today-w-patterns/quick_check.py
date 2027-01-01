@@ -1145,7 +1145,7 @@ def telegram_send_qualifying(out: dict) -> dict:
                     or ("APEX" if st and st.get("apex_confluence") else None)
                     or ("EDGE" if st and st.get("edge_confluence") else None))
         key = (f"{r['symbol']}|{r['tf']}|{r['kind']}|{r['decision_idx']}|"
-               f"{q['tier'] if q else 'structural-only'}|{st_grade or 'n/a'}")
+               f"{r['decision_ts']}|{q['tier'] if q else 'structural-only'}|{st_grade or 'n/a'}")
         if key in seen:
             skipped += 1
             continue
@@ -1711,21 +1711,31 @@ def main() -> int:
     while True:
         started = time.monotonic()
         result = run(args)
+        until_reached = (until_utc is not None
+                         and pd.Timestamp(datetime.now(UTC)) >= until_utc)
         guard = result.get("event_guard") or {}
         alert_flags = args.telegram or args.telegram_charts or args.loop
-        if guard.get("active"):
-            guard["entry_alerts_suppressed"] = bool(alert_flags)
+        if alert_flags and (guard.get("active") or until_reached):
+            guard["entry_alerts_suppressed"] = True
         suppressed = guard.get("active") and bool(args.telegram or args.telegram_charts)
+        until_suppressed = until_reached and bool(args.telegram or args.telegram_charts)
         if args.telegram:
             result["telegram"] = (
                 {"status": "suppressed by EVENT GUARD — no new entry alerts", "sent": 0, "skipped": 0}
-                if suppressed else telegram_send_qualifying(result)
+                if suppressed else (
+                    {"status": "suppressed by UNTIL — no new entry alerts", "sent": 0, "skipped": 0}
+                    if until_suppressed else telegram_send_qualifying(result)
+                )
             )
         if args.telegram_charts:
             result["telegram_charts"] = (
                 {"status": "suppressed by EVENT GUARD — no new chart alerts", "sent": 0, "skipped": 0,
                  "state": str(CHART_TELEGRAM_STATE)}
-                if suppressed else telegram_send_charts(result)
+                if suppressed else (
+                    {"status": "suppressed by UNTIL — no new chart alerts", "sent": 0, "skipped": 0,
+                     "state": str(CHART_TELEGRAM_STATE)}
+                    if until_suppressed else telegram_send_charts(result)
+                )
             )
         print(render(result, args.sr))
         if args.json_out:
