@@ -732,7 +732,7 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
         real_sum = sum(real_nets)
         m_sum = sum(x for x in margins if x is not None)
         c_sum = sum(x for x in costs_list if x is not None)
-        real_agg = ('REAL P&L (V3 OHLC) <b style="color:{col}">{val}</b> · MARGIN ₹{m:,.0f}'
+        real_agg = ('REAL P&L (V3 OHLC, exact) <b style="color:{col}">{val}</b> · MARGIN ₹{m:,.0f}'
                     ' · COSTS ₹{c:,.0f} · {n} TRADES' + ltp_agg).format(
                         col=UP if real_sum >= 0 else DOWN, val=signed_rs(real_sum),
                         m=m_sum, c=c_sum, n=len(real_nets))
@@ -787,36 +787,46 @@ button.tf:first-child,button.otf:first-child,button.src:first-child{border-radiu
 button.tf:last-child,button.otf:last-child,button.src:last-child{border-radius:0 4px 4px 0;border-right:1px solid #2c313b}
 button.clr{padding:4px 8px}
 .source-badge{color:#38bdf8;border-left:1px solid #2c313b;padding-left:12px}
+.filter-bar{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex:0 0 auto;padding:4px 10px;border-bottom:1px solid #2c313b;background:#13161c;font-size:12px;white-space:nowrap;overflow:hidden}
+.flt-lead{color:#9ba3af;font-weight:600;letter-spacing:.4px}
+select{font-family:inherit;font-size:12px;line-height:1.25;color:#e8e8e8;background:#1f242d;border:1px solid #2c313b;border-radius:4px;height:24px;padding:0 6px;cursor:pointer}
+select:focus{outline:1px solid #38bdf8}
+.flt-count{margin-left:auto;color:#38bdf8}
 a{color:#38bdf8;text-decoration:none}
 a:hover{text-decoration:underline}
 .legend{display:flex;align-items:center;gap:6px;color:#9ba3af}
 .sw{display:inline-block;width:8px;height:8px;border-radius:2px}
-.chart-meta{display:flex;justify-content:space-between;gap:8px;padding:8px 16px;border-bottom:1px solid #2c313b;color:#9ba3af;font-size:12px;flex:0 0 auto}
-#lc-chart{flex:1 1 auto;min-height:110px;width:100%}
-.opt-hd{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 10px;border-top:1px solid #2c313b;border-bottom:1px solid #1e232c;background:#13161c;color:#e8e8e8;font-size:12px;flex:0 0 auto;white-space:nowrap;overflow:hidden}
+.chart-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:30px;padding:6px 10px;border-bottom:1px solid #2c313b;color:#9ba3af;font-size:12px;flex:0 0 auto}
+#lc-chart{flex:1 1 0;min-height:0;width:100%}
+.opt-hd{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:30px;padding:6px 10px;border-top:1px solid #2c313b;border-bottom:1px solid #1e232c;background:#13161c;color:#e8e8e8;font-size:12px;flex:0 0 auto;white-space:nowrap;overflow:hidden}
 #opt-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .opt-hd .hd-info{flex:0 0 auto}
-#lc-option{height:160px;flex:0 0 160px;width:100%}
-.opt-empty{padding:8px 16px;border-top:1px solid #1e232c;background:#13161c;color:#9ba3af;font-size:12px;flex:0 0 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.chart-foot{padding:8px 16px;border-top:1px solid #2c313b;color:#9ba3af;font-size:12px;flex:0 0 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lc-option{flex:1 1 0;min-height:0;width:100%}
+.opt-empty{padding:5px 10px;border-top:1px solid #1e232c;background:#13161c;color:#9ba3af;font-size:12px;flex:0 0 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chart-foot{padding:5px 10px;border-top:1px solid #2c313b;color:#9ba3af;font-size:12px;flex:0 0 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .table-wrap{flex:1 1 auto;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#38bdf8 #13161c}
 .table-wrap::-webkit-scrollbar{height:10px;width:10px}
 .table-wrap::-webkit-scrollbar-track{background:#13161c}
 .table-wrap::-webkit-scrollbar-thumb{background:#38bdf8;border-radius:4px}
 table.ledger{border-collapse:collapse;width:100%;min-width:1420px;font-size:12px}
-table.ledger thead th{position:sticky;top:0;z-index:2;background:#13161c;color:#9ba3af;font-weight:600;font-size:12px;text-align:left;padding:8px;border-bottom:1px solid #2c313b;white-space:nowrap}
-table.ledger td{padding:8px;white-space:nowrap;border-bottom:1px solid #1e232c;color:#e8e8e8}
+table.ledger thead th{position:sticky;top:0;z-index:2;background:#13161c;color:#9ba3af;font-weight:600;font-size:12px;text-align:left;padding:5px 8px;border-bottom:1px solid #2c313b;white-space:nowrap}
+table.ledger td{padding:4px 8px;line-height:1.25;white-space:nowrap;border-bottom:1px solid #1e232c;color:#e8e8e8}
 table.ledger tr.card{cursor:pointer}
 table.ledger tr.card:hover td{background:#1a1f28}
 table.ledger tr.card.active td{background:#172532}
 table.ledger tr.card.active td:first-child{border-left:2px solid #38bdf8}
-table.ledger tr.group td{background:#13161c;color:#9ba3af;font-weight:600;letter-spacing:.4px;padding:8px;border-bottom:1px solid #2c313b}
+table.ledger tr.group td{background:#13161c;color:#9ba3af;font-weight:600;letter-spacing:.4px;padding:5px 8px;border-bottom:1px solid #2c313b}
+table.ledger tfoot tr.totals td{position:sticky;bottom:0;z-index:2;background:#13161c;color:#38bdf8;font-weight:600;padding:5px 8px;border-top:1px solid #2c313b;border-bottom:0;white-space:nowrap}
+table.ledger tfoot tr.totals td.n{text-align:right;font-variant-numeric:tabular-nums}
+table.ledger thead th{cursor:pointer;user-select:none}
+table.ledger thead th:hover{color:#e8e8e8}
+.sort-ind{color:#38bdf8;margin-left:4px;font-size:10px}
 table.ledger thead th.c,table.ledger td.c{text-align:center}
 table.ledger thead th.n,table.ledger td.n{text-align:right;font-variant-numeric:tabular-nums}
 td.t{font-variant-numeric:tabular-nums;color:#c9d0d9}
 td.stop{color:#fb7185}
 .muted{color:#9ba3af}
-.badge{display:inline-block;font-size:12px;font-weight:600;line-height:16px;padding:1px 6px;border-radius:4px;letter-spacing:.3px}
+.badge{display:inline-block;font-size:12px;font-weight:600;line-height:14px;padding:0 5px;border-radius:4px;letter-spacing:.3px}
 .badge.live{color:#38bdf8;background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.35)}
 .badge.closed{color:#c9d0d9;background:#1f242d;border:1px solid #2c313b}
 .ledger-foot{flex:0 0 auto;padding:8px 12px;border-top:1px solid #2c313b;background:#13161c;color:#9ba3af;font-size:12px;white-space:normal;word-break:break-word;max-height:48px;overflow:auto}
@@ -851,16 +861,44 @@ td.stop{color:#fb7185}
   </section>
   <section class="pane pane-ledger">
     <div class="pane-hd"><span class="pane-title">TRADE LEDGER</span><div class="hd-info"><span class="seg"><button class="src active" onclick="setLedgerSource('monitor')">Monitor</button><button class="src" onclick="setLedgerSource('telegram')">Telegram alerts</button></span><span id="source-badge" class="source-badge">Source: monitor</span><span id="pane-count">{len(signals)} TRADES · {len(live_rows)} LIVE / {len(closed_rows)} CLOSED · SCROLL →</span></div></div>
+    <div class="filter-bar" id="filter-bar">
+      <span class="flt-lead">FILTER</span>
+      <span id="filter-count" class="flt-count"></span>
+      <select id="tf-filter" onchange="applyFilters()"><option value="ALL">TF ALL</option><option value="1m">TF 1m</option><option value="5m">TF 5m</option><option value="15m">TF 15m</option><option value="30m">TF 30m</option></select>
+      <select id="sym-filter" onchange="applyFilters()"><option value="ALL">SYM ALL</option><option value="NIFTY">NIFTY</option><option value="SENSEX">SENSEX</option></select>
+      <select id="status-filter" onchange="applyFilters()"><option value="ALL">STATE ALL</option><option value="LIVE">LIVE</option><option value="CLOSED">CLOSED</option><option value="WATCH">WATCH</option></select>
+    </div>
     <div class="table-wrap">
       <table class="ledger">
         <thead><tr>
-          <th class="c">Status</th><th>Time (IST)</th><th>Symbol · TF</th><th>Setup</th><th>Option</th>
-          <th class="n">Entry</th><th class="n">Stop</th><th class="n">Target (1R)</th>
-          <th class="n">Exit</th><th class="n">Pts</th><th class="n">R</th>
-          <th class="n">Margin ₹</th><th class="n">Costs ₹</th><th class="n">Gross ₹</th>
-          <th class="n">Net ₹</th><th class="n">ROI %</th><th class="n">V3 LTP ₹</th>
+          <th class="c" data-sort="status" data-label="Status" onclick="sortLedger('status')">Status</th>
+          <th data-sort="time" data-label="Time (IST)" onclick="sortLedger('time')">Time (IST)</th>
+          <th data-sort="symbol" data-label="Symbol · TF" onclick="sortLedger('symbol')">Symbol · TF</th>
+          <th data-sort="setup" data-label="Setup" onclick="sortLedger('setup')">Setup</th>
+          <th data-sort="option" data-label="Option" onclick="sortLedger('option')">Option</th>
+          <th class="n" data-sort="entry" data-label="Entry" onclick="sortLedger('entry')">Entry</th>
+          <th class="n" data-sort="stop" data-label="Stop" onclick="sortLedger('stop')">Stop</th>
+          <th class="n" data-sort="target" data-label="Target (1R)" onclick="sortLedger('target')">Target (1R)</th>
+          <th class="n" data-sort="exit" data-label="Exit" onclick="sortLedger('exit')">Exit</th>
+          <th class="n" data-sort="pts" data-label="Pts" onclick="sortLedger('pts')">Pts</th>
+          <th class="n" data-sort="r" data-label="R" onclick="sortLedger('r')">R</th>
+          <th class="n" data-sort="margin" data-label="Margin ₹" onclick="sortLedger('margin')">Margin ₹</th>
+          <th class="n" data-sort="costs" data-label="Costs ₹" onclick="sortLedger('costs')">Costs ₹</th>
+          <th class="n" data-sort="gross" data-label="Gross ₹" onclick="sortLedger('gross')">Gross ₹</th>
+          <th class="n" data-sort="net" data-label="Net ₹" onclick="sortLedger('net')">Net ₹</th>
+          <th class="n" data-sort="roi" data-label="ROI %" onclick="sortLedger('roi')">ROI %</th>
+          <th class="n" data-sort="ltp" data-label="V3 LTP ₹" onclick="sortLedger('ltp')">V3 LTP ₹</th>
         </tr></thead>
         {table_body}
+        <tfoot><tr class="totals">
+          <td class="c">TOTAL</td><td class="t" id="total-count">0 rows</td>
+          <td></td><td></td><td></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td>
+          <td class="n" id="tot-pts">n/a</td><td class="n" id="tot-r">n/a</td>
+          <td class="n" id="tot-margin">n/a</td><td class="n" id="tot-costs">n/a</td>
+          <td class="n" id="tot-gross">n/a</td><td class="n" id="tot-net">n/a</td>
+          <td class="n" id="tot-roi" title="mean of numeric ROIs">n/a</td>
+          <td class="n" id="tot-ltp">n/a</td>
+        </tr></tfoot>
       </table>
     </div>
     <div class="ledger-foot" id="prem-line">{base_prem}</div>
@@ -889,6 +927,144 @@ var mk = null, selSym = null, selBo = null, selKey = null, selTf = '5m', selOptT
 function escHtml(v) {{
   return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }}
+function rowMatchesFilter(tr, tf, sym, st) {{
+  var d = tr.dataset;
+  if (tf !== 'ALL' && (d.tf || '1m') !== tf) return false;
+  if (sym !== 'ALL' && d.symbol !== sym) return false;
+  if (st !== 'ALL') {{
+    var rowSt = d.status || (tr.querySelector('.badge.live') ? 'LIVE'
+      : (tr.querySelector('.badge.closed') ? 'CLOSED' : 'WATCH'));
+    if (rowSt !== st) return false;
+  }}
+  return true;
+}}
+function applyFilters() {{
+  var tf = document.getElementById('tf-filter').value;
+  var sym = document.getElementById('sym-filter').value;
+  var st = document.getElementById('status-filter').value;
+  var scopes = ledgerSrc === 'telegram' ? ['#telegram-rows'] : ['tbody.monitor-rows'];
+  var shown = 0, total = 0;
+  scopes.forEach(function(sel) {{
+    document.querySelectorAll(sel).forEach(function(tbody) {{
+      Array.from(tbody.children).forEach(function(tr) {{
+        if (tr.classList.contains('card')) {{
+          total++;
+          var ok = rowMatchesFilter(tr, tf, sym, st);
+          tr.style.display = ok ? '' : 'none';
+          if (ok) shown++;
+        }}
+      }});
+      Array.from(tbody.children).forEach(function(tr) {{
+        if (!tr.classList.contains('group')) return;
+        var next = tr.nextElementSibling, has = false;
+        while (next && !next.classList.contains('group')) {{
+          if (next.classList.contains('card') && next.style.display !== 'none') {{ has = true; break; }}
+          next = next.nextElementSibling;
+        }}
+        tr.style.display = has ? '' : 'none';
+      }});
+    }});
+  }});
+  document.getElementById('filter-count').textContent = shown + ' of ' + total + ' trades';
+  updateTotals();
+}}
+function updateTotals() {{
+  var scopes = ledgerSrc === 'telegram' ? ['#telegram-rows'] : ['tbody.monitor-rows'];
+  var sums = {{}}, counts = {{}}, vis = 0;
+  var idx = {{ pts:9, r:10, margin:11, costs:12, gross:13, net:14, roi:15, ltp:16 }};
+  scopes.forEach(function(sel) {{
+    document.querySelectorAll(sel + ' tr.card').forEach(function(tr) {{
+      if (tr.style.display === 'none') return;
+      vis++;
+      Object.keys(idx).forEach(function(k) {{
+        var txt = (tr.cells[idx[k]] ? tr.cells[idx[k]].textContent : '').replace(/[₹,+%\\s]/g, '');
+        if (txt === '' || txt === '—' || txt === 'n/a' || txt === 'CHART') return;
+        var v = parseFloat(txt);
+        if (!isFinite(v)) return;
+        sums[k] = (sums[k] || 0) + v;
+        counts[k] = (counts[k] || 0) + 1;
+      }});
+    }});
+  }});
+  document.getElementById('total-count').textContent = vis + ' rows';
+  var money = function(k, signed) {{
+    if (!counts[k]) return 'n/a';
+    var v = Math.round(sums[k]);
+    return (v < 0 ? '-' : (signed ? '+' : '')) + '₹' + Math.abs(v).toLocaleString('en-IN');
+  }};
+  var nums = function(k, dec, signed) {{
+    if (!counts[k]) return 'n/a';
+    var v = sums[k];
+    return (signed && v > 0 ? '+' : '') + v.toFixed(dec);
+  }};
+  document.getElementById('tot-pts').textContent = nums('pts', 1, true);
+  document.getElementById('tot-r').textContent = nums('r', 2, true);
+  document.getElementById('tot-margin').textContent = money('margin', false);
+  document.getElementById('tot-costs').textContent = money('costs', false);
+  document.getElementById('tot-gross').textContent = money('gross', true);
+  document.getElementById('tot-net').textContent = money('net', true);
+  var roiEl = document.getElementById('tot-roi');
+  roiEl.textContent = counts.roi ? ((sums.roi / counts.roi > 0 ? '+' : '') + (sums.roi / counts.roi).toFixed(2) + '%') : 'n/a';
+  roiEl.title = 'mean of ' + (counts.roi || 0) + ' numeric ROIs';
+  document.getElementById('tot-ltp').textContent = money('ltp', true);
+}}
+var sortCol = null, sortAsc = false;
+function cellSortVal(row, col) {{
+  var cells = row.cells;
+  if (col === 'time') {{
+    var t = istTsToEpoch(row.dataset.breakout || '');
+    return t == null ? -Infinity : t;
+  }}
+  var numIdx = {{ entry:5, stop:6, target:7, exit:8, pts:9, r:10, margin:11, costs:12, gross:13, net:14, roi:15, ltp:16 }};
+  if (numIdx[col] !== undefined) {{
+    var txt = (cells[numIdx[col]] ? cells[numIdx[col]].textContent : '').replace(/[₹,+%\\s]/g, '');
+    if (txt === '' || txt === '—' || txt === 'n/a' || txt === 'CHART') return -Infinity;
+    var v = parseFloat(txt);
+    return isFinite(v) ? v : -Infinity;
+  }}
+  if (col === 'status') return row.dataset.status || (cells[0] ? cells[0].textContent : '');
+  if (col === 'symbol') return cells[2] ? cells[2].textContent : '';
+  if (col === 'setup') return cells[3] ? cells[3].textContent : '';
+  if (col === 'option') return row.dataset.option || (cells[4] ? cells[4].textContent : '');
+  return '';
+}}
+function sortLedger(col) {{
+  if (sortCol === col) sortAsc = !sortAsc; else {{ sortCol = col; sortAsc = true; }}
+  document.querySelectorAll('table.ledger thead th').forEach(function(th) {{
+    var label = th.dataset.label || th.textContent.trim();
+    th.textContent = label + (th.dataset.sort === sortCol ? (sortAsc ? ' ▲' : ' ▼') : '');
+  }});
+  var scopes = ledgerSrc === 'telegram' ? ['#telegram-rows'] : ['tbody.monitor-rows'];
+  scopes.forEach(function(sel) {{
+    document.querySelectorAll(sel).forEach(function(tbody) {{
+      var groups = [], current = null;
+      Array.from(tbody.children).forEach(function(tr) {{
+        if (tr.classList.contains('group')) {{ current = []; groups.push(current); }}
+        else if (tr.classList.contains('card')) {{
+          if (!current) {{ current = []; groups.push(current); }}
+          current.push(tr);
+        }}
+      }});
+      groups.forEach(function(rows) {{
+        rows.sort(function(a, b) {{
+          var va = cellSortVal(a, sortCol), vb = cellSortVal(b, sortCol);
+          var cmp = (typeof va === 'number' && typeof vb === 'number')
+            ? (va === vb ? 0 : (va < vb ? -1 : 1)) : String(va).localeCompare(String(vb));
+          if (cmp === 0) return (istTsToEpoch(b.dataset.breakout) || 0) - (istTsToEpoch(a.dataset.breakout) || 0);
+          return sortAsc ? cmp : -cmp;
+        }});
+        rows.sort(function(a, b) {{
+          var va = cellSortVal(a, sortCol), vb = cellSortVal(b, sortCol);
+          if (va === -Infinity && vb !== -Infinity) return 1;
+          if (vb === -Infinity && va !== -Infinity) return -1;
+          return 0;
+        }});
+        rows.forEach(function(tr) {{ tbody.appendChild(tr); }});
+      }});
+    }});
+  }});
+  applyFilters();
+}}
 function setLedgerSource(src) {{
   ledgerSrc = src;
   selBo = null; selKey = null; focusRange = null; lastOptSelection = null;
@@ -904,6 +1080,7 @@ function setLedgerSource(src) {{
   if (src === 'monitor') {{
     document.getElementById('pane-count').textContent = monitorCountText;
     document.getElementById('prem-line').textContent = basePrem;
+    applyFilters();
     return;
   }}
   if (telegramAlerts) {{ renderTelegramRows(telegramAlerts); return; }}
@@ -969,7 +1146,8 @@ function renderTelegramRows(d) {{
     var rowKey = escHtml((a.symbol || '') + '|' + (a.tf || '1m') + '|' + (a.kind || '') + '|' + dec);
     out += '<tr class="' + (isPos ? ('card ' + (live ? 'is-live' : 'is-closed')) : 'card is-closed') + '" '
       + 'data-symbol="' + sym + '" data-tf="' + tf + '" data-kind="' + escHtml(a.kind || '') + '" '
-      + 'data-key="' + rowKey + '" data-breakout="' + dec + '" data-label="' + escHtml(label) + '" '
+      + 'data-key="' + rowKey + '" data-breakout="' + dec + '" data-status="'
+      + (st === 'LIVE' || st === 'CLOSED' ? st : 'WATCH') + '" data-label="' + escHtml(label) + '" '
       + attrs + ' title="alert ' + escHtml(a.alert_label_ist || a.alert_ts_ist || 'n/a') + '" '
       + 'onclick="selectTelegramRow(\\'' + sym + '\\',\\'' + tf + '\\',\\'' + escHtml(a.kind || '') + '\\',\\'' + dec + '\\',this)">'
       + '<td class="c">' + badge + '</td>'
@@ -991,6 +1169,7 @@ function renderTelegramRows(d) {{
       + '<td class="n">' + (isPos ? rs0(p.ltp_net_rs) : '—') + '</td></tr>';
   }});
   document.getElementById('telegram-rows').innerHTML = out;
+  applyFilters();
 }}
 function selectRow(sym, tf, kind, bo, el) {{
   var d = el.dataset, isWatch = !d.option;
@@ -1190,7 +1369,7 @@ function loadOptionChart(sym, option, prem, focusOverride) {{
     if (optMode !== mode) {{ resetOptChart(); optMode = mode; }}
     if (!optChart) {{
       optChart = LightweightCharts.createChart('lc-option', {{
-        autoSize: false, width: document.getElementById('lc-option').clientWidth || 800, height: 160,
+        autoSize: true,
         layout: {{ background: {{ color: '#0b0e14' }}, textColor: '#9ba3af', fontFamily: 'system-ui, sans-serif', fontSize: 12 }},
         grid: {{ vertLines: {{ color: '#1e232c' }}, horzLines: {{ color: '#1e232c' }} }},
         rightPriceScale: {{ borderColor: '#2c313b' }},
@@ -1284,6 +1463,7 @@ function loadSym(sym, boOverride, keyOverride, afterFocus) {{
     if (afterFocus) afterFocus(focusRange);
   }}).catch(() => {{ if (req === symRequestSeq) chart.timeScale().fitContent(); }});
 }}
+applyFilters();
 loadSym(defaultSym);
 </script></body></html>''', encoding='utf-8')
 

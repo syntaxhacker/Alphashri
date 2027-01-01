@@ -364,7 +364,7 @@ def test_html_and_live_data_export_1to2_and_1m_5m_toggle(workdir, frame, monkeyp
     _run_once()
 
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
-    assert '<th class="n">Target (1R)</th>' in html
+    assert 'data-sort="target"' in html
     assert "onclick=\"setTf('1m')\"" in html and "onclick=\"setTf('5m')\"" in html
     assert '<span id="tf-label">5m</span>' in html
     assert '0.5R' not in html and '1.5R' not in html
@@ -440,8 +440,8 @@ def test_accounting_margin_costs_gross_net_roi_and_html_columns(workdir, frame, 
     assert prem['real_net_rs'] == round(prem['gross_rs'] - prem['costs_rs'], 1)
     assert prem['roi_pct'] == round(prem['real_net_rs'] / prem['margin_used_rs'] * 100, 2)
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
-    for col in ('Margin ₹', 'Costs ₹', 'Gross ₹', 'Net ₹', 'ROI %', '<th class="n">R</th>'):
-        assert col in html
+    for col in ('Margin ₹', 'Costs ₹', 'Gross ₹', 'Net ₹', 'ROI %', 'R'):
+        assert f'data-label="{col}"' in html
     assert 'REAL NET ' in html and ' · MARGIN ₹' in html and ' · COSTS ₹' in html
     assert f'{prem["roi_pct"]:+.2f}%' in html
 
@@ -501,7 +501,7 @@ def test_backfilled_signals_have_no_future_dated_premium(workdir, frame, monkeyp
     assert 'realized_pts' in s and 'exit_reason' in s and 'r_mult' in s
     assert all(mod.premium_is_causal(x) for x in saved['signals'])
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
-    assert '<th class="n">V3 LTP ₹</th>' in html
+    assert 'data-label="V3 LTP ₹"' in html
 
 
 def test_telegram_alerts_toggle_and_export(workdir, frame, monkeypatch):
@@ -684,7 +684,7 @@ def test_closed_trade_v3_ltp_realization_and_html_column(workdir, frame):
 
     mod.render_html([s], {'feed': 'upstox (live)'}, {})
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
-    assert '<th class="n">V3 LTP ₹</th>' in html
+    assert 'data-label="V3 LTP ₹"' in html
     assert 'data-ltp-net=' in html and 'upstox_v3_option_ohlc' in html
     assert f'{p["ltp_net_rs"]:+,.0f}' in html
 
@@ -893,3 +893,47 @@ def test_row_click_signature_matches_onclick_and_full_timestamps(workdir, frame,
     assert html.count('tickMarkFormatter:') == 2
     assert html.count("timeZone: 'Asia/Kolkata'") >= 4
     assert html.count("+ ' IST'") >= 4
+
+
+def test_dense_sortable_ledger_and_equal_auto_size_chart_panes(workdir, frame, monkeypatch):
+    _install(monkeypatch, frame, {'NIFTY': {'1m': [{'kind': 'W'}]}}, {'NIFTY': {}})
+    _run_once()
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert 'table.ledger td{padding:4px 8px;line-height:1.25' in html
+    assert 'table.ledger thead th{position:sticky;top:0;z-index:2;background:#13161c;color:#9ba3af;font-weight:600;font-size:12px;text-align:left;padding:5px 8px' in html
+    assert 'tr.group td{background:#13161c;color:#9ba3af;font-weight:600;letter-spacing:.4px;padding:5px 8px' in html
+    assert '.badge{display:inline-block;font-size:12px;font-weight:600;line-height:14px;padding:0 5px' in html
+    assert 'function sortLedger(col)' in html and 'function cellSortVal(row, col)' in html
+    headers = re.findall(r'<th\s[^>]*>', html)
+    assert len(headers) == 17
+    assert all('data-sort="' in h and "onclick=\"sortLedger('" in h for h in headers)
+    assert '#lc-chart{flex:1 1 0;min-height:0;width:100%}' in html
+    assert '#lc-option{flex:1 1 0;min-height:0;width:100%}' in html
+    assert html.count('autoSize: true') == 2
+    assert 'autoSize: false' not in html
+    assert 'height: 160' not in html
+
+
+def test_ledger_tf_symbol_status_filter_controls_and_logic(workdir, frame, monkeypatch):
+    _install(monkeypatch, frame, {}, {})
+    _run_once()
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert 'id="filter-bar"' in html and 'id="filter-count"' in html
+    for fid in ('tf-filter', 'sym-filter', 'status-filter'):
+        assert f'<select id="{fid}" onchange="applyFilters()">' in html
+    assert '<option value="ALL">TF ALL</option>' in html
+    for tf in ('1m', '5m', '15m', '30m'):
+        assert f'<option value="{tf}">TF {tf}</option>' in html
+    for sym in ('NIFTY', 'SENSEX'):
+        assert f'<option value="{sym}">' in html
+    for st in ('LIVE', 'CLOSED', 'WATCH'):
+        assert f'<option value="{st}">' in html
+    assert 'function applyFilters()' in html and 'function rowMatchesFilter(tr, tf, sym, st)' in html
+    assert "shown + ' of ' + total + ' trades'" in html
+    tfoot = re.search(r'<tfoot>(.*?)</tfoot>', html, re.S)
+    assert tfoot is not None
+    assert len(re.findall(r'<td[^>]*>', tfoot.group(1))) == 17
+    for tid in ('total-count', 'tot-pts', 'tot-r', 'tot-margin', 'tot-costs',
+                'tot-gross', 'tot-net', 'tot-roi', 'tot-ltp'):
+        assert f'id="{tid}"' in html
+    assert 'function updateTotals()' in html and 'updateTotals();' in html
