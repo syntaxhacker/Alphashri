@@ -964,10 +964,10 @@ def test_multi_tf_resample_and_5m_pre_alert(engine, workdir, monkeypatch):
         {"open": c5, "high": [25142.0] * 22, "low": [25138.0] * 22,
          "close": c5, "volume": [1000.0] * 22}, index=idx5,
     )
-    f5.iloc[10, f5.columns.get_loc("high")] = 25150.50
-    f5.iloc[12, f5.columns.get_loc("low")] = 25132.90
-    f5.iloc[16, f5.columns.get_loc("high")] = 25147.85
-    f5.iloc[19, f5.columns.get_loc("low")] = 25134.00
+    f5.iloc[15, f5.columns.get_loc("high")] = 25150.50  # L (10m before B1)
+    f5.iloc[17, f5.columns.get_loc("low")] = 25132.90    # B1
+    f5.iloc[18, f5.columns.get_loc("high")] = 25147.85   # P neckline
+    f5.iloc[20, f5.columns.get_loc("low")] = 25134.00    # B2 (15 min span)
     eng._frames_by_tf["5m"]["NIFTY"] = f5
     send = MagicMock(return_value=True)
     monkeypatch.setattr(wm.telegram_chart, "send_for_row", send)
