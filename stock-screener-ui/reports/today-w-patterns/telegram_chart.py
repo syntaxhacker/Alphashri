@@ -409,6 +409,8 @@ def send_for_row(
     out_dir: Path | None = None,
     *,
     wait: bool = False,
+    reply_to_message_id: Any = None,
+    on_message_id: Any = None,
 ) -> bool:
     """Render a causal W/M chart for ``row`` and send it as a Telegram photo."""
     from trading import telegram_notifier as notifier
@@ -437,6 +439,8 @@ def send_for_row(
             caption,
             cooldown_key=f"wm_chart_{symbol}_{tf}_{kind}_{decision_ts}",
             wait=wait,
+            reply_to_message_id=reply_to_message_id,
+            on_message_id=on_message_id,
         ))
     except Exception as exc:
         logger.warning("telegram_chart: chart send failed (%s)", type(exc).__name__)
