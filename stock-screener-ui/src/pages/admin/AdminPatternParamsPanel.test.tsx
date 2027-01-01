@@ -555,4 +555,87 @@ describe("AdminPatternParamsPanel", () => {
       expect.objectContaining({ symbol: "NIFTY", source: "telegram" }),
     );
   });
+
+  it("telegram data source sends source: telegram for SENSEX", async () => {
+    renderPanel();
+    await waitForLoaded();
+
+    const symbolInput = screen.getByTestId("admin-params-symbol") as HTMLInputElement;
+    fireEvent.focus(symbolInput);
+    fireEvent.input(symbolInput, { target: { value: "SENSEX" } });
+    fireEvent.keyDown(symbolInput, { key: "Enter" });
+    await waitFor(() => expect(screen.getByTestId("admin-params-symbol")).toHaveValue("SENSEX"));
+
+    const sourceSelect = within(screen.getByTestId("admin-params-source")).getByRole("combobox") as HTMLSelectElement;
+    sourceSelect.value = "telegram";
+    fireEvent.change(sourceSelect);
+    fireEvent.input(sourceSelect);
+    mockFetchWithAuth.mockClear();
+    fireEvent.click(screen.getByTestId("admin-params-preview"));
+
+    await waitFor(() =>
+      expect(mockFetchWithAuth).toHaveBeenCalledWith(
+        expect.stringContaining("/api/admin/pattern-params/preview"),
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+    const postCall = mockFetchWithAuth.mock.calls.find(
+      ([url, opts]) => String(url).endsWith("/pattern-params/preview") && opts.method === "POST",
+    );
+    expect(bodyOf(postCall!)).toEqual(
+      expect.objectContaining({ symbol: "SENSEX", source: "telegram" }),
+    );
+  });
+
+  it("reset to defaults is enabled for server-only overrides without local edits", async () => {
+    mockFetchWithAuth.mockImplementation((url: string, opts: any = {}) =>
+      String(url).endsWith("/pattern-params") && String(opts.method ?? "GET").toUpperCase() === "GET"
+        ? Promise.resolve(jsonResponse({ catalog, overrides: { double_top: { lookback: 50 } } }))
+        : adminFetchImpl(url, opts),
+    );
+    renderPanel();
+    await waitForLoaded();
+
+    expect(screen.getByTestId("admin-params-controls")).toHaveTextContent(/0 edit\(s\) pending/);
+    const reset = screen.getByTestId("admin-params-reset");
+    await waitFor(() => expect(reset).toBeEnabled());
+    fireEvent.click(reset);
+    await waitFor(() =>
+      expect(mockFetchWithAuth).toHaveBeenCalledWith(
+        expect.stringContaining("/api/admin/pattern-params"),
+        expect.objectContaining({ method: "DELETE" }),
+      ),
+    );
+  });
+
+  it("numeric inputs and range sliders have accessible labels", async () => {
+    renderPanel();
+    await waitForLoaded();
+
+    const input = within(screen.getByTestId("admin-params-param-input-double_top-lookback")).getByRole("spinbutton");
+    expect(input).toHaveAttribute("aria-label", "Lookback value");
+    expect(screen.getByTestId("admin-params-param-slider-double_top-lookback"))
+      .toHaveAttribute("aria-label", "Lookback slider");
+
+    const scroll = screen.getByTestId("admin-params-scroll");
+    expect(scroll).toHaveAttribute("role", "region");
+    expect(scroll).toHaveAttribute("aria-label", "Pattern parameters");
+    expect(scroll).toHaveAttribute("tabindex", "0");
+  });
+
+  it("non-finite hit price renders an em dash instead of NaN", async () => {
+    previewResponse = {
+      count: 1,
+      hits: [{ symbol: "NIFTY", time: "2026-01-01T10:00:00Z", price: Number.NaN }],
+      params_used: {},
+      source: "backtest",
+    };
+    renderPanel();
+    await waitForLoaded();
+    fireEvent.click(screen.getByTestId("admin-params-preview"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("admin-params-hit-price-0")).toHaveTextContent("—"),
+    );
+  });
 });

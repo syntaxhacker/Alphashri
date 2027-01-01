@@ -633,7 +633,7 @@ export function AdminPatternParamsPanel() {
 
       {/* Pattern parameters */}
       <Box
-        ref={paramsScrollEl}
+        ref={(el: HTMLDivElement) => { paramsScrollEl = el; }}
         role="region"
         aria-label="Pattern parameters"
         tabIndex={0}
