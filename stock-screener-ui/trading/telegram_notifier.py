@@ -12,7 +12,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 import requests
 from rich.console import Console
@@ -200,11 +200,15 @@ def send_chart_photo(
     chat_id: Optional[str] = None,
     *,
     wait: bool = False,
+    reply_to_message_id: Optional[int] = None,
+    on_message_id: Optional[Callable[[int], None]] = None,
 ) -> bool:
     """Dispatch a PNG chart with a Markdown caption via Telegram sendPhoto.
 
     Non-blocking by default; ``wait=True`` posts inline so latency-critical
     callers can record true delivery time and avoid thread-pool queueing.
+    ``reply_to_message_id`` threads a confirmation under its PRE watch;
+    ``on_message_id`` receives the delivered Telegram message_id for storage.
     The bot token is assembled inside the worker so a patched ``_BOT_TOKEN``
     is honoured and never logged.
     """
@@ -257,18 +261,28 @@ def send_chart_photo(
         try:
             url = f"https://api.telegram.org/bot{_BOT_TOKEN}/sendPhoto"
             with path.open("rb") as fh:
+                data = {
+                    "chat_id": target_chat_id,
+                    "caption": safe_caption,
+                    "parse_mode": "Markdown",
+                }
+                if reply_to_message_id is not None:
+                    data["reply_to_message_id"] = int(reply_to_message_id)
                 resp = requests.post(
                     url,
-                    data={
-                        "chat_id": target_chat_id,
-                        "caption": safe_caption,
-                        "parse_mode": "Markdown",
-                    },
+                    data=data,
                     files={"photo": (path.name, fh, "image/png")},
                     timeout=8,
                 )
             if resp.status_code == 200:
                 console.print("[green]✅ Telegram photo sent[/green]")
+                if on_message_id is not None:
+                    try:
+                        mid = resp.json().get("result", {}).get("message_id")
+                        if isinstance(mid, int):
+                            on_message_id(mid)
+                    except Exception:
+                        pass
                 return True
             console.print(
                 f"[yellow]Telegram photo {resp.status_code}: "

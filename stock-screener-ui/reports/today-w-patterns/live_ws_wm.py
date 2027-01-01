@@ -98,6 +98,7 @@ ARTIFACT_ROOT = wm_artifact_root()
 SEEN_PATH = ARTIFACT_ROOT / "live_ws_wm_seen.json"
 ALERT_LEDGER_PATH = ARTIFACT_ROOT / "live_ws_wm_alerts.jsonl"
 CHART_OUT_DIR = ARTIFACT_ROOT / "ws_charts"
+PRE_MSG_PATH = ARTIFACT_ROOT / "telegram_pre_messages.json"
 
 # Static NIFTY50 heavyweight rationale (NOT a contribution model): weights only
 # choose which NSE_EQ stocks to watch, from the repo's cached Tickertape
@@ -717,6 +718,12 @@ class WmWsEngine:
         self._keys: list[str] = []
         self._key_to_sym: dict[str, str] = {}
         self._seen: set[str] = set()
+        self._pre_msgs: dict[str, dict] = {}
+        try:
+            if PRE_MSG_PATH.is_file():
+                self._pre_msgs = json.loads(PRE_MSG_PATH.read_text()) or {}
+        except Exception:
+            self._pre_msgs = {}
         self._last_pre_ts: dict[str, datetime] = {}
         self._last_signal_ts: dict[str, datetime] = {}
         self._supervisor: WsSupervisor | None = None
@@ -1019,11 +1026,21 @@ class WmWsEngine:
             ),
         }
         caption = format_signal_alert(sig)
+        ref_id, ref_when = self._pre_ref_for(sym, tf, rec.kind, datetime.now(IST))
+        if ref_id is not None and ref_when:
+            parts = ref_when.split(", ")[-1].split()
+            ref_short = f"{parts[0][:5]} {' '.join(parts[1:])}" if parts else ref_when
+            lines = caption.split("\n")
+            pos = next((i for i, ln in enumerate(lines) if ln.startswith("────")),
+                       len(lines) - 1)
+            lines.insert(pos, f"↳ Ref PRE {ref_short}")
+            caption = "\n".join(lines)
         bt = pd.Timestamp(sig["t_breakout"]).strftime("%Y%m%d%H%M")
         cooldown_key = f"wm_ws_{badge.lower()}_{sym}_{tf}_{rec.kind}_{bt}"
         try:
             ok = telegram_chart.send_for_row(
-                row, frame, caption, out_dir=self._chart_out_dir, wait=True
+                row, frame, caption, out_dir=self._chart_out_dir, wait=True,
+                reply_to_message_id=ref_id,
             )
         except Exception as exc:
             logger.warning("chart send failed for %s %s (%s)", sym, badge, _safe_err(exc))
@@ -1054,6 +1071,38 @@ class WmWsEngine:
         logger.info("W/M alert %s %s %s %s · %s · %s", badge, sym, TF, rec.kind,
                     tier(rec), t_breakout)
         return True
+
+    def _store_pre_msg(self, key: str, message_id: int, neck: float) -> None:
+        """Persist PRE Telegram message_id so later signals can reply to it."""
+        self._pre_msgs[key] = {"message_id": int(message_id),
+                               "ts_ist": _ist_human(datetime.now(IST)),
+                               "neck": float(neck)}
+        try:
+            PRE_MSG_PATH.parent.mkdir(parents=True, exist_ok=True)
+            PRE_MSG_PATH.write_text(json.dumps(self._pre_msgs, indent=2))
+        except Exception as exc:
+            logger.warning("PRE message-id store failed (%s)", _safe_err(exc))
+
+    def _pre_ref_for(
+        self, sym: str, tf: str, kind: str, ts_ist: datetime,
+    ) -> tuple[int | None, str | None]:
+        """Recent PRE watch for the same symbol/TF/kind (within 2 hours)."""
+        prefix = f"PRE|{sym}|{tf}|{kind}|"
+        cands = [(k, v) for k, v in self._pre_msgs.items()
+                 if k.startswith(prefix) and isinstance(v, dict)
+                 and isinstance(v.get("message_id"), int)]
+        if not cands:
+            return None, None
+        newest = max(cands, key=lambda kv: str(kv[0]))
+        when = str(newest[1].get("ts_ist") or "")
+        if when:
+            try:
+                age = (ts_ist - pd.Timestamp(when.replace(" IST", ""), tz=IST)).total_seconds()
+                if age < 0 or age > 7200:
+                    return None, None
+            except Exception:
+                pass
+        return int(newest[1]["message_id"]), when
 
     def _append_ledger(self, record: dict[str, Any]) -> None:
         """Append one durable JSON line per dispatched alert (never credentials)."""
@@ -1119,9 +1168,15 @@ class WmWsEngine:
         }
         caption = format_pre_alert(pre, sym, tf=tf)
         cooldown_key = f"wm_ws_pre_{sym}_{tf}_{pre.kind}_{b1_iso[:16].replace(':', '')}"
+        pre_key = f"PRE|{sym}|{tf}|{pre.kind}|{b1_iso}"
+
+        def _save_pre_mid(mid: int) -> None:
+            self._store_pre_msg(pre_key, mid, pre.p)
+
         try:
             ok = telegram_chart.send_for_row(
-                row, frame, caption, out_dir=self._chart_out_dir, wait=True
+                row, frame, caption, out_dir=self._chart_out_dir, wait=True,
+                on_message_id=_save_pre_mid,
             )
         except Exception as exc:
             logger.warning("PRE chart send failed for %s (%s)", sym, _safe_err(exc))

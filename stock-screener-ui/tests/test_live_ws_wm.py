@@ -996,3 +996,24 @@ def test_shape_from_rec_pins_caption_neckline_to_drawn_p():
     assert abs(shape["l_y"] - shape["b1_y"]) <= 3.0 * float(rec.depth) + 1e-9
 
 
+def test_pre_message_id_threading(engine, workdir, monkeypatch):
+    """PRE message_ids are stored and confirmed alerts reply to the latest PRE."""
+    monkeypatch.setattr(wm, "PRE_MSG_PATH", workdir / "pre_msgs.json")
+    engine._pre_msgs = {}
+    engine._store_pre_msg("PRE|NIFTY|1m|W|2026-12-31T13:33:00+05:30", 4242, 25147.85)
+    assert wm.PRE_MSG_PATH.is_file()
+    mid, when = engine._pre_ref_for("NIFTY", "1m", "W", datetime.now(wm.IST))
+    assert mid == 4242 and when
+
+    assert engine._pre_ref_for("NIFTY", "15m", "W", datetime.now(wm.IST)) == (None, None)
+
+    send = MagicMock(return_value=True)
+    monkeypatch.setattr(wm.telegram_chart, "send_for_row", send)
+    frame = completed_frame()
+    rec = fake_rec(frame)
+    assert engine._candidate("NIFTY", rec, frame, 25146.55, "FORMING",
+                             len(frame) - 1, 25140.0)
+    assert send.call_args.kwargs["reply_to_message_id"] == 4242
+    assert "↳ Ref PRE" in send.call_args.args[2]
+
+
