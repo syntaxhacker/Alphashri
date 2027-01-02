@@ -146,6 +146,50 @@ class TestOperationQuality:
         )
         assert not duplicates, f"Duplicate operationId values: {duplicates[:20]}"
 
+    def test_admin_pattern_params_are_registered_once(self):
+        import warnings
+
+        from fastapi.testclient import TestClient
+
+        from api_server_fastapi import app
+
+        app.openapi_schema = None
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            response = TestClient(app).get("/openapi.json")
+
+        assert response.status_code == 200, response.text
+        schema = response.json()
+        root = "/api/admin/pattern-params"
+        expected_operations = {
+            (root, "get"): "get_pattern_params_api_admin_pattern_params_get",
+            (root, "put"): "put_pattern_params_api_admin_pattern_params_put",
+            (root, "delete"): "delete_pattern_params_api_admin_pattern_params_delete",
+            (f"{root}/meta", "get"): "get_pattern_params_meta_api_admin_pattern_params_meta_get",
+            (f"{root}/telegram-alerts", "get"): "get_telegram_alerts_api_admin_pattern_params_telegram_alerts_get",
+            (f"{root}/preview", "post"): "preview_pattern_params_api_admin_pattern_params_preview_post",
+        }
+        actual_operations = {
+            (path, method): operation.get("operationId")
+            for path, method, operation in _iter_operations(schema)
+            if path == root or path.startswith(f"{root}/")
+        }
+        assert actual_operations == expected_operations
+        operation_ids = list(actual_operations.values())
+        assert len(operation_ids) == 6
+        assert len(set(operation_ids)) == len(operation_ids)
+
+        duplicate_warnings = [
+            str(warning.message)
+            for warning in caught
+            if "Duplicate Operation ID" in str(warning.message)
+            and "api/admin_pattern_params.py" in str(warning.message)
+        ]
+        assert not duplicate_warnings, (
+            "Fresh OpenAPI generation emitted duplicate admin pattern-params "
+            f"operation IDs:\n{chr(10).join(duplicate_warnings)}"
+        )
+
 
 class TestSecurityScheme:
     """The shared bearer-token dependency must stay wired into the schema."""

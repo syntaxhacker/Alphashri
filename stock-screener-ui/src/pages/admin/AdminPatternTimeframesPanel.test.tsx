@@ -128,6 +128,26 @@ describe("AdminPatternTimeframesPanel", () => {
     expect(screen.queryByText("3M")).toBeNull();
   });
 
+  it("keeps a custom 25h timeframe exact in formatDuration and its row", async () => {
+    const custom25h = timeframe({
+      id: "25h",
+      label: "25h",
+      minutes: 1500,
+      native: false,
+      source_tf: "1h",
+      sort_order: 4,
+      custom: true,
+    });
+    fetchMock.mockResolvedValueOnce([...BUILTIN_FIXTURES, custom25h]);
+    renderPanel();
+
+    const row = await screen.findByTestId("admin-tf-row-25h");
+    expect(within(row).getByTestId("admin-tf-label-25h")).toHaveTextContent("25h");
+    expect(formatDuration(1500)).toBe("25 h");
+    expect(within(row).getByText("25 h")).toBeInTheDocument();
+    expect(within(row).queryByText("1.0 D")).not.toBeInTheDocument();
+  });
+
   it("shows the enabled/total summary and the default-off note", async () => {
     renderPanel();
 
@@ -194,6 +214,9 @@ describe("AdminPatternTimeframesPanel", () => {
 
     expect(await screen.findByText("No timeframes configured")).toBeInTheDocument();
     expect(screen.getByTestId("admin-tf-summary")).toHaveTextContent("0 enabled / 0 total");
+    const table = screen.getByTestId("admin-pattern-timeframes");
+    expect(table.closest(".paper-tanstack-container")).toBeNull();
+    expect(screen.getByTestId("admin-tf-table-region")).not.toHaveClass("flex-1");
   });
 
   it("renders the compact add row with the format hint", async () => {
@@ -318,5 +341,78 @@ describe("AdminPatternTimeframesPanel", () => {
 
     expect(await screen.findByTestId("admin-tf-error")).toHaveTextContent("cannot delete");
     expect(screen.getByTestId("admin-tf-row-45m")).toBeInTheDocument();
+  });
+
+  it("does not present a failed timeframe load as an empty configuration", async () => {
+    fetchMock.mockRejectedValueOnce(new Error("admin unavailable"));
+    renderPanel();
+
+    expect(await screen.findByTestId("admin-tf-load-error")).toHaveTextContent("admin unavailable");
+    expect(screen.queryByText("No timeframes configured")).not.toBeInTheDocument();
+    expect(screen.getByTestId("admin-tf-summary")).toHaveTextContent("— enabled / — total · — resampled");
+  });
+
+  it("retries a failed timeframe load", async () => {
+    let failLoad = true;
+    fetchMock.mockImplementation(() => {
+      if (failLoad) {
+        failLoad = false;
+        return Promise.reject(new Error("admin unavailable"));
+      }
+      return Promise.resolve(FIXTURES);
+    });
+    renderPanel();
+    await screen.findByTestId("admin-tf-load-error");
+
+    fireEvent.click(screen.getByTestId("admin-tf-retry"));
+    expect(await screen.findByTestId("admin-tf-row-1m")).toBeInTheDocument();
+    expect(screen.queryByTestId("admin-tf-load-error")).not.toBeInTheDocument();
+  });
+
+  it("serializes mutations while a timeframe toggle is in flight", async () => {
+    let resolvePatch!: (row: AdminPatternTimeframe) => void;
+    patchMock.mockImplementationOnce(
+      () => new Promise<AdminPatternTimeframe>((resolve) => { resolvePatch = resolve; }),
+    );
+    renderPanel();
+    const toggle = await screen.findByTestId("admin-tf-toggle-3m");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
+
+    expect(screen.getByTestId("admin-tf-toggle-1m")).toBeDisabled();
+    expect(screen.getByTestId("admin-tf-delete-45m")).toBeDisabled();
+    expect(amountInput()).toBeDisabled();
+    expect(screen.getByTestId("admin-tf-add")).toBeDisabled();
+
+    resolvePatch({ ...FIXTURES[1]!, enabled: true });
+    await waitFor(() => expect(screen.getByTestId("admin-tf-toggle-1m")).toBeEnabled());
+  });
+
+  it("reserves enough width for a multi-digit timeframe amount", async () => {
+    renderPanel();
+    await screen.findByTestId("admin-pattern-timeframes");
+    fireEvent.input(amountInput(), { target: { value: "45" } });
+
+    const wrapper = screen.getByTestId("admin-tf-amount");
+    const contentWidth = Number.parseFloat(wrapper.style.width) - 74;
+    expect(contentWidth).toBeGreaterThanOrEqual(24);
+    expect(wrapper).toHaveClass("shrink-0");
+  });
+
+  it("gives all 13 timeframe switches timeframe-specific accessible names", async () => {
+    fetchMock.mockResolvedValue(Array.from({ length: 13 }, (_, index) =>
+      timeframe({
+        id: `${index + 1}m`,
+        label: `${index + 1}m`,
+        minutes: index + 1,
+        sort_order: index,
+      }),
+    ));
+    renderPanel();
+    await screen.findByTestId("admin-pattern-timeframes");
+
+    for (let index = 1; index <= 13; index += 1) {
+      expect(screen.getByRole("switch", { name: `${index}m` })).toBeInTheDocument();
+    }
   });
 });

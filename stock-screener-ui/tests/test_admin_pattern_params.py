@@ -525,3 +525,116 @@ def test_telegram_alerts_endpoint(admin_client, monkeypatch):
         assert data["hits"][0]["symbol"] == symbol
         assert data["hits"][0]["source"] == "telegram"
     assert admin_client.get("/api/admin/pattern-params/telegram-alerts?symbol=RELIANCE").status_code == 400
+
+
+def test_preview_naive_as_of_uses_one_aware_instant_end_to_end(admin_client, monkeypatch):
+    """A naive cutoff must have one aware meaning at the fetch and filter boundaries."""
+    from contextlib import nullcontext
+    import api.admin_pattern_params as mod
+
+    naive = "2026-12-31T12:00:00"
+    fetched_as_of = []
+
+    def fake_fetch(symbol, as_of=None):
+        fetched_as_of.append(as_of)
+        return _synthetic_preview_candles(symbol), "unit-test-fixture"
+
+    monkeypatch.setattr(mod, "_fetch_1m_candles", fake_fetch)
+    monkeypatch.setattr(mod, "_detect_preview", lambda *args, **kwargs: [])
+    monkeypatch.setattr(mod, "_apply_overrides", lambda *args, **kwargs: nullcontext())
+
+    def preview(as_of):
+        return admin_client.post("/api/admin/pattern-params/preview", json={
+            "symbol": "NIFTY", "timeframe": "1m", "pattern_key": "wm_structure",
+            "overrides": {}, "as_of": as_of,
+        })
+
+    naive_response = preview(naive)
+    assert naive_response.status_code == 200, naive_response.text
+    assert len(fetched_as_of) == 1
+    canonical_value = fetched_as_of[0]
+    assert isinstance(canonical_value, str)
+    canonical_timestamp = pd.Timestamp(canonical_value)
+    assert canonical_timestamp.tzinfo is not None, canonical_value
+
+    # Replaying the fetch boundary's aware value must produce the same causal response.
+    explicit_response = preview(canonical_timestamp.isoformat())
+    assert explicit_response.status_code == 200, explicit_response.text
+    assert len(fetched_as_of) == 2
+    for value in fetched_as_of:
+        timestamp = pd.Timestamp(value)
+        assert timestamp.tzinfo is not None, value
+        assert timestamp == canonical_timestamp
+    assert naive_response.json() == explicit_response.json()
+
+
+def test_preview_explicit_cutoff_excludes_future_hit_shape_and_levels(admin_client, monkeypatch):
+    """A detector cannot reintroduce context later than the requested causal prefix."""
+    from contextlib import nullcontext
+    import api.admin_pattern_params as mod
+
+    dates = pd.date_range("2026-12-31 09:15", periods=3, freq="1min", tz="Asia/Kolkata")
+    frame = pd.DataFrame({
+        "open": [100.0, 101.0, 102.0],
+        "high": [101.0, 102.0, 103.0],
+        "low": [99.0, 100.0, 101.0],
+        "close": [100.5, 101.5, 102.5],
+        "volume": [1000.0, 1000.0, 1000.0],
+    }, index=dates)
+    future_hit = {
+        "symbol": "NIFTY",
+        "time": "2026-12-31T09:17:00+05:30",
+        "price": 101.5,
+        "kind": "W",
+        "i1": 0,
+        "i2": 0,
+        "ip": 1,
+        "breakout": 1,
+        "neckline": 101.0,
+        "depth": 2.0,
+    }
+    monkeypatch.setattr(mod, "_fetch_1m_candles", lambda symbol, as_of=None: (frame, "unit-test"))
+    monkeypatch.setattr(mod, "_detect_preview", lambda *args, **kwargs: [future_hit])
+    monkeypatch.setattr(mod, "_apply_overrides", lambda *args, **kwargs: nullcontext())
+
+    resp = admin_client.post("/api/admin/pattern-params/preview", json={
+        "symbol": "NIFTY", "timeframe": "1m", "pattern_key": "wm_structure",
+        "overrides": {}, "as_of": "2026-12-31T09:16:00+05:30",
+    })
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    cutoff = pd.Timestamp("2026-12-31T09:16:00+05:30")
+    assert all(pd.Timestamp(candle["t"]) <= cutoff for candle in data["candles"])
+    assert data["count"] == 0
+    assert data["hits"] == []
+    assert data["shape"] is None
+    assert data["levels"] == []
+
+
+@pytest.mark.parametrize("pattern_key", ["reversal", "not_a_pattern"])
+def test_preview_telegram_rejects_unrelated_pattern_before_loading_alerts(
+    admin_client, monkeypatch, pattern_key
+):
+    """Telegram is a W/M alert source, not a bypass around pattern resolution."""
+    import api.admin_pattern_params as mod
+
+    adapter_calls = []
+
+    class FakeAdapter:
+        def load_telegram_alerts(self, *args, **kwargs):
+            adapter_calls.append((args, kwargs))
+            return []
+
+        def to_preview_hits(self, rows):
+            return []
+
+    monkeypatch.setattr(mod, "_load_telegram_wm_adapter", lambda: FakeAdapter())
+    resp = admin_client.post("/api/admin/pattern-params/preview", json={
+        "symbol": "NIFTY", "timeframe": "1m", "pattern_key": pattern_key,
+        "source": "telegram",
+    })
+
+    assert resp.status_code in (400, 422), resp.text
+    detail = str(resp.json().get("detail", "")).lower()
+    assert any(token in detail for token in ("pattern", "telegram", "w/m", "wm_structure"))
+    assert adapter_calls == []

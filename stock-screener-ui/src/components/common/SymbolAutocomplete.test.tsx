@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, test, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 
 const searchSymbols = vi.fn();
 vi.mock("@/api/symbols", () => ({
@@ -12,6 +13,18 @@ import SymbolAutocomplete, { placeMenuBox, type BoxRect } from "./SymbolAutocomp
 
 const optionTexts = () =>
   screen.queryAllByRole("option").map((o) => o.textContent ?? "");
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const settle = (promise: Promise<unknown>) => promise.catch(() => undefined);
 
 beforeEach(() => {
   searchSymbols.mockReset();
@@ -151,6 +164,170 @@ describe("SymbolAutocomplete", () => {
 });
 
 const listbox = () => document.querySelector<HTMLElement>('[data-part="symbol-autocomplete-list"]');
+
+describe("SymbolAutocomplete — async request identity", () => {
+  test("a delayed SENSEX response cannot replace current RELIANCE results", async () => {
+    const sensex = deferred<Array<{ symbol: string; name: string }>>();
+    const reliance = deferred<Array<{ symbol: string; name: string }>>();
+    searchSymbols.mockImplementation((query: string) =>
+      query === "SENSEX" ? sensex.promise : reliance.promise,
+    );
+    render(() => <SymbolAutocomplete value="" onChange={vi.fn()} />);
+    const input = screen.getByLabelText("Symbol");
+
+    await fireEvent.input(input, { target: { value: "SENSEX" } });
+    await waitFor(() => expect(searchSymbols).toHaveBeenCalledWith("SENSEX", 10));
+    await fireEvent.input(input, { target: { value: "RELIANCE" } });
+    await waitFor(() => expect(searchSymbols).toHaveBeenCalledWith("RELIANCE", 10));
+
+    reliance.resolve([{ symbol: "RELIANCE", name: "Reliance Industries" }]);
+    await settle(reliance.promise);
+    await screen.findByRole("option", { name: /RELIANCE/ });
+
+    sensex.resolve([
+      { symbol: "SENSEXADD", name: "Sensex Add" },
+      { symbol: "SENSEXETF", name: "Sensex ETF" },
+    ]);
+    await settle(sensex.promise);
+
+    expect(input).toHaveValue("RELIANCE");
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    expect(screen.getByRole("option")).toHaveTextContent("RELIANCE");
+    expect(optionTexts().join(" ")).not.toContain("SENSEX");
+  });
+
+  test("a late response cannot reopen the list after pointer selection", async () => {
+    const pending = deferred<Array<{ symbol: string; name: string }>>();
+    searchSymbols.mockReturnValue(pending.promise);
+    const onChange = vi.fn();
+    render(() => (
+      <SymbolAutocomplete value="" onChange={onChange} extraOptions={["RELIANCE"]} />
+    ));
+    const input = screen.getByLabelText("Symbol");
+
+    await fireEvent.input(input, { target: { value: "RELI" } });
+    await waitFor(() => expect(searchSymbols).toHaveBeenCalledWith("RELI", 10));
+    await fireEvent.click(screen.getByRole("option", { name: "RELIANCE" }));
+    expect(onChange).toHaveBeenCalledWith("RELIANCE");
+    expect(listbox()).toBeNull();
+
+    pending.resolve([{ symbol: "RELIANCE", name: "Reliance Industries" }]);
+    await settle(pending.promise);
+
+    expect(listbox()).toBeNull();
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+  });
+
+  test("a late response cannot reopen the list after Escape", async () => {
+    const pending = deferred<Array<{ symbol: string; name: string }>>();
+    searchSymbols.mockReturnValue(pending.promise);
+    render(() => (
+      <SymbolAutocomplete value="" onChange={vi.fn()} extraOptions={["RELIANCE"]} />
+    ));
+    const input = screen.getByLabelText("Symbol");
+
+    await fireEvent.input(input, { target: { value: "RELI" } });
+    await waitFor(() => expect(searchSymbols).toHaveBeenCalledWith("RELI", 10));
+    await screen.findByRole("option", { name: "RELIANCE" });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(listbox()).toBeNull();
+
+    pending.resolve([{ symbol: "RELIANCE", name: "Reliance Industries" }]);
+    await settle(pending.promise);
+
+    expect(listbox()).toBeNull();
+    expect(input).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("a late response cannot reopen the list after Enter commits typed text", async () => {
+    const pending = deferred<Array<{ symbol: string; name: string }>>();
+    searchSymbols.mockReturnValue(pending.promise);
+    const onChange = vi.fn();
+    render(() => <SymbolAutocomplete value="" onChange={onChange} />);
+    const input = screen.getByLabelText("Symbol");
+
+    await fireEvent.input(input, { target: { value: "RELI" } });
+    await waitFor(() => expect(searchSymbols).toHaveBeenCalledWith("RELI", 10));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onChange).toHaveBeenCalledWith("RELI");
+    expect(listbox()).toBeNull();
+
+    pending.resolve([{ symbol: "RELIANCE", name: "Reliance Industries" }]);
+    await settle(pending.promise);
+
+    expect(listbox()).toBeNull();
+    expect(input).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("an external value reset invalidates an older pending response", async () => {
+    const pending = deferred<Array<{ symbol: string; name: string }>>();
+    searchSymbols.mockReturnValue(pending.promise);
+    const [value, setValue] = createSignal("");
+    render(() => <SymbolAutocomplete value={value()} onChange={vi.fn()} />);
+    const input = screen.getByLabelText("Symbol");
+
+    await fireEvent.input(input, { target: { value: "RELI" } });
+    await waitFor(() => expect(searchSymbols).toHaveBeenCalledWith("RELI", 10));
+    setValue("RELIANCE");
+    await waitFor(() => expect(input).toHaveValue("RELIANCE"));
+
+    pending.resolve([{ symbol: "RELIANCE", name: "Reliance Industries" }]);
+    await settle(pending.promise);
+
+    expect(listbox()).toBeNull();
+    expect(input).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("filters unrelated async results against the current trimmed query and preserves dedupe", async () => {
+    const pending = deferred<Array<{ symbol: string; name: string }>>();
+    searchSymbols.mockReturnValue(pending.promise);
+    render(() => (
+      <SymbolAutocomplete
+        value=""
+        onChange={vi.fn()}
+        extraOptions={["SENSEX", "RELIANCE"]}
+      />
+    ));
+
+    await fireEvent.input(screen.getByLabelText("Symbol"), { target: { value: "  reli  " } });
+    await waitFor(() => expect(searchSymbols).toHaveBeenCalledWith("reli", 10));
+    pending.resolve([
+      { symbol: "SENSEXADD", name: "Sensex Add" },
+      { symbol: "RELIANCE", name: "Reliance Industries" },
+      { symbol: "RELIANCE", name: "Reliance Industries duplicate" },
+    ]);
+    await settle(pending.promise);
+
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    expect(screen.getByRole("option")).toHaveTextContent("RELIANCE");
+    expect(optionTexts().join(" ")).not.toContain("SENSEX");
+  });
+
+  test("a stale error completion preserves current-query results", async () => {
+    const sensex = deferred<Array<{ symbol: string; name: string }>>();
+    const reliance = deferred<Array<{ symbol: string; name: string }>>();
+    searchSymbols.mockImplementation((query: string) =>
+      query === "SENSEX" ? sensex.promise : reliance.promise,
+    );
+    render(() => <SymbolAutocomplete value="" onChange={vi.fn()} />);
+    const input = screen.getByLabelText("Symbol");
+
+    await fireEvent.input(input, { target: { value: "SENSEX" } });
+    await waitFor(() => expect(searchSymbols).toHaveBeenCalledWith("SENSEX", 10));
+    await fireEvent.input(input, { target: { value: "RELIANCE" } });
+    await waitFor(() => expect(searchSymbols).toHaveBeenCalledWith("RELIANCE", 10));
+    reliance.resolve([{ symbol: "RELIANCE", name: "Reliance Industries" }]);
+    await settle(reliance.promise);
+    await screen.findByRole("option", { name: /RELIANCE/ });
+
+    sensex.reject(new Error("late Sensex failure"));
+    await settle(sensex.promise);
+
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    expect(screen.getByRole("option")).toHaveTextContent("RELIANCE");
+    expect(input).toHaveAttribute("aria-expanded", "true");
+  });
+});
 
 /**
  * Both consumers render the field inside an `overflow:hidden` band (the

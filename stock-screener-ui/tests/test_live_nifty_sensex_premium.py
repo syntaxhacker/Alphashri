@@ -4,8 +4,10 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
+import math
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -95,6 +97,111 @@ def _run_once():
         sys.argv = saved
 
 
+def _run_inline(html: str, workdir: Path, epilogue: str) -> dict:
+    """Execute the generated monitor script with a deterministic DOM/chart boundary."""
+    scripts = re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>', html, re.S)
+    assert scripts, 'generated HTML has no inline monitor script'
+    prefix = r'''
+var __elements = {}, __cards = [];
+function __el(id) {
+  if (__elements[id]) return __elements[id];
+  var classes = new Set();
+  var el = {id: id, value: id.slice(-7) === '-filter' ? 'ALL' : (id === 'date-picker' ? '2027-01-01' : ''),
+    textContent: '', innerHTML: '', style: {}, dataset: {}, disabled: false, attrs: {},
+    classList: {add: function(c) { classes.add(c); }, remove: function(c) { classes.delete(c); },
+      toggle: function(c, force) { if (force === undefined ? !classes.has(c) : force) classes.add(c); else classes.delete(c); },
+      contains: function(c) { return classes.has(c); }},
+    setAttribute: function(k, v) { this.attrs[k] = String(v); },
+    getAttribute: function(k) { return this.attrs[k] == null ? null : this.attrs[k]; },
+    focus: function() { document.activeElement = this; }};
+  __elements[id] = el;
+  return el;
+}
+globalThis.document = {
+  activeElement: null,
+  getElementById: function(id) { return __el(id); },
+  querySelectorAll: function(sel) { return sel === '.card' ? __cards : []; },
+  querySelector: function() { return null; },
+  contains: function(el) { return !!el; }
+};
+globalThis.fetch = function() { return new Promise(function() {}); };
+globalThis.__canvasCalls = [];
+globalThis.CanvasRenderingContext2D = function() {};
+CanvasRenderingContext2D.prototype.fillText = function(text) {
+  globalThis.__canvasCalls.push({op: 'fill', text: String(text), strokeStyle: this.strokeStyle,
+    lineWidth: this.lineWidth, lineJoin: this.lineJoin});
+};
+CanvasRenderingContext2D.prototype.strokeText = function(text) {
+  globalThis.__canvasCalls.push({op: 'stroke', text: String(text), strokeStyle: this.strokeStyle,
+    lineWidth: this.lineWidth, lineJoin: this.lineJoin});
+};
+CanvasRenderingContext2D.prototype.save = function() {
+  (this.__canvasStack || (this.__canvasStack = [])).push({strokeStyle: this.strokeStyle,
+    lineWidth: this.lineWidth, lineJoin: this.lineJoin});
+};
+CanvasRenderingContext2D.prototype.restore = function() {
+  var state = this.__canvasStack.pop();
+  this.strokeStyle = state.strokeStyle; this.lineWidth = state.lineWidth; this.lineJoin = state.lineJoin;
+};
+globalThis.LightweightCharts = {
+  createChart: function() { return {addSeries: function() { return {data: [], setData: function(d) { this.data = d; }}; },
+    timeScale: function() { return {setVisibleLogicalRange: function() {}, fitContent: function() {}}; },
+    applyOptions: function() {}, remove: function() {}}; },
+  createSeriesMarkers: function() { return {setMarkers: function() {}}; },
+  CandlestickSeries: {}, LineSeries: {}
+};
+'''
+    script = prefix + scripts[-1] + '\n' + epilogue
+    path = workdir / 'monitor-inline-test.js'
+    path.write_text(script)
+    checked = subprocess.run(['node', '--check', str(path)], capture_output=True, text=True)
+    assert checked.returncode == 0, checked.stderr
+    result = subprocess.run(['node', str(path)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr + result.stdout
+    marker = '__MONITOR_RESULT__'
+    lines = [line for line in result.stdout.splitlines() if line.startswith(marker)]
+    assert len(lines) == 1, result.stdout
+    return json.loads(lines[0][len(marker):])
+
+
+def _row_html(html: str, workdir: Path, *, telegram: bool = False, index: int = 0) -> str:
+    source = 'telegram' if telegram else 'monitor'
+    result = _run_inline(html, workdir, f"""
+ledgerSrc = '{source}';
+var r = modelRows()[{index}];
+console.log('__MONITOR_RESULT__' + JSON.stringify({{row: buildRowHtml(r, {str(telegram).lower()})}}));
+""")
+    return result['row']
+
+
+def _row_state(html: str, workdir: Path, *, telegram: bool = False, index: int = 0) -> dict:
+    """Return the actual rendered row, selected-row footer, and filtered totals."""
+    source = 'telegram' if telegram else 'monitor'
+    return _run_inline(html, workdir, f"""
+ledgerSrc = '{source}';
+sortCol = null;
+applyFilters();
+var r = filteredSortedRows()[{index}];
+if (!r) throw new Error('expected a rendered ledger row');
+var row = buildRowHtml(r, {str(telegram).lower()});
+var start = (row.match(/^<tr[^>]+>/) || [''])[0];
+var dataset = {{}};
+start.replace(/data-([a-z0-9-]+)="([^"]*)"/g, function(_, key, value) {{
+  var camel = key.replace(/-([a-z])/g, function(_, c) {{ return c.toUpperCase(); }});
+  dataset[camel] = value.replace(/&quot;/g, '"').replace(/&#x27;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  return _;
+}});
+var totals = {{}};
+['total-count', 'tot-margin', 'tot-costs', 'tot-gross', 'tot-net', 'tot-roi', 'tot-ltp',
+ 'header-agg', 'pane-count'].forEach(function(id) {{
+  totals[id] = document.getElementById(id).textContent;
+}});
+console.log('__MONITOR_RESULT__' + JSON.stringify({{row: row, rowStart: start, dataset: dataset,
+  premiumNote: premiumNote(r), premLine: premLine({{dataset: dataset}}), totals: totals}}));
+""")
+
+
 def _quote(ltp=205.05, bid=205.55, ask=206.05, delta=0.5941, iv=12.17, oi=892840.0):
     return {'ltp': ltp, 'bid': bid, 'ask': ask, 'delta': delta, 'iv': iv, 'oi': oi,
             'volume': 420, 'expiry': '2027-01-05', 'instrument_key': 'NSE_FO|NIFTY25050CE',
@@ -142,7 +249,11 @@ def test_missing_quote_sets_real_net_none_with_no_proxy_fallback(workdir, frame,
     assert all(v is None for v in s['premium'].values())
     assert 'realized_pnl_rs' not in s and 'live_pnl_rs' not in s
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
-    assert 'real premium unavailable' in html
+    state = _row_state(html, workdir)
+    assert state['premiumNote'] == 'REAL PREMIUM UNAVAILABLE'
+    assert 'data-premium="REAL PREMIUM UNAVAILABLE"' in state['row']
+    assert state['dataset']['realNet'] == '' and state['totals']['tot-net'] == 'n/a'
+    assert 'real premium unavailable' in state['premLine']
     assert 'Δ0.70 proxy' not in html
     assert 'Proxy ₹' not in html
 
@@ -162,7 +273,14 @@ def test_missing_exit_quote_clears_real_net_rs(workdir, frame, monkeypatch):
     assert second['premium']['entry']['ask'] == 206.05
     assert second['premium']['exit'] is None
     assert second['premium']['real_net_rs'] is None
-    assert 'real premium unavailable' in workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    state = _row_state(html, workdir)
+    assert state['dataset']['entryAsk'] == '₹206.05'
+    assert state['dataset']['exitBid'] == '' and state['dataset']['realNet'] == ''
+    assert state['premiumNote'] == 'REAL PREMIUM UNAVAILABLE'
+    assert 'ENTRY ASK ₹206.05' in state['premLine'] and 'EXIT BID unavailable' in state['premLine']
+    assert 'real premium unavailable' in state['premLine']
+    assert state['totals']['tot-net'] == 'n/a'
 
 
 def test_one_chain_fetch_per_symbol_per_poll(workdir, frame, monkeypatch):
@@ -192,15 +310,20 @@ def test_html_shows_real_bid_ask_and_explicit_proxy_label(workdir, frame, monkey
     _run_once()
 
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
-    assert 'real bid/ask ₹205.55/206.05' in html
-    assert f'real net <b style=\'color:' in html
-    assert f'₹{expected:+,.0f}' in html
-    assert f'data-option="CE {opt["strike"]:.0f} · lot 65"' in html
-    assert 'data-entry-ask="₹206.05"' in html
-    assert 'data-exit-bid="₹205.55"' in html
-    assert 'data-best-bid="₹205.55"' in html
-    assert f'data-real-net="₹{expected:+,.0f}"' in html
-    assert 'ENTRY ASK ' in html and 'EXIT BID ' in html and 'BEST BID ' in html and 'REAL NET ' in html
+    state = _row_state(html, workdir)
+    row = state['row']
+    money = _js_money(expected, signed=True)
+    assert 'real bid/ask ₹205.55/206.05' in state['premLine']
+    assert f'REAL NET {money}' in state['premLine']
+    assert re.search(r'<td class="n" style="color:#fb7185"[^>]*>' + re.escape(money) + r'</td>', row)
+    assert f'data-option="CE {opt["strike"]:.0f} · lot 65"' in row
+    assert 'data-entry-bid="₹205.55"' in row
+    assert 'data-entry-ask="₹206.05"' in row
+    assert 'data-exit-bid="₹205.55"' in row
+    assert 'data-best-bid="₹205.55"' in row
+    assert f'data-real-net="{money}"' in row
+    for label in ('ENTRY ASK ', 'EXIT BID ', 'BEST BID ', 'REAL NET '):
+        assert label in state['premLine']
     assert 'Δ0.70 proxy' not in html
     assert 'Proxy ₹' not in html
 
@@ -224,7 +347,12 @@ def test_legacy_saved_signals_are_not_backfilled(workdir, frame, monkeypatch):
     chain.assert_not_called()
     saved = json.loads(workdir.joinpath('signals.json').read_text())
     assert 'premium' not in saved['signals'][0]
-    assert 'real premium unavailable' in workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    state = _row_state(html, workdir)
+    assert state['dataset']['realNet'] == '' and state['totals']['tot-net'] == 'n/a'
+    assert state['premiumNote'] == 'REAL PREMIUM UNAVAILABLE'
+    assert 'data-premium="REAL PREMIUM UNAVAILABLE"' in state['row']
+    assert 'real premium unavailable' in state['premLine']
 
 
 def test_chain_failure_is_non_blocking_and_logs_only_exception_type(workdir, frame, monkeypatch, caplog):
@@ -413,18 +541,20 @@ def test_clicked_row_reports_option_side_and_real_premium_honestly(workdir, fram
     _run_once()
 
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
-    assert f'data-option="CE {opt["strike"]:.0f} · lot 65"' in html
-    assert 'data-entry-ask="₹206.05"' in html
-    assert 'data-entry-ts="12:08 PM IST"' in html
-    assert 'data-exit-bid="₹205.55"' in html
+    row = _row_html(html, workdir)
+    assert f'data-option="CE {opt["strike"]:.0f} · lot 65"' in row
+    assert 'data-entry-ask="₹206.05"' in row
+    assert 'data-entry-ts="12:08 PM IST"' in row
+    assert 'data-exit-bid="₹205.55"' in row
     assert ': premLine(el)' in html
     assert 'ENTRY ASK unavailable' in html and 'EXIT BID unavailable' in html
 
     _install(monkeypatch, frame, {'NIFTY': {'1m': [{'kind': 'W'}]}}, {'NIFTY': {}})
     _run_once()
     html_no_quote = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
-    assert 'data-entry-ask="₹206.05"' in html_no_quote
-    assert 'data-exit-bid=""' in html_no_quote and 'data-real-net=""' in html_no_quote
+    row_no_quote = _row_html(html_no_quote, workdir)
+    assert 'data-entry-ask="₹206.05"' in row_no_quote
+    assert 'data-exit-bid=""' in row_no_quote and 'data-real-net=""' in row_no_quote
 
 
 def test_accounting_margin_costs_gross_net_roi_and_html_columns(workdir, frame, monkeypatch):
@@ -444,13 +574,19 @@ def test_accounting_margin_costs_gross_net_roi_and_html_columns(workdir, frame, 
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
     for col in ('Margin ₹', 'Costs ₹', 'Gross ₹', 'Net ₹', 'ROI %', 'R'):
         assert f'data-label="{col}"' in html
-    assert 'REAL NET ' in html and ' · MARGIN ₹' in html and ' · COSTS ₹' in html
-    assert f'{prem["roi_pct"]:+.2f}%' in html
+    state = _row_state(html, workdir)
+    assert 'REAL NET ' in state['premLine']
+    header = state['totals']['header-agg']
+    assert ' · MARGIN ₹' in header and ' · COSTS ₹' in header
+    roi = f'{prem["roi_pct"]:+.2f}%'
+    assert f'>{roi}</td>' in state['row']
+    assert f'ROI {roi}' in state['premiumNote']
+    assert state['totals']['tot-roi'] == roi
 
     _install(monkeypatch, frame, {'NIFTY': {'1m': [{'kind': 'W'}]}}, {'NIFTY': {}})
     _run_once()
     html_missing = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
-    assert 'REAL NET n/a · MARGIN n/a · COSTS n/a · 0 QUOTE ROWS' in html_missing
+    assert 'REAL P&L n/a · MARGIN n/a · COSTS n/a · 0 priced / 1 rows' in html_missing
     assert 'REAL PREMIUM UNAVAILABLE' in html_missing
 
 
@@ -563,7 +699,7 @@ def test_option_quotes_recording_and_option_chart_pane(workdir, frame, monkeypat
 
 
 def test_post_close_exit_bid_is_scrubbed_as_non_causal(workdir, frame, monkeypatch):
-    today = mod.datetime.now(mod.IST).date()
+    today = mod.datetime(2027, 1, 1, tzinfo=mod.IST).date()
     idx = pd.date_range(f'{today} 09:30', periods=10, freq='1min', tz=mod.IST)
     closes = [25000.0 + i for i in range(10)]
     d = pd.DataFrame({'open': closes, 'high': [c + 1 for c in closes],
@@ -736,10 +872,11 @@ def test_exit_t_recorded_and_winning_v3_ltp_uses_distinct_candles(workdir):
 
     mod.render_html([s], {'feed': 'upstox (live)'}, {})
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
-    assert 'data-entry-ltp="₹102.00"' in html
-    assert 'data-exit-ltp="₹112.00"' in html
-    assert 'data-entry-ltp-ts-ist=' in html and 'data-exit-ltp-ts-ist=' in html
-    assert 'data-ltp-net-rs=' in html and 'data-ltp-roi-pct=' in html
+    row = _row_html(html, workdir)
+    assert 'data-entry-ltp="₹102.00"' in row
+    assert 'data-exit-ltp="₹112.00"' in row
+    assert 'data-entry-ltp-ts-ist=' in row and 'data-exit-ltp-ts-ist=' in row
+    assert 'data-ltp-net-rs=' in row and 'data-ltp-roi-pct=' in row
     assert 'ENTRY LTP ' in html and 'V3 OPTION OHLC (not bid/ask fill)' in html
 
 
@@ -802,8 +939,13 @@ def test_telegram_tab_joins_live_position_with_real_premium(workdir, frame, monk
     assert data['alerts'][1]['status'] == 'PRE-FORMING' and data['alerts'][1]['matched'] is False
     assert 'premium' not in data['alerts'][1] and 'realized_pts' not in data['alerts'][1]
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
-    assert "'<span class=\\'badge ' + (live ? 'live' : 'closed') + '\\'>' + (live ? 'LIVE' : 'CLOSED') + '</span>'" in html
-    assert '+ nLive + \' LIVE / \' + nClosed + \' CLOSED / \' + nWatch + \' WATCH · \'' in html
+    joined_row = _row_html(html, workdir, telegram=True)
+    watch_row = _row_html(html, workdir, telegram=True, index=1)
+    assert ">LIVE</span>" in joined_row
+    assert f'data-real-net="{_js_money(expected_net, signed=True)}"' in joined_row
+    assert '>WATCH</span>' in watch_row
+    assert 'WATCH ONLY · no option position · premium not applicable' in watch_row
+    assert 'data-real-net="₹' not in watch_row
 
 
 def test_clicked_row_focus_zoom_and_clear_full_view(workdir, frame, monkeypatch):
@@ -812,9 +954,30 @@ def test_clicked_row_focus_zoom_and_clear_full_view(workdir, frame, monkeypatch)
     html_text = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
     assert 'function focusLogicalRange(' in html_text
     assert 'entryIdx - 2' in html_text and 'exitIdx + 2' in html_text
-    assert 'chart.timeScale().setVisibleLogicalRange(range' in html_text
-    assert 'optChart.timeScale().setVisibleLogicalRange(optRange)' in html_text
+    assert 'function applyFocusRange(' in html_text
+    assert 'applyFocusRange(chart, range, 16, 8);' in html_text
+    assert 'applyFocusRange(optChart, optRange, 32, 2);' in html_text
     assert 'selBo = null; selKey = null; focusRange = null;' in html_text
+    result = _run_inline(html_text, workdir, r"""
+var calls = [];
+var fakeApi = {
+  timeScale: function() { return {setVisibleLogicalRange: function(range) { calls.push(['range', range]); }}; },
+  applyOptions: function(options) { calls.push(['options', options]); }
+};
+applyFocusRange(fakeApi, {from: 3, to: 8}, 16, 8);
+var markerPts = [{t: 100}, {t: 200}, {t: 300}];
+console.log('__MONITOR_RESULT__' + JSON.stringify({calls: calls, markers: {
+  before: snapMarkerTime(50, markerPts), exact: snapMarkerTime(200, markerPts),
+  between: snapMarkerTime(250, markerPts), after: snapMarkerTime(350, markerPts),
+  missing: snapMarkerTime(null, markerPts)
+}}));
+""")
+    assert result['calls'] == [
+        ['options', {'timeScale': {'barSpacing': 16, 'rightOffset': 8}}],
+        ['range', {'from': 3, 'to': 8}],
+    ]
+    assert result['markers'] == {'before': 100, 'exact': 200, 'between': 200,
+                                 'after': 300, 'missing': 100}
 
 
 def test_vg_time_ok_extended_to_market_close():
@@ -848,7 +1011,7 @@ def test_independent_tf_buttons_sequencing_and_unified_selection(workdir, frame,
 
 
 def test_full_ltp_timestamps_and_v3_contract_causality(workdir):
-    today = mod.datetime.now(mod.IST).date()
+    today = mod.datetime(2027, 1, 1, tzinfo=mod.IST).date()
     idx = pd.date_range(f'{today} 09:30', periods=20, freq='1min', tz=mod.IST)
     closes = [25000.0 + i for i in range(20)]
     d = pd.DataFrame({'open': closes, 'high': closes, 'low': closes,
@@ -882,8 +1045,9 @@ def test_full_ltp_timestamps_and_v3_contract_causality(workdir):
     assert p['real_net_rs'] == p['ltp_net_rs'] == round(p['gross_rs'] - p['costs_rs'], 1)
     mod.render_html([s], {'feed': 'upstox (live)'}, {})
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
-    assert 'data-entry-ltp-ts-ist="01 Jan 2027, 9:31 AM IST"' in html
-    assert 'data-exit-ltp-ts-ist="01 Jan 2027, 9:36 AM IST"' in html
+    row = _row_html(html, workdir)
+    assert 'data-entry-ltp-ts-ist="01 Jan 2027, 9:31 AM IST"' in row
+    assert 'data-exit-ltp-ts-ist="01 Jan 2027, 9:36 AM IST"' in row
 
 
 def test_row_click_signature_matches_onclick_and_full_timestamps(workdir, frame, monkeypatch):
@@ -892,13 +1056,15 @@ def test_row_click_signature_matches_onclick_and_full_timestamps(workdir, frame,
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
     assert 'function selectTrade(sym, tf, kind, bo, el)' in html
     assert 'function selectTelegramRow(sym, tf, kind, bo, el)' in html
-    assert 'onclick="selectTrade(' in html
-    onclick = re.search(r"onclick=\"selectTrade\(([^)]*)\)", html)
-    assert onclick is not None and len(onclick.group(1).split(',')) == 5
-    assert 'data-key="' in html and 'data-entry-ts-ist="' in html and 'data-exit-ts-ist="' in html
+    row = _row_html(html, workdir)
+    assert 'onclick="selectByKey(&quot;' in row
+    wrapper = re.search(r"function selectTrade\(([^)]*)\)", html)
+    assert wrapper is not None and len(wrapper.group(1).split(',')) == 5
+    assert 'data-key="' in row and 'data-entry-ts-ist="' in row and 'data-exit-ts-ist="' in row
     assert html.count('tickMarkFormatter:') == 2
-    assert html.count("timeZone: 'Asia/Kolkata'") >= 4
-    assert html.count("+ ' IST'") >= 4
+    assert html.count('localization: { timeFormatter:') == 2
+    assert "options = {timeZone: 'Asia/Kolkata'}" in html
+    assert "label + ' IST' : label;" in html
 
 
 def test_dense_sortable_ledger_and_equal_auto_size_chart_panes(workdir, frame, monkeypatch):
@@ -909,7 +1075,8 @@ def test_dense_sortable_ledger_and_equal_auto_size_chart_panes(workdir, frame, m
     assert 'table.ledger thead th{position:sticky;top:0;z-index:2;background:#13161c;color:#9ba3af;font-weight:600;font-size:12px;text-align:left;padding:5px 8px' in html
     assert 'tr.group td{background:#13161c;color:#9ba3af;font-weight:600;letter-spacing:.4px;padding:5px 8px' in html
     assert '.badge{display:inline-block;font-size:12px;font-weight:600;line-height:14px;padding:0 5px' in html
-    assert 'function sortLedger(col)' in html and 'function cellSortVal(row, col)' in html
+    assert 'function sortLedger(col)' in html and 'function rawVal(r, col)' in html
+    assert 'function filteredSortedRows()' in html
     headers = re.findall(r'<th\s[^>]*>', html)
     assert len(headers) == 17
     assert all('data-sort="' in h and "onclick=\"sortLedger('" in h for h in headers)
@@ -934,15 +1101,16 @@ def test_ledger_tf_symbol_status_filter_controls_and_logic(workdir, frame, monke
         assert f'<option value="{sym}">' in html
     for st in ('LIVE', 'CLOSED', 'WATCH'):
         assert f'<option value="{st}">' in html
-    assert 'function applyFilters()' in html and 'function rowMatchesFilter(tr, tf, sym, st)' in html
-    assert "shown + ' of ' + total + ' trades'" in html
+    assert 'function applyFilters()' in html and 'function rowMatches(r)' in html
+    assert 'function filteredSortedRows()' in html
+    assert "isTelegram ? ' rows' : ' trades'" in html
     tfoot = re.search(r'<tfoot>(.*?)</tfoot>', html, re.S)
     assert tfoot is not None
     assert len(re.findall(r'<td[^>]*>', tfoot.group(1))) == 17
     for tid in ('total-count', 'tot-pts', 'tot-r', 'tot-margin', 'tot-costs',
                 'tot-gross', 'tot-net', 'tot-roi', 'tot-ltp'):
         assert f'id="{tid}"' in html
-    assert 'function updateTotals()' in html and 'updateTotals();' in html
+    assert 'function updateTotals(filtered)' in html and 'updateTotals(filtered);' in html
 
 
 def test_date_picker_archive_index_and_date_scoped_data_path(workdir, frame, monkeypatch):
@@ -957,7 +1125,7 @@ def test_date_picker_archive_index_and_date_scoped_data_path(workdir, frame, mon
     assert "'signals.json'" in html and "'option_quotes.json'" in html
     assert "'telegram_alerts.json'" in html and "'NIFTY.json'" in html and "'SENSEX.json'" in html
     assert 'No archived trades for ' in html
-    assert 'function renderArchivedRows(' in html
+    assert 'function modelRows()' in html and 'archiveData.signals || []' in html
     assert 'function applySymData(' in html
 
 
@@ -1006,7 +1174,7 @@ def test_exchange_specific_option_costs_and_totals(workdir, frame, monkeypatch):
     assert p['real_net_rs'] == round(p['gross_rs'] - p['costs_rs'], 1)
     assert p['roi_pct'] == round(p['real_net_rs'] / p['margin_used_rs'] * 100, 2)
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
-    assert 'REAL P&L (V3 OHLC, exact)' in html
+    assert 'id="header-agg"' in html
 
 
 def test_nse_stock_instrument_key_cost_path_and_normalize_with_none_net():
@@ -1046,3 +1214,929 @@ def test_nse_stock_instrument_key_cost_path_and_normalize_with_none_net():
     assert ltp_only['premium']['costs_rs'] == round(exp2, 2)
     assert ltp_only['premium']['real_net_rs'] == ltp_only['premium']['ltp_net_rs']
     assert 'realized_pnl_rs' not in saved and 'live_pnl_rs' not in saved
+
+
+def test_dense_viewport_all_rows_side_by_side_panes_and_totals_scope(workdir, frame, monkeypatch):
+    _install(monkeypatch, frame, {}, {})
+    _run_once()
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert '.pane-chart{display:flex;flex:0 0 36%;width:36%;height:100%;background:#0b0e14}' in html
+    assert '.pane-ledger{flex:1 1 auto;width:auto;min-width:0;background:#0b0e14;border-left:1px solid #2c313b}' in html
+    assert 'table.ledger{border-collapse:collapse;width:100%;table-layout:auto;font-size:12px}' in html
+    assert '.table-wrap{flex:1 1 auto;min-height:0;min-width:0;overflow:auto;scrollbar-width:thin;' in html
+    assert 'id="ledger-scroll"' in html and 'id="ledger-scroll-hint"' in html
+    assert 'id="ledger-scroll-status"' in html
+    assert 'SCROLL ↔ 17 COLS · ↕ ROWS' in html
+    assert 'function renderLedger()' in html and 'function filteredSortedRows()' in html
+    assert 'function applyFilters() { renderLedger(); }' in html
+    assert 'onchange="applyFilters()"' in html
+    assert 'total-count' in html and 'filtered rows' in html
+    assert 'function updateTotals(filtered)' in html
+    assert 'var all = modelRows(), filtered = filteredSortedRows();' in html
+    assert html.count('filtered.forEach(function(r)') == 2
+    assert 'sortLedger(col) {\n  if (sortCol === col)' in html
+    for forbidden in ('id="pager"', 'id="page-prev"', 'id="page-next"', 'id="page-status"',
+                      'function pageSize', 'currentPage', 'changePage', 'resetFiltersAndPage',
+                      'pageRows', 'filtered.slice(', 'renderPage'):
+        assert forbidden not in html
+
+
+def test_side_by_side_panes_are_permanent_without_toggle_or_hide_state(workdir):
+    mod.render_html([], {'feed': 'offline'}, {})
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert '.pane-chart{display:flex;flex:0 0 36%;width:36%;height:100%;background:#0b0e14}' in html
+    assert '.pane-ledger{flex:1 1 auto;width:auto;min-width:0;background:#0b0e14;border-left:1px solid #2c313b}' in html
+    assert html.index('id="chart-pane"') < html.index('id="ledger-pane"')
+    assert 'aria-label="Market and option charts"' in html
+    assert 'id="lc-chart"' in html and 'id="lc-option"' in html
+    assert '.pane-chart.open' not in html and '.pane-ledger.hidden' not in html
+    for forbidden in ('toggleCharts', 'chartsOpen', 'charts-toggle', 'Close charts', 'HIDE CHARTS',
+                      'savedPage', 'savedKey', 'savedBo', 'savedSym', 'savedFocusRange',
+                      'savedLastOptSelection', 'savedActiveElement', 'savedPremLine', 'savedSelLabel'):
+        assert forbidden not in html
+    assert '>CHARTS</button>' not in html
+    assert "document.getElementById('chart-pane').classList.toggle" not in html
+    assert "document.getElementById('ledger-pane').classList.toggle" not in html
+    assert '.table-wrap{flex:1 1 auto;min-height:0;min-width:0;overflow:auto;' in html
+    assert 'id="ledger-scroll"' in html and 'id="ledger-scroll-hint"' in html
+    assert 'SCROLL ↔ 17 COLS · ↕ ROWS' in html
+    assert 'applyFilters();\nloadSym(defaultSym);' in html
+
+
+def test_side_by_side_chart_ticks_use_compact_ist_labels(workdir):
+    mod.render_html([], {'feed': 'offline'}, {})
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    result = _run_inline(html, workdir, r"""
+LightweightCharts.TickMarkType = {Year: 0, Month: 1, DayOfMonth: 2, Time: 3, TimeWithSeconds: 4};
+var dayA = Date.UTC(2026, 11, 28, 3, 45) / 1000;
+var dayB = Date.UTC(2026, 11, 29, 3, 45) / 1000;
+var newYear = Date.UTC(2027, 0, 1, 3, 45) / 1000;
+var intradayA = Date.UTC(2027, 0, 1, 9, 40) / 1000;
+var intradayB = Date.UTC(2027, 0, 1, 9, 45) / 1000;
+console.log('__MONITOR_RESULT__' + JSON.stringify({
+  dayA: chartTickLabel(dayA, 2), dayB: chartTickLabel(dayB, 2),
+  month: chartTickLabel(newYear, 1), year: chartTickLabel(newYear, 0),
+  time: chartTickLabel(newYear, 3), seconds: chartTickLabel(newYear, 4),
+  intradayA: chartTickLabel(intradayA, 2), intradayB: chartTickLabel(intradayB, 2),
+  intradayTimeA: chartTickLabel(intradayA, 3), intradayTimeB: chartTickLabel(intradayB, 3)
+}));
+""")
+    assert result == {'dayA': '28 Dec 09:15', 'dayB': '29 Dec 09:15', 'month': 'Jan 2027',
+                      'year': '01 Jan 2027', 'time': '09:15 IST', 'seconds': '09:15:00 IST',
+                      'intradayA': '01 Jan 15:10', 'intradayB': '01 Jan 15:15',
+                      'intradayTimeA': '15:10 IST', 'intradayTimeB': '15:15 IST'}
+    formatters = re.findall(r'tickMarkFormatter:[^\n]+', html)
+    assert len(formatters) == 2
+    assert all('(t, kind) => edgeSafeChartTick' in f and 'chartTickLabel(t, kind)' in f
+               for f in formatters)
+    assert html.count('timeVisible: true') == 2
+    assert 'timeVisible: false' not in html
+
+
+def test_side_by_side_chart_ticks_are_compact_and_edge_safe(workdir):
+    mod.render_html([], {'feed': 'offline'}, {})
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    assert 'function chartTickLabel(' in html
+    assert 'function edgeSafeChartTick(' in html
+    assert 'measureText(label)' in html
+    assert "tickMarkFormatter: (t, kind) => edgeSafeChartTick(chart, 'lc-chart', t, chartTickLabel(t, kind))" in html
+    assert "tickMarkFormatter: (t, kind) => edgeSafeChartTick(optChart, 'lc-option', t, chartTickLabel(t, kind))" in html
+    assert 'x < 40' not in html and 'width - 40' not in html
+    assert html.count('fitContent()') == 3
+
+
+def test_price_axis_labels_avoid_last_value_collisions_and_edge_clipping(workdir):
+    mod.render_html([], {'feed': 'offline'}, {})
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    result = _run_inline(html, workdir, r"""
+function mockPriceSeries(last, coordinates) {
+  var globalBar = last.close != null ? {close: 99999} : {value: 99999};
+  return {
+    data: function() { return [last, globalBar]; },
+    lastValueData: function(globalLast) {
+      return {noData: false, price: globalLast ? 99999 : (last.close != null ? last.close : last.value)};
+    },
+    priceToCoordinate: function(price) {
+      return Object.prototype.hasOwnProperty.call(coordinates, price) ? coordinates[price] : null;
+    },
+    priceFormatter: function() { return {format: function(price) { return Number(price).toFixed(2); }}; }
+  };
+}
+var underlying = mockPriceSeries({close: 82250.64},
+  {82200: 80, 82250: 125, 82250.64: 125, 82300: 180});
+var bid = mockPriceSeries({close: 438.85}, {430: 100, 440: 200, 438.85: 204});
+var ask = mockPriceSeries({value: 439.10}, {430: 100, 440: 200, 439.10: 204});
+var edgeCoordinates = {25280: -2, 25300: 100, 25320: 368, 25275.50: 200};
+var edge = mockPriceSeries({close: 25275.50}, edgeCoordinates);
+document.querySelector = function() {
+  return {getBoundingClientRect: function() { return {width: 80, height: 366}; }};
+};
+var underlyingLabels = edgeSafePriceTicks([underlying], 'lc-chart', [82200, 82250, 82300]);
+var optionLabels = edgeSafePriceTicks([bid, ask], 'lc-option', [430, 440]);
+var edgeLabels = edgeSafePriceTicks([edge], 'lc-chart', [25280, 25300, 25320]);
+function labelRect(center) { return {top: center - 8.5, bottom: center + 8.5}; }
+function overlaps(a, b) { return a.top < b.bottom - 0.75 && b.top < a.bottom - 0.75; }
+function collisionAfter(labels, index, tickY, lastY) {
+  return !!labels[index] && overlaps(labelRect(tickY), labelRect(lastY));
+}
+var visibleEdgeCoordinates = [25280, 25300, 25320].filter(function(price, index) {
+  return !!edgeLabels[index];
+}).map(function(price) { return edgeCoordinates[price]; });
+console.log('__MONITOR_RESULT__' + JSON.stringify({
+  underlyingLabels: underlyingLabels, optionLabels: optionLabels, edgeLabels: edgeLabels,
+  underlyingCollisionBefore: overlaps(labelRect(125), labelRect(125)),
+  underlyingCollisionAfter: collisionAfter(underlyingLabels, 1, 125, 125),
+  optionCollisionBefore: overlaps(labelRect(200), labelRect(204)),
+  optionCollisionAfter: collisionAfter(optionLabels, 1, 200, 204),
+  underlyingLastValueLabel: underlying.priceFormatter().format(82250.64),
+  optionLastValueLabel: ask.priceFormatter().format(439.10),
+  visibleEdgeCoordinates: visibleEdgeCoordinates
+}));
+""")
+    assert result['underlyingLabels'] == ['82200.00', '', '82300.00']
+    assert result['optionLabels'] == ['430.00', '']
+    assert result['edgeLabels'] == ['', '25300.00', '']
+    assert result['underlyingCollisionBefore'] and result['optionCollisionBefore']
+    assert not result['underlyingCollisionAfter'] and not result['optionCollisionAfter']
+    assert result['underlyingLastValueLabel'] == '82250.64'
+    assert result['optionLastValueLabel'] == '439.10'
+    assert result['visibleEdgeCoordinates'] == [100]
+    assert html.count('entireTextOnly: true') == 2
+    assert html.count('tickmarksPriceFormatter:') == 2
+    assert "edgeSafePriceTicks([series], 'lc-chart'" in html
+    assert "edgeSafePriceTicks([bidSeries, askSeries], 'lc-option'" in html
+
+
+def test_keyboard_hit_areas_and_permanent_chart_pane_regressions(workdir, frame, monkeypatch):
+    _install(monkeypatch, frame, {'NIFTY': {'1m': [{'kind': 'W'}]}}, {})
+    _run_once()
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    headers = re.findall(r'<th\s[^>]*>', html)
+    assert len(headers) == 17
+    assert all('tabindex="0"' in h and 'aria-sort="none"' in h and 'onkeydown="keySort(' in h
+               for h in headers)
+    state = _row_state(html, workdir)
+    for attr in ('onkeydown="keySelect(event,this)"', 'tabindex="0"',
+                 'role="button"', 'aria-pressed="false"'):
+        assert attr in state['rowStart']
+    assert "event.key === 'Enter' || event.key === ' '" in html
+    keyboard = _run_inline(html, workdir, r"""
+var calls = [], prevented = 0;
+selectByKey = function(key) { calls.push(key); };
+var el = {dataset: {key: 'keyboard-row'}};
+function event(key) { return {key: key, preventDefault: function() { ++prevented; }}; }
+keySelect(event('Enter'), el); keySelect(event(' '), el); keySelect(event('Escape'), el);
+console.log('__MONITOR_RESULT__' + JSON.stringify({calls: calls, prevented: prevented}));
+""")
+    assert keyboard == {'calls': ['keyboard-row', 'keyboard-row'], 'prevented': 2}
+    assert 'th[tabindex="0"]:focus-visible,tr[tabindex="0"]:focus-visible' in html
+    assert 'button{min-height:24px;' in html
+    assert 'a.chart-link{height:24px;min-height:24px;' in html
+    assert 'td.option-cell{padding-top:0;padding-bottom:0}' in html
+    assert '#tv-attr-logo{min-width:35px;min-height:24px!important;height:24px!important;' in html
+    assert '.pane-chart td div[style*="overflow: hidden"] canvas{display:block}' in html
+    assert '.pane-chart{display:flex;flex:0 0 36%;width:36%;height:100%;background:#0b0e14}' in html
+    assert '.pane-chart.open' not in html and '.pane-ledger.hidden' not in html
+
+
+def _js_money(value: float, *, signed: bool = False) -> str:
+    rounded = math.floor(value + 0.5)
+    sign = '-' if rounded < 0 else ('+' if signed and rounded > 0 else '')
+    digits = str(abs(rounded))
+    if len(digits) > 3:
+        head, tail = digits[:-3], digits[-3:]
+        groups = []
+        while head:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        digits = ','.join(groups + [tail])
+    return f'{sign}₹{digits}'
+
+
+def test_all_filtered_rows_render_continuously_without_pager(workdir):
+    root = MODULE_PATH.parent
+    html = root.joinpath('nifty-sensex-tomorrow.html').read_text()
+    signals = json.loads(root.joinpath('signals.json').read_text())['signals']
+    alerts = json.loads(root.joinpath('live_data/telegram_alerts.json').read_text())['alerts']
+    assert signals and alerts
+    result = _run_inline(html, workdir, r"""
+function __allRowKeys(id) {
+  var html = document.getElementById(id).innerHTML;
+  return Array.from(html.matchAll(/data-key="([^"]+)"/g)).map(m => m[1]);
+}
+sortCol = null; applyFilters();
+var monitorExpected = filteredSortedRows().map(r => r.key);
+var monitorRendered = __allRowKeys('monitor-rows');
+setLedgerSource('telegram'); sortCol = null; applyFilters();
+var telegramExpected = filteredSortedRows().map(r => r.key);
+var telegramRendered = __allRowKeys('telegram-rows');
+var allTelegram = modelRows();
+var symbols = Array.from(new Set(allTelegram.map(r => r.symbol)));
+var filterSym = symbols.find(s => allTelegram.filter(r => r.symbol === s).length < allTelegram.length) || symbols[0];
+document.getElementById('sym-filter').value = filterSym; applyFilters();
+var telegramFilteredExpected = filteredSortedRows().map(r => r.key);
+var telegramFilteredRendered = __allRowKeys('telegram-rows');
+console.log('__MONITOR_RESULT__' + JSON.stringify({monitorExpected: monitorExpected,
+  monitorRendered: monitorRendered, telegramExpected: telegramExpected,
+  telegramRendered: telegramRendered, filterSym: filterSym,
+  telegramFilteredExpected: telegramFilteredExpected,
+  telegramFilteredRendered: telegramFilteredRendered,
+  pageSizeType: typeof pageSize, currentPageType: typeof currentPage,
+  changePageType: typeof changePage}));
+""")
+    assert len(result['monitorExpected']) == len(signals)
+    assert result['monitorRendered'] == result['monitorExpected']
+    assert len(result['telegramExpected']) == len(alerts)
+    assert result['telegramRendered'] == result['telegramExpected']
+    assert 0 < len(result['telegramFilteredExpected']) <= len(alerts)
+    assert result['telegramFilteredRendered'] == result['telegramFilteredExpected']
+    assert result['pageSizeType'] == 'undefined'
+    assert result['currentPageType'] == 'undefined'
+    assert result['changePageType'] == 'undefined'
+    for forbidden in ('id="pager"', 'id="page-prev"', 'id="page-next"', 'id="page-status"',
+                      'function pageSize', 'currentPage', 'changePage', 'pageRows',
+                      'filtered.slice(', 'resetFiltersAndPage'):
+        assert forbidden not in html
+    assert 'function renderLedger()' in html
+
+
+def test_shipped_html_raw_model_global_sort_all_rows_and_exact_totals(workdir):
+    root = MODULE_PATH.parent
+    html = root.joinpath('nifty-sensex-tomorrow.html').read_text()
+    signals = json.loads(root.joinpath('signals.json').read_text())['signals']
+    result = _run_inline(html, workdir, r"""
+function __monitorRowKeys() {
+  var html = document.getElementById('monitor-rows').innerHTML;
+  return Array.from(html.matchAll(/data-key="([^"]+)"/g)).map(m => m[1]);
+}
+sortCol = 'net'; sortAsc = true; applyFilters();
+var ordered = filteredSortedRows().map(r => ({key: r.key, net: rawVal(r, 'net'), symbol: r.symbol}));
+var firstRow = buildRowHtml(filteredSortedRows()[0], false);
+var placeholderRows = modelRows().filter(r => {
+  var html = buildRowHtml(r, false); return html.includes('—') || html.includes('>n/a<'); }).length;
+var rendered = __monitorRowKeys();
+var totals = {};
+['total-count', 'tot-margin', 'tot-costs', 'tot-net', 'tot-roi'].forEach(id =>
+  totals[id] = document.getElementById(id).textContent);
+var header = document.getElementById('header-agg').textContent;
+var sums = {};
+['margin_used_rs', 'costs_rs', 'real_net_rs'].forEach(k => sums[k] = filteredSortedRows().reduce(
+  (a, r) => a + ((r.premium || {})[k] == null ? 0 : Number((r.premium || {})[k])), 0));
+document.getElementById('sym-filter').value = 'NIFTY'; sortCol = 'net'; sortAsc = true;
+applyFilters();
+var nifty = filteredSortedRows().map(r => ({key: r.key, net: rawVal(r, 'net'), symbol: r.symbol}));
+var niftyRendered = __monitorRowKeys();
+var niftyTotals = {margin: document.getElementById('tot-margin').textContent,
+  costs: document.getElementById('tot-costs').textContent, net: document.getElementById('tot-net').textContent};
+sortCol = null; applyFilters();
+var groups = Array.from(document.getElementById('monitor-rows').innerHTML.matchAll(
+  /<tr class="group"><td colspan="17">([^<]+)/g)).map(m => m[1]);
+console.log('__MONITOR_RESULT__' + JSON.stringify({ordered: ordered, rendered: rendered, totals: totals,
+  header: header, sums: sums, nifty: nifty, niftyRendered: niftyRendered, niftyTotals: niftyTotals, groups: groups,
+  firstRow: firstRow, placeholderRows: placeholderRows,
+  filterCount: document.getElementById('filter-count').textContent}));
+""")
+    assert len(result['ordered']) == len(signals)
+    assert result['firstRow'].count('<td') == 17
+    assert result['placeholderRows'] == 0
+    nets = [row['net'] for row in result['ordered']]
+    assert nets == sorted(nets)
+    assert result['nifty'] and all(row['symbol'] == 'NIFTY' for row in result['nifty'])
+    assert [row['net'] for row in result['nifty']] == sorted(row['net'] for row in result['nifty'])
+    assert result['rendered'] == [row['key'] for row in result['ordered']]
+    assert result['niftyRendered'] == [row['key'] for row in result['nifty']]
+    premiums = [s.get('premium') or {} for s in signals]
+    for key, total_id in [('margin_used_rs', 'tot-margin'), ('costs_rs', 'tot-costs'),
+                          ('real_net_rs', 'tot-net')]:
+        expected = sum(p[key] for p in premiums if p.get(key) is not None)
+        assert result['sums'][key] == pytest.approx(expected)
+        assert result['totals'][total_id] == _js_money(expected, signed=key == 'real_net_rs')
+    priced = sum(p.get('real_net_rs') is not None for p in premiums)
+    assert result['totals']['total-count'] == f'{len(signals)} rows · {priced} priced'
+    assert f'{priced} priced / {len(signals)} rows' in result['header']
+    nifty_signals = [s for s in signals if s['symbol'] == 'NIFTY']
+    nifty_premiums = [s.get('premium') or {} for s in nifty_signals]
+    for key, total_id in [('margin_used_rs', 'margin'), ('costs_rs', 'costs'), ('real_net_rs', 'net')]:
+        expected = sum(p[key] for p in nifty_premiums if p.get(key) is not None)
+        assert result['niftyTotals'][total_id] == _js_money(expected, signed=key == 'real_net_rs')
+    live = sum(s.get('status', 'LIVE') == 'LIVE' for s in nifty_signals)
+    closed = len(nifty_signals) - live
+    assert any(g.startswith(f'LIVE · {live} ') for g in result['groups'])
+    assert any(g.startswith(f'CLOSED · {closed} ') for g in result['groups'])
+    assert result['filterCount'] == f'{len(nifty_signals)} of {len(signals)} trades'
+
+
+def test_shipped_telegram_denominator_numeric_coverage_and_watch_only(workdir):
+    root = MODULE_PATH.parent
+    html = root.joinpath('nifty-sensex-tomorrow.html').read_text()
+    alerts = json.loads(root.joinpath('live_data/telegram_alerts.json').read_text())['alerts']
+    result = _run_inline(html, workdir, r"""
+function __telegramRowKeys() {
+  var html = document.getElementById('telegram-rows').innerHTML;
+  return Array.from(html.matchAll(/data-key="([^"]+)"/g)).map(m => m[1]);
+}
+setLedgerSource('telegram'); sortCol = null; applyFilters();
+var all = modelRows(), ordered = filteredSortedRows();
+var matchedPlaceholderRows = all.filter(r => r.matched).filter(r => {
+  var html = buildRowHtml(r, true); return html.includes('—') || html.includes('>n/a<'); }).length;
+var rendered = __telegramRowKeys();
+var expected = ordered.map(r => r.key);
+var denominator = {total: document.getElementById('total-count').textContent,
+  header: document.getElementById('header-agg').textContent,
+  pane: document.getElementById('pane-count').textContent,
+  margin: document.getElementById('tot-margin').textContent,
+  costs: document.getElementById('tot-costs').textContent,
+  net: document.getElementById('tot-net').textContent};
+var watchOnly = all.filter(r => !r.matched);
+updateTotals(watchOnly);
+var empty = {};
+['total-count', 'tot-pts', 'tot-r', 'tot-margin', 'tot-costs', 'tot-gross', 'tot-net', 'tot-roi', 'tot-ltp']
+  .forEach(id => empty[id] = document.getElementById(id).textContent);
+console.log('__MONITOR_RESULT__' + JSON.stringify({count: all.length, rendered: rendered, expected: expected,
+  denominator: denominator, empty: empty, emptyHeader: document.getElementById('header-agg').textContent,
+  matchedRow: buildRowHtml(all.find(r => r.matched), true), matchedPlaceholderRows: matchedPlaceholderRows,
+  watchRow: buildRowHtml(watchOnly[0], true), watchCount: watchOnly.length}));
+""")
+    assert result['count'] == len(alerts)
+    assert result['rendered'] == result['expected']
+    assert len(result['rendered']) == len(set(result['rendered'])) == len(alerts)
+    priced = sum((a.get('premium') or {}).get('real_net_rs') is not None for a in alerts)
+    assert result['denominator']['total'] == f'{len(alerts)} rows · {priced} priced'
+    assert f'{priced} priced / {len(alerts)} rows' in result['denominator']['header']
+    assert f'{priced} priced / {len(alerts)} rows' in result['denominator']['pane']
+    matched_premiums = [(a.get('premium') or {}) for a in alerts if a.get('matched')]
+    for key, total_id in [('margin_used_rs', 'margin'), ('costs_rs', 'costs'), ('real_net_rs', 'net')]:
+        expected = sum(p[key] for p in matched_premiums if p.get(key) is not None)
+        assert result['denominator'][total_id] == _js_money(expected, signed=key == 'real_net_rs')
+    assert result['watchCount'] == sum(not a.get('matched') for a in alerts)
+    assert result['empty']['total-count'] == f"{result['watchCount']} rows · 0 priced"
+    for key in ('tot-pts', 'tot-r', 'tot-margin', 'tot-costs', 'tot-gross', 'tot-net', 'tot-roi', 'tot-ltp'):
+        assert result['empty'][key] == 'n/a', (key, result['empty'][key])
+    assert f"0 priced / {result['watchCount']} rows" in result['emptyHeader']
+    assert result['matchedRow'].count('<td') == 17
+    assert result['matchedPlaceholderRows'] == 0
+    assert result['watchRow'].count('<td') == 6
+    assert 'WATCH ONLY · no option position' in result['watchRow']
+    assert 'premium not applicable' in result['watchRow']
+    assert 'colspan="12"' in result['watchRow']
+    assert 'data-real-net="₹' not in result['watchRow']
+
+
+def test_shipped_row_selection_preserves_ledger_and_permanent_panes(workdir):
+    html = MODULE_PATH.parent.joinpath('nifty-sensex-tomorrow.html').read_text()
+    result = _run_inline(html, workdir, r"""
+sortCol = null; applyFilters();
+var selected = modelRows()[1];
+var before = {status: document.getElementById('filter-count').textContent,
+  rows: document.getElementById('monitor-rows').innerHTML,
+  total: document.getElementById('total-count').textContent};
+var row = __el('selected-row');
+var option = selected.option || {};
+row.dataset = {key: selected.key, label: selected.key,
+  option: option.type ? option.type + ' ' + Number(option.strike).toFixed(0) + ' · lot ' + option.lot : ''};
+__cards = [row];
+row.focus();
+selectByKey(selected.key, row);
+console.log('__MONITOR_RESULT__' + JSON.stringify({selectedKey: selected.key, before: before,
+  key: selKey,
+  status: document.getElementById('filter-count').textContent,
+  rows: document.getElementById('monitor-rows').innerHTML,
+  total: document.getElementById('total-count').textContent,
+  active: row.classList.contains('active'), pressed: row.attrs['aria-pressed'],
+  domFocus: document.activeElement === row,
+  premium: document.getElementById('prem-line').textContent,
+  label: document.getElementById('sel-label').textContent,
+  chartDisplay: document.getElementById('chart-pane').style.display || '',
+  ledgerDisplay: document.getElementById('ledger-pane').style.display || '',
+  chartHidden: document.getElementById('chart-pane').classList.contains('hidden'),
+  ledgerHidden: document.getElementById('ledger-pane').classList.contains('hidden'),
+  chartOpen: document.getElementById('chart-pane').classList.contains('open'),
+  toggleType: typeof toggleCharts, chartsOpenType: typeof chartsOpen}));
+""")
+    assert result['key'] == result['selectedKey']
+    assert result['status'] == result['before']['status']
+    assert result['rows'] == result['before']['rows']
+    assert result['total'] == result['before']['total']
+    assert result['active'] is True and result['pressed'] == 'true'
+    assert result['domFocus'] is True
+    assert result['premium'] and result['label'].startswith('SELECTED · ')
+    assert result['chartDisplay'] != 'none' and result['ledgerDisplay'] != 'none'
+    assert not result['chartHidden'] and not result['ledgerHidden'] and not result['chartOpen']
+    assert result['toggleType'] == 'undefined'
+    assert result['chartsOpenType'] == 'undefined'
+
+
+def test_shipped_unavailable_archive_and_unmatched_filter_empty_states(workdir):
+    html = MODULE_PATH.parent.joinpath('nifty-sensex-tomorrow.html').read_text()
+    result = _run_inline(html, workdir, r"""
+dateEmpty = '2026-12-31'; archiveData = null; applyFilters();
+var archive = {count: modelRows().length, filterCount: document.getElementById('filter-count').textContent,
+  body: document.getElementById('monitor-rows').innerHTML,
+  total: document.getElementById('total-count').textContent,
+  net: document.getElementById('tot-net').textContent,
+  header: document.getElementById('header-agg').textContent};
+dateEmpty = null; document.getElementById('sym-filter').value = 'NOT-A-SYMBOL';
+applyFilters();
+var filtered = {filterCount: document.getElementById('filter-count').textContent, all: modelRows().length,
+  body: document.getElementById('monitor-rows').innerHTML,
+  total: document.getElementById('total-count').textContent,
+  net: document.getElementById('tot-net').textContent};
+console.log('__MONITOR_RESULT__' + JSON.stringify({archive: archive, filtered: filtered}));
+""")
+    assert result['archive']['count'] == 0
+    assert result['archive']['filterCount'] == '0 of 0 trades'
+    assert 'No archived trades for 2026-12-31' in result['archive']['body']
+    assert result['archive']['total'] == '0 rows · 0 priced'
+    assert result['archive']['net'] == 'n/a'
+    assert '0 priced / 0 rows' in result['archive']['header']
+    assert result['filtered']['filterCount'] == f"0 of {result['filtered']['all']} trades"
+    assert 'No rows match the current filters' in result['filtered']['body']
+    assert result['filtered']['total'] == '0 rows · 0 priced'
+    assert result['filtered']['net'] == 'n/a'
+
+
+def test_shipped_keyboard_enter_and_space_sort_and_select(workdir):
+    html = MODULE_PATH.parent.joinpath('nifty-sensex-tomorrow.html').read_text()
+    result = _run_inline(html, workdir, r"""
+var prevented = 0;
+function keyEvent(key) { return {key: key, preventDefault: function() { prevented++; }}; }
+sortCol = null; sortAsc = false;
+keySort(keyEvent('Enter'), 'net');
+var enterSort = sortCol === 'net' && sortAsc === true;
+keySort(keyEvent(' '), 'net');
+var spaceSort = sortCol === 'net' && sortAsc === false;
+var selected = modelRows()[0], row = __el('keyboard-row');
+row.dataset = {key: selected.key, option: 'CE 25000 · lot 65', label: selected.key};
+__cards = [row];
+keySelect(keyEvent('Enter'), row);
+var enterSelect = selKey === selected.key && row.attrs['aria-pressed'] === 'true';
+selKey = null; row.classList.remove('active'); row.setAttribute('aria-pressed', 'false');
+keySelect(keyEvent(' '), row);
+var spaceSelect = selKey === selected.key && row.attrs['aria-pressed'] === 'true';
+console.log('__MONITOR_RESULT__' + JSON.stringify({enterSort: enterSort, spaceSort: spaceSort,
+  enterSelect: enterSelect, spaceSelect: spaceSelect, prevented: prevented}));
+""")
+    assert result == {'enterSort': True, 'spaceSort': True, 'enterSelect': True,
+                      'spaceSelect': True, 'prevented': 4}
+
+
+def _render_local_report(workdir, monkeypatch):
+    root = MODULE_PATH.parent
+    monkeypatch.setattr(mod, 'DATA_DIR', root / 'live_data')
+    signals = json.loads(root.joinpath('signals.json').read_text())['signals']
+    mod.render_html(signals, {'feed': 'offline'}, {})
+    return workdir.joinpath('nifty-sensex-tomorrow.html')
+
+
+def _freeze_report_now(monkeypatch):
+    class FixedDateTime(mod.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            current = cls(2027, 1, 2, 0, 42, tzinfo=mod.IST)
+            return current if tz is None else current.astimezone(tz)
+
+    monkeypatch.setattr(mod, 'datetime', FixedDateTime)
+
+
+def test_ist_row_times_include_full_half_hour_offset(workdir):
+    mod.render_html([], {'feed': 'offline'}, {})
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    result = _run_inline(html, workdir, r"""
+var sample = normRaw({key: 'NIFTY|1m|W|2027-01-01T10:23:00+05:30', symbol: 'NIFTY', tf: '1m',
+  kind: 'W', grade: 'GOLD', t_breakout: '2027-01-01T10:23:00+05:30', status: 'CLOSED',
+  option: {type: 'CE', strike: 25000, lot: 65}, premium: {}}, false);
+var row = buildRowHtml(sample, false);
+console.log('__MONITOR_RESULT__' + JSON.stringify({morning: fmtIsoShort('2027-01-01T10:23:00+05:30'),
+  afternoon: fmtIsoShort('2027-01-01T15:28:00+05:30'), human: fmtIsoShort('01 Jan 2027, 3:29 PM IST'),
+  midnight: fmtIsoShort('2027-01-01T00:15:00+05:30'), row: row}));
+""")
+    assert result['morning'] == '10:23 AM IST'
+    assert result['afternoon'] == '3:28 PM IST'
+    assert result['human'] == '3:29 PM IST'
+    assert result['midnight'] == '12:15 AM IST'
+    assert '>10:23 AM IST</td>' in result['row']
+    assert 'data-label="NIFTY 1m · W · 10:23 AM IST"' in result['row']
+
+
+def test_report_defaults_to_signal_session_date(workdir, monkeypatch):
+    _freeze_report_now(monkeypatch)
+    html = _render_local_report(workdir, monkeypatch).read_text()
+    assert "dataIso = '2027-01-01'" in html
+    assert re.search(r'<input type="date" id="date-picker"[^>]*value="2027-01-01"', html)
+
+
+def test_current_date_without_current_rows_is_empty_without_reload(workdir, monkeypatch):
+    _freeze_report_now(monkeypatch)
+    html = _render_local_report(workdir, monkeypatch).read_text()
+    result = _run_inline(html, workdir, r"""
+var reloads = 0;
+globalThis.location = {reload: function() { reloads++; }};
+series.setData([{time: 1, open: 1, high: 1, low: 1, close: 1}]);
+document.getElementById('date-picker').value = '2027-01-02';
+loadDate();
+console.log('__MONITOR_RESULT__' + JSON.stringify({reloads: reloads, rows: modelRows().length,
+  candles: series.data.length, dateEmpty: dateEmpty,
+  status: document.getElementById('chart-status').textContent}));
+""")
+    assert result['reloads'] == 0
+    assert result['rows'] == 0
+    assert result['candles'] == 0
+    assert result['dateEmpty'] == '2027-01-02'
+    assert 'no market candles for 2027-01-02' in result['status'].lower()
+
+
+def test_empty_ledger_resets_scroll_and_hint_matches_overflow(workdir, monkeypatch):
+    html = _render_local_report(workdir, monkeypatch).read_text()
+    result = _run_inline(html, workdir, r"""
+var wrap = __el('ledger-scroll');
+Object.assign(wrap, {scrollLeft: 400, scrollTop: 500, clientWidth: 1000, scrollWidth: 1420,
+  clientHeight: 800, scrollHeight: 800});
+document.getElementById('ledger-scroll-hint').textContent = 'SCROLL ↔ 17 COLS · ↕ ROWS';
+document.getElementById('sym-filter').value = 'NOT-A-SYMBOL';
+applyFilters();
+console.log('__MONITOR_RESULT__' + JSON.stringify({left: wrap.scrollLeft, top: wrap.scrollTop,
+  hint: document.getElementById('ledger-scroll-hint').textContent,
+  body: document.getElementById('monitor-rows').innerHTML}));
+""")
+    assert result['left'] == 0 and result['top'] == 0
+    assert 'No rows match the current filters' in result['body']
+    assert '↔' in result['hint'] and '↕' not in result['hint']
+    assert 'ALL ROWS VISIBLE' in result['hint']
+
+
+def test_option_heading_is_compact_and_loading_is_visible(workdir):
+    mod.render_html([], {'feed': 'offline'}, {})
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    result = _run_inline(html, workdir, r"""
+loadOptionChart('SENSEX', {type: 'PE', strike: 82300, lot: 20}, null, null);
+console.log('__MONITOR_RESULT__' + JSON.stringify({title: document.getElementById('opt-title').textContent,
+  provenance: document.getElementById('opt-provenance').textContent,
+  empty: document.getElementById('opt-empty').textContent}));
+""")
+    assert result['title'] == 'PE 82300 · OPTION OHLC · 5m · IST'
+    assert result['provenance'] == 'UPSTOX V3 · NOT BID/ASK'
+    assert 'loading' in result['empty'].lower()
+
+
+def test_source_switch_resets_stale_selection_and_footer(workdir, monkeypatch):
+    html = _render_local_report(workdir, monkeypatch).read_text()
+    result = _run_inline(html, workdir, r"""
+var selected = modelRows()[1], row = __el('selected-row');
+row.dataset = {key: selected.key, label: selected.symbol + ' ' + selected.tf + ' · ' + selected.kind + ' · OLD',
+  option: 'PE 82300 · lot 20', entryLtp: '₹400.85', exitLtp: '₹393.65', realNet: '-₹168'};
+__cards = [row];
+selectByKey(selected.key, row);
+setLedgerSource('telegram');
+console.log('__MONITOR_RESULT__' + JSON.stringify({label: document.getElementById('sel-label').textContent,
+  footer: document.getElementById('prem-line').textContent, key: selKey,
+  active: row.classList.contains('active'), rows: modelRows().length}));
+""")
+    assert result['label'] == 'ALL TRADES · latest signal markers'
+    assert result['footer'].startswith('Source: telegram-wm-alerts')
+    assert 'ENTRY LTP' not in result['footer']
+    assert result['key'] is None and result['active'] is False
+    assert result['rows'] == 57
+
+
+def test_watch_selection_preserves_key_and_explains_no_option(workdir, monkeypatch):
+    html = _render_local_report(workdir, monkeypatch).read_text()
+    result = _run_inline(html, workdir, r"""
+archiveData = {signals: [], telegram: {alerts: rawTelegram}, optionQuotes: {series: {}}, date: '2027-01-01',
+  candles: {NIFTY: {candles: [], signals: []}, SENSEX: {candles: [], signals: []}}};
+ledgerSrc = 'telegram'; dateEmpty = null;
+var watch = modelRows().find(r => r.matched === false), t = istTsToEpoch(watch.t_breakout);
+function candles() { return [{time: t - 60, open: 1, high: 2, low: 0, close: 1},
+  {time: t, open: 1, high: 2, low: 0, close: 1}]; }
+archiveData.candles.NIFTY.candles = candles(); archiveData.candles.SENSEX.candles = candles();
+var row = __el('watch-row');
+row.dataset = {key: watch.key, breakout: watch.t_breakout,
+  label: watch.symbol + ' ' + watch.tf + ' · ' + watch.kind + ' · ' + fmtIsoShort(watch.t_breakout), option: ''};
+__cards = [row];
+selectByKey(watch.key, row);
+console.log('__MONITOR_RESULT__' + JSON.stringify({expected: watch.key, key: selKey,
+  empty: document.getElementById('opt-empty').textContent,
+  title: document.getElementById('opt-title').textContent,
+  footer: document.getElementById('prem-line').textContent,
+  statusHidden: document.getElementById('chart-status').hidden}));
+""")
+    assert result['key'] == result['expected']
+    assert 'WATCH ONLY' in result['empty'] and 'premium not applicable' in result['empty']
+    assert 'WATCH ONLY' in result['title']
+    assert 'WATCH ONLY' in result['footer']
+    assert result.get('statusHidden') is True
+
+
+def test_market_loading_and_error_status_are_visible(workdir):
+    mod.render_html([], {'feed': 'offline'}, {})
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    result = _run_inline(html, workdir, r"""
+var output = {};
+globalThis.fetch = function() { return new Promise(function() {}); };
+loadSym('NIFTY');
+output.loading = {text: document.getElementById('chart-status').textContent,
+  hidden: document.getElementById('chart-status').hidden};
+globalThis.fetch = function() { return Promise.reject(new Error('feed')); };
+loadSym('NIFTY');
+setImmediate(function() {
+  output.error = {text: document.getElementById('chart-status').textContent,
+    hidden: document.getElementById('chart-status').hidden};
+  console.log('__MONITOR_RESULT__' + JSON.stringify(output));
+});
+""")
+    assert 'loading' in result['loading']['text'].lower()
+    assert result['loading'].get('hidden') is False
+    assert 'market candle feed unavailable' in result['error']['text'].lower()
+    assert result['error'].get('hidden') is False
+    assert 'id="chart-status" role="status" aria-live="polite"' in html
+
+
+def test_focus_range_applies_options_before_visible_range(workdir):
+    mod.render_html([], {'feed': 'offline'}, {})
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    result = _run_inline(html, workdir, r"""
+var calls = [];
+var fakeApi = {
+  timeScale: function() { return {setVisibleLogicalRange: function(range) { calls.push(['range', range]); }}; },
+  applyOptions: function(options) { calls.push(['options', options]); }
+};
+applyFocusRange(fakeApi, {from: 3, to: 8}, 16, 8);
+var points = [{time: 100}, {time: 200}, {time: 300}, {time: 400}, {time: 500}];
+console.log('__MONITOR_RESULT__' + JSON.stringify({calls: calls,
+  watchRange: focusLogicalRange(points, 300, 300)}));
+""")
+    assert result['calls'] == [
+        ['options', {'timeScale': {'barSpacing': 16, 'rightOffset': 8}}],
+        ['range', {'from': 3, 'to': 8}],
+    ]
+    assert result['watchRange'] == {'from': 0, 'to': 4}
+
+
+def test_empty_date_controls_do_not_reload_live_charts(workdir, monkeypatch):
+    html = _render_local_report(workdir, monkeypatch).read_text()
+    result = _run_inline(html, workdir, r"""
+var fetches = 0;
+globalThis.fetch = function() { fetches++; return new Promise(function() {}); };
+selKey = 'STALE'; selBo = 'STALE'; focusRange = {entry: 1, exit: 2}; lastOptSelection = {sym: 'NIFTY'};
+var seqBefore = symRequestSeq;
+showDateEmpty('2027-01-02');
+var seqAfter = symRequestSeq;
+function snapshot() { return {label: document.getElementById('sel-label').textContent,
+  footer: document.getElementById('prem-line').textContent,
+  status: document.getElementById('chart-status').textContent,
+  statusHidden: document.getElementById('chart-status').hidden,
+  option: document.getElementById('opt-empty').textContent, candles: series.data.length}; }
+setLedgerSource('telegram'); var source = snapshot();
+clearTrade(); var clear = snapshot();
+setOptTf('1m'); var optionTf = snapshot();
+loadSym('SENSEX'); var symbol = snapshot();
+setTf('15m'); var underlyingTf = snapshot();
+console.log('__MONITOR_RESULT__' + JSON.stringify({fetches: fetches, seqBefore: seqBefore, seqAfter: seqAfter,
+  key: selKey, bo: selBo, focus: focusRange, lastOptSelection: lastOptSelection, symbolValue: selSym,
+  source: source, clear: clear, optionTf: optionTf, symbol: symbol, underlyingTf: underlyingTf}));
+""")
+    assert result['fetches'] == 0
+    assert result['seqAfter'] == result['seqBefore'] + 1
+    assert result['symbolValue'] == 'SENSEX'
+    assert result['key'] is None and result['bo'] is None
+    assert result['focus'] is None and result['lastOptSelection'] is None
+    for name in ('source', 'clear', 'optionTf', 'symbol', 'underlyingTf'):
+        state = result[name]
+        assert state['label'] == 'NO MARKET DATA · 2027-01-02', name
+        assert state['footer'] == 'No archived trades for 2027-01-02', name
+        assert state['status'] == 'No market candles for 2027-01-02', name
+        assert state['statusHidden'] is False, name
+        assert state['option'] == 'No option candles for 2027-01-02', name
+        assert state['candles'] == 0, name
+
+
+def test_telegram_chart_links_are_served_or_explicitly_unavailable(workdir, monkeypatch):
+    root = MODULE_PATH.parent
+    monkeypatch.setattr(mod, 'DATA_DIR', root / 'live_data')
+    monkeypatch.setattr(mod, 'CHART_DIR', root / 'live_charts')
+    signals = json.loads(root.joinpath('signals.json').read_text())['signals']
+    mod.render_html(signals, {'feed': 'offline'}, {})
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    result = _run_inline(html, workdir, r"""
+ledgerSrc = 'telegram'; dateEmpty = null; applyFilters();
+var rows = modelRows();
+var archived = normRaw({symbol: 'NIFTY', tf: '1m', kind: 'W', decision_ts: '2027-01-01T10:28:00+05:30',
+  matched: false, chart_path: '/workspaces/test-rag/.agent-artifacts/w-m-research/ws_charts/NIFTY_1m_W_20270101_1028.png'}, true);
+var missing = normRaw({symbol: 'NIFTY', tf: '1m', kind: 'W', decision_ts: '2027-01-01T10:23:00+05:30',
+  matched: false, chart_path: '/workspaces/test-rag/.agent-artifacts/w-m-research/ws_charts/NIFTY_1m_W_20270101_1023.png'}, true);
+var stale = normRaw({symbol: 'SENSEX', tf: '1m', kind: 'M', decision_ts: '2027-01-01T14:34:00+05:30',
+  matched: true, chart_path: '/workspaces/test-rag/.agent-artifacts/w-m-research/ws_charts/SENSEX_1m_M_20270101_1434.png'}, true);
+var oldSession = normRaw({symbol: 'NIFTY', tf: '1m', kind: 'W', decision_ts: '2026-12-31T10:28:00+05:30',
+  matched: false, chart_path: '/workspaces/test-rag/.agent-artifacts/w-m-research/ws_charts/NIFTY_1m_W_20261231_1028.png'}, true);
+console.log('__MONITOR_RESULT__' + JSON.stringify({count: rows.length,
+  rows: rows.map(r => ({key: r.key, path: r.chart_path, html: chartLink(r)})),
+  archivePath: archived.chart_path, archiveHtml: chartLink(archived), missingHtml: chartLink(missing),
+  stalePath: stale.chart_path, staleHtml: chartLink(stale),
+  oldSessionPath: oldSession.chart_path, oldSessionHtml: chartLink(oldSession)}));
+""")
+    alerts = json.loads(root.joinpath('live_data/telegram_alerts.json').read_text())['alerts']
+
+    def normalized(value):
+        name = Path(str(value or '')).name
+        name = re.sub(r'_\d{8}(?=[_\.])', '', name)
+        return re.sub(r'_IST\.png$', '.png', name, flags=re.I)
+
+    reference_mtime = root.joinpath('live_data/telegram_alerts.json').stat().st_mtime
+    inventory = {normalized(path.name) for path in root.joinpath('live_charts').glob('*.png')
+                 if 0 <= reference_mtime - path.stat().st_mtime <= 900}
+    data_iso = max(str(alert.get('decision_ts') or alert.get('t_breakout') or '')[:10] for alert in alerts)
+    expected_linked = sum(normalized(alert.get('chart_path')) in inventory and
+                          str(alert.get('decision_ts') or alert.get('t_breakout') or '')[:10] == data_iso
+                          for alert in alerts)
+    expected_unavailable = len(alerts) - expected_linked
+    linked = [row for row in result['rows'] if row['path']]
+    unavailable = [row for row in result['rows'] if not row['path']]
+    assert result['count'] == len(alerts) == 57
+    assert expected_linked > 0 and expected_unavailable > 0
+    assert len(linked) == expected_linked
+    assert len(unavailable) == expected_unavailable
+    for row in linked:
+        assert row['path'].startswith('live_charts/')
+        assert root.joinpath(row['path']).is_file()
+        assert 'target="_blank" rel="noopener"' in row['html']
+        assert 'href="/' not in row['html']
+    for row in unavailable:
+        assert 'CHART N/A' in row['html']
+        assert 'Chart image not included in this report' in row['html']
+        assert '<a ' not in row['html']
+    assert result['archivePath'] == 'live_charts/NIFTY_1m_W_1028.png'
+    assert 'href="live_charts/NIFTY_1m_W_1028.png"' in result['archiveHtml']
+    assert 'CHART N/A' in result['missingHtml']
+    assert result['stalePath'] == '' and 'CHART N/A' in result['staleHtml']
+    assert result['oldSessionPath'] == '' and 'CHART N/A' in result['oldSessionHtml']
+    assert '/workspaces/test-rag' not in html
+
+
+def test_selected_markers_stop_at_actual_trade_exit(workdir):
+    mod.render_html([], {'feed': 'offline'}, {})
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    result = _run_inline(html, workdir, r"""
+var bo = '2027-01-01T09:51:00+05:30', key = 'NIFTY|1m|W|' + bo;
+var times = ['2027-01-01T09:50:00+05:30', '2027-01-01T09:51:00+05:30',
+  '2027-01-01T09:52:00+05:30', '2027-01-01T09:53:00+05:30',
+  '2027-01-01T09:54:00+05:30', '2027-01-01T09:55:00+05:30'].map(istTsToEpoch);
+var match = {symbol: 'NIFTY', tf: '1m', kind: 'W', t_breakout: bo,
+  entry_t: '2027-01-01T09:52:00+05:30', exit_t: '2027-01-01T09:53:00+05:30',
+  markers: [{time: times[2], text: 'ENTRY'}, {time: times[3], text: 'TGT'}, {time: times[4], text: 'STOP'}]};
+archiveData = {signals: [match], telegram: {alerts: []}, optionQuotes: {}, candles: {}, date: '2027-01-01'};
+ledgerSrc = 'monitor'; dateEmpty = null; selWatch = false;
+var markerSets = [];
+mk = {setMarkers: function(markers) { markerSets.push(markers.map(m => m.text)); }};
+var candles = times.map(t => ({time: t, open: 1, high: 2, low: 0, close: 1}));
+applySymData('NIFTY', '1m', bo, key, null, {candles_1m: candles, signals_1m: [match]});
+console.log('__MONITOR_RESULT__' + JSON.stringify({markers: markerSets[markerSets.length - 1],
+  focus: focusRange, key: selKey, expectedKey: key, expectedExit: times[3]}));
+""")
+    assert result['markers'] == ['ENTRY', 'TGT']
+    assert result['key'] == result['expectedKey']
+    assert result['focus']['exit'] == result['expectedExit']
+
+
+def test_archive_telegram_row_keys_are_canonical_and_unique(workdir):
+    mod.render_html([], {'feed': 'offline'}, {})
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    root = MODULE_PATH.parent
+    history = json.loads(root.joinpath('history/2027-01-01/telegram_alerts.json').read_text())['alerts']
+    result = _run_inline(html, workdir, f"""
+var rows = {json.dumps(history)}.map(a => normRaw(a, true));
+console.log('__MONITOR_RESULT__' + JSON.stringify({{keys: rows.map(r => r.key)}}));
+""")
+    expected = [f"{row.get('symbol')}|{row.get('tf') or '1m'}|{row.get('kind') or ''}|"
+                f"{row.get('decision_ts') or row.get('t_breakout') or ''}" for row in history]
+    assert len(history) == 57
+    assert result['keys'] == expected
+    assert len(set(result['keys'])) == 57
+
+
+def test_selected_marker_ink_is_readable_on_candles(workdir):
+    mod.render_html([], {'feed': 'offline'}, {})
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    result = _run_inline(html, workdir, r"""
+var bo = '2027-01-01T09:51:00+05:30', key = 'NIFTY|1m|W|' + bo;
+var times = ['2027-01-01T09:50:00+05:30', '2027-01-01T09:51:00+05:30',
+  '2027-01-01T09:52:00+05:30', '2027-01-01T09:53:00+05:30',
+  '2027-01-01T09:54:00+05:30', '2027-01-01T09:55:00+05:30'].map(istTsToEpoch);
+var match = {symbol: 'NIFTY', tf: '1m', kind: 'W', t_breakout: bo,
+  entry_t: '2027-01-01T09:52:00+05:30', exit_t: '2027-01-01T09:54:00+05:30',
+  markers: [{time: times[2], text: 'ENTRY', color: '#4ade80'},
+    {time: times[3], text: 'STOP', color: '#fb7185'},
+    {time: times[4], text: 'TGT 1R', color: '#fde047'}]};
+archiveData = {signals: [match], telegram: {alerts: []}, optionQuotes: {}, candles: {}, date: '2027-01-01'};
+ledgerSrc = 'monitor'; dateEmpty = null; selWatch = false;
+var markerSets = [];
+mk = {setMarkers: function(markers) { markerSets.push(markers.map(m => ({text: m.text, color: m.color, time: m.time}))); }};
+var candles = times.map(t => ({time: t, open: 1, high: 2, low: 0, close: 1}));
+applySymData('NIFTY', '1m', bo, key, null, {candles_1m: candles, signals_1m: [match]});
+console.log('__MONITOR_RESULT__' + JSON.stringify({markers: markerSets[markerSets.length - 1],
+  expectedTimes: [times[2], times[3], times[4]]}));
+""")
+    assert [(m['text'], m['color']) for m in result['markers']] == [
+        ('ENTRY', '#ffffff'), ('STOP', '#ffffff'), ('TGT 1R', '#fde047')]
+    assert [m['time'] for m in result['markers']] == result['expectedTimes']
+
+
+def test_marker_labels_have_scoped_dark_contrast_outline(workdir):
+    mod.render_html([], {'feed': 'offline'}, {})
+    html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
+    result = _run_inline(html, workdir, r"""
+function contextFor(id) {
+  var ctx = Object.create(CanvasRenderingContext2D.prototype);
+  ctx.canvas = {id: id, parentElement: null};
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1; ctx.lineJoin = 'miter'; ctx.__canvasStack = [];
+  return ctx;
+}
+var underlying = contextFor('lc-chart');
+underlying.fillText('ENTRY 25219.70 CE 25200', 10, 20);
+underlying.fillText('10:23 IST', 10, 40);
+var option = contextFor('lc-option');
+option.fillText('EXIT LTP ₹20.00', 10, 20);
+var outside = contextFor('other');
+outside.fillText('ENTRY 1', 0, 0);
+console.log('__MONITOR_RESULT__' + JSON.stringify({calls: __canvasCalls,
+  restored: {strokeStyle: underlying.strokeStyle, lineWidth: underlying.lineWidth,
+    lineJoin: underlying.lineJoin}}));
+""")
+    calls = result['calls']
+    assert [(c['op'], c['text']) for c in calls] == [
+        ('stroke', 'ENTRY 25219.70 CE 25200'), ('fill', 'ENTRY 25219.70 CE 25200'),
+        ('fill', '10:23 IST'),
+        ('stroke', 'EXIT LTP ₹20.00'), ('fill', 'EXIT LTP ₹20.00'),
+        ('fill', 'ENTRY 1'),
+    ]
+    strokes = [c for c in calls if c['op'] == 'stroke']
+    assert len(strokes) == 2
+    assert all(c['strokeStyle'] == '#020617' and c['lineWidth'] == 3 and c['lineJoin'] == 'round'
+               for c in strokes)
+    assert result['restored'] == {'strokeStyle': '#ffffff', 'lineWidth': 1, 'lineJoin': 'miter'}
+
+
+def test_idle_footer_never_presents_an_unselected_trade_as_current(workdir, monkeypatch):
+    html = _render_local_report(workdir, monkeypatch).read_text()
+    result = _run_inline(html, workdir, r"""
+ledgerSrc = 'monitor'; dateEmpty = null; selKey = null; sortCol = null;
+document.getElementById('prem-line').textContent = basePrem;
+applyFilters();
+var initial = document.getElementById('prem-line').textContent;
+document.getElementById('sym-filter').value = 'NOT-A-SYMBOL';
+applyFilters();
+console.log('__MONITOR_RESULT__' + JSON.stringify({initial: initial,
+  empty: document.getElementById('prem-line').textContent,
+  header: document.getElementById('header-agg').textContent,
+  rows: filteredSortedRows().length}));
+""")
+    assert result['rows'] == 0
+    assert '0 priced / 0 rows' in result['header']
+    for state in ('initial', 'empty'):
+        footer = result[state]
+        assert footer.startswith('NO ROW SELECTED')
+        assert 'current filter' in footer
+        assert 'REAL P&L' not in footer and 'ENTRY LTP' not in footer
+
+
+def test_selection_state_survives_sort_and_filter_rerender(workdir, monkeypatch):
+    html = _render_local_report(workdir, monkeypatch).read_text()
+    result = _run_inline(html, workdir, r"""
+ledgerSrc = 'monitor'; dateEmpty = null; sortCol = null; selKey = null;
+applyFilters();
+var selected = modelRows().find(r => r.key === 'NIFTY|1m|W|2027-01-01T09:47:00+05:30');
+selKey = selected.key; selBo = selected.t_breakout;
+function selectedTag() {
+  var tags = document.getElementById('monitor-rows').innerHTML.match(/<tr[^>]*>/g) || [];
+  return tags.find(t => t.includes('data-key="' + selected.key + '"')) || null;
+}
+sortLedger('net');
+var sorted = selectedTag();
+document.getElementById('tf-filter').value = '5m';
+applyFilters();
+var excluded = selectedTag();
+document.getElementById('tf-filter').value = 'ALL';
+applyFilters();
+var restored = selectedTag();
+console.log('__MONITOR_RESULT__' + JSON.stringify({key: selected.key, sorted: sorted,
+  excluded: excluded, restored: restored, selectedKey: selKey}));
+""")
+    assert result['selectedKey'] == result['key']
+    assert result['excluded'] is None
+    for state in ('sorted', 'restored'):
+        tag = result[state]
+        assert tag and 'active' in tag
+        assert 'aria-pressed="true"' in tag
+
+
+def test_archive_telegram_entry_uses_raw_entry_fallback(workdir, monkeypatch):
+    html = _render_local_report(workdir, monkeypatch).read_text()
+    history = json.loads(MODULE_PATH.parent.joinpath('history/2027-01-01/telegram_alerts.json').read_text())['alerts']
+    raw = next(row for row in history if row.get('matched'))
+    result = _run_inline(html, workdir, f"""
+var raw = {json.dumps(raw)};
+var row = normRaw(raw, true);
+console.log('__MONITOR_RESULT__' + JSON.stringify({{spot: row.spot, sortEntry: rawVal(row, 'entry'),
+  cell: buildRowHtml(row, true), expected: {json.dumps(raw['entry'])}}}));
+""")
+    assert result['spot'] == result['expected'] == 25263.55
+    assert result['sortEntry'] == result['expected']
+    assert '<td class="n">25263.55</td>' in result['cell']

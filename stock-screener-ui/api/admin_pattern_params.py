@@ -1252,6 +1252,17 @@ def _parse_as_of(value: Any) -> Optional[pd.Timestamp]:
     return ts
 
 
+def _canonical_as_of_input(
+    value: Optional[str], parsed: Optional[pd.Timestamp]
+) -> Optional[str]:
+    """Preserve explicit offsets and make naive upstream inputs aware."""
+    if value is None or parsed is None:
+        return None
+    if pd.Timestamp(value).tzinfo is None:
+        return parsed.isoformat()
+    return value
+
+
 def _resolve_india_instrument_key(symbol: str) -> str:
     sym = str(symbol or "").strip().upper()
     if not sym:
@@ -1517,6 +1528,25 @@ def _resample_causal(frame: pd.DataFrame, minutes: int) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # Preview detection
 # ---------------------------------------------------------------------------
+
+
+def _hit_at_or_before(hit: Dict[str, Any], cutoff: pd.Timestamp) -> bool:
+    """Return whether every available hit timestamp is inside the causal prefix."""
+    values = [
+        hit.get(key)
+        for key in ("time", "decision_ts", "t_breakout")
+        if hit.get(key) is not None
+    ]
+    if not values:
+        return False
+    for value in values:
+        try:
+            timestamp = pd.Timestamp(_to_ist_iso(value))
+        except (TypeError, ValueError):
+            return False
+        if pd.isna(timestamp) or timestamp > cutoff:
+            return False
+    return True
 
 
 def _pattern_hit_to_dict(
@@ -2071,15 +2101,31 @@ def preview_pattern_params(
             detail="Telegram alerts are only available for NIFTY and SENSEX",
         )
 
+    pattern_key_raw = str(payload.pattern_key or "").strip()
+    group, specific = _resolve_pattern_key(pattern_key_raw)
+    if group is None:
+        raise HTTPException(
+            status_code=400, detail=f"Unknown pattern_key: {payload.pattern_key!r}"
+        )
+    if source_mode == "telegram" and (
+        group != "wm_structure" or specific is not None
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Telegram preview requires the wm_structure pattern family",
+        )
+
+    as_of_ts = _parse_as_of(payload.as_of)
+    request_as_of = _canonical_as_of_input(payload.as_of, as_of_ts)
+
     if source_mode == "telegram":
-        as_of_ts = _parse_as_of(payload.as_of)
-        raw_frame, _source = _fetch_preview_candles(symbol, payload.as_of)
+        raw_frame, _source = _fetch_preview_candles(symbol, request_as_of)
         frame = _normalize_frame(raw_frame, naive_tz=_IST, target_tz=_IST)
         if as_of_ts is not None and not frame.empty:
             frame = frame[frame.index <= as_of_ts]
         tf_frame = _resample_causal(frame, spec.minutes)
         adapter = _load_telegram_wm_adapter()
-        alerts = adapter.load_telegram_alerts(symbols=[symbol], until=payload.as_of)
+        alerts = adapter.load_telegram_alerts(symbols=[symbol], until=request_as_of)
         hits = _json_safe(adapter.to_preview_hits(alerts))
         if as_of_ts is not None:
             causal_hits = []
@@ -2109,13 +2155,6 @@ def preview_pattern_params(
             **_preview_chart_payload(chart_frame, chart_hits),
         }
 
-    pattern_key_raw = str(payload.pattern_key or "").strip()
-    group, _specific = _resolve_pattern_key(pattern_key_raw)
-    if group is None:
-        raise HTTPException(
-            status_code=400, detail=f"Unknown pattern_key: {payload.pattern_key!r}"
-        )
-
     catalog = _get_catalog()
     params = catalog[group]["params"]
     overrides = _normalize_preview_overrides(
@@ -2127,9 +2166,7 @@ def preview_pattern_params(
     }
     params_used.update(overrides)
 
-    as_of_ts = _parse_as_of(payload.as_of)
-
-    raw_frame, source = _fetch_preview_candles(symbol, payload.as_of)
+    raw_frame, source = _fetch_preview_candles(symbol, request_as_of)
 
     frame = _normalize_frame(raw_frame, naive_tz=_IST, target_tz=_IST)
     if as_of_ts is not None and not frame.empty:
@@ -2187,17 +2224,18 @@ def preview_pattern_params(
     last_bar_time = _to_ist_iso(tf_frame.index[-1]) if not tf_frame.empty else None
     for hit in raw_hits:
         if isinstance(hit, dict):
-            clean = _json_safe(hit)
-            clean.setdefault("symbol", symbol)
-            if clean.get("time") is not None:
-                clean["time"] = _to_ist_iso(clean["time"])
-            if not clean.get("time"):
-                clean["time"] = last_bar_time
-            clean.setdefault("price", None)
-            hits.append(clean)
+            candidate = _json_safe(hit)
+            candidate.setdefault("symbol", symbol)
+            if candidate.get("time") is not None:
+                candidate["time"] = _to_ist_iso(candidate["time"])
+            if not candidate.get("time"):
+                candidate["time"] = last_bar_time
+            candidate.setdefault("price", None)
         else:
-            converted = _pattern_hit_to_dict(hit, tf_frame, symbol)
-            hits.append(converted)
+            candidate = _pattern_hit_to_dict(hit, tf_frame, symbol)
+        if as_of_ts is not None and not _hit_at_or_before(candidate, as_of_ts):
+            continue
+        hits.append(candidate)
 
     return {
         "count": len(hits),

@@ -21,6 +21,7 @@ import json
 import logging
 import math
 import os
+import re
 import shutil
 import sys
 import time
@@ -706,14 +707,13 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
                 f" · V3 OPTION OHLC (not bid/ask fill)")
 
     live_rows, closed_rows, real_nets, margins, costs_list, ltp_nets = [], [], [], [], [], []
-    first_prem_plain, first_prem_html = None, None
     for s in signals[::-1]:
         o = s['option']
         is_live = s.get('status', 'LIVE') == 'LIVE'
         state = 'LIVE' if is_live else 'CLOSED'
         pts = s.get('live_pts', 0.0) if is_live else s.get('realized_pts', 0.0)
         pcol = UP if pts >= 0 else DOWN
-        real_rs, prem_detail, prem_html = premium_of(s)
+        real_rs, prem_detail, _prem_html = premium_of(s)
         if real_rs != 'n/a':
             real_nets.append(s['premium']['real_net_rs'])
             margins.append(s['premium'].get('margin_used_rs'))
@@ -722,8 +722,6 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
             rcol_attr = f' style="color:{rcol}"'
             real_cell = f'<span style="color:{rcol}">{real_rs}</span>'
             roi_cell = f'<span style="color:{rcol}">{fmt_roi(s["premium"].get("roi_pct"))}</span>'
-            if first_prem_plain is None:
-                first_prem_plain, first_prem_html = prem_detail, prem_html
         else:
             rcol_attr = ''
             real_cell = '<span class="muted">n/a</span>'
@@ -810,20 +808,19 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
         )
         (live_rows if is_live else closed_rows).append(row)
 
-    ltp_agg = (f' · V3 LTP NET (bar-close marks) <b style="color:{UP if sum(ltp_nets) >= 0 else DOWN}">'
-               f'{fmt_rs(sum(ltp_nets), signed=True)}</b> · {len(ltp_nets)} LTP')
     if real_nets:
         real_sum = sum(real_nets)
         m_sum = sum(x for x in margins if x is not None)
         c_sum = sum(x for x in costs_list if x is not None)
-        real_agg = ('REAL P&L (V3 OHLC, exact) <b style="color:{col}">{val}</b> · MARGIN ₹{m:,.0f}'
-                    ' · COSTS ₹{c:,.0f} · {n} TRADES' + ltp_agg).format(
+        real_agg = ('REAL P&L <b style="color:{col}">{val}</b> · MARGIN ₹{m:,.0f}'
+                    ' · COSTS ₹{c:,.0f} · {n} priced / {total} rows').format(
                         col=UP if real_sum >= 0 else DOWN, val=signed_rs(real_sum),
-                        m=m_sum, c=c_sum, n=len(real_nets))
+                        m=m_sum, c=c_sum, n=len(real_nets), total=len(signals))
     else:
-        real_agg = 'REAL NET n/a · MARGIN n/a · COSTS n/a · 0 QUOTE ROWS' + ltp_agg
-    base_plain = first_prem_plain or 'REAL PREMIUM · real bid/ask unavailable · real premium unavailable'
-    base_prem = first_prem_html or base_plain
+        real_agg = f'REAL P&L n/a · MARGIN n/a · COSTS n/a · 0 priced / {len(signals)} rows'
+    base_plain = ('NO ROW SELECTED · select a ledger row for its premium / decision details · '
+                  'header + TOTAL summarize the current filter')
+    base_prem = html.escape(base_plain)
     now = datetime.now(IST)
     today_iso = now.date().isoformat()
     date_choices = sorted(set(history_dates()) | {today_iso})
@@ -831,15 +828,113 @@ def render_html(signals: list[dict], status: dict, charts: dict[str, str]) -> No
     session_open = (now.weekday() < 5
                     and pd.Timestamp('09:15').time() <= now.time() < pd.Timestamp('15:30').time())
     default_sym = esc(signals[0]['symbol'] if signals else 'NIFTY')
-    table_body = (
-        f'<tbody class="monitor-rows"><tr class="group"><td colspan="17">LIVE · active positions ({len(live_rows)})</td></tr>'
-        + ''.join(live_rows)
-        + '</tbody>'
-        + f'<tbody class="monitor-rows"><tr class="group"><td colspan="17">CLOSED · today ({len(closed_rows)})</td></tr>'
-        + ''.join(closed_rows)
-        + '</tbody>'
-        + '<tbody id="telegram-rows" style="display:none"></tbody>'
-    )
+    table_body = ('<tbody id="monitor-rows" class="monitor-rows"></tbody>'
+                  '<tbody id="telegram-rows" class="telegram-rows" style="display:none"></tbody>')
+
+    def raw_premium(p: dict) -> dict:
+        ep, xp = (p.get('entry') or {}), (p.get('exit') or {})
+        return {'entry': {'ask': _num(ep.get('ask')), 'bid': _num(ep.get('bid')),
+                          'ts_ist': ep.get('ts_ist'),
+                          'instrument_key': ep.get('instrument_key')} if ep else None,
+                'exit': {'fill': _num(xp.get('fill')), 'ts_ist': xp.get('ts_ist'),
+                         'instrument_key': xp.get('instrument_key')} if xp else None,
+                'best_bid': _num(p.get('best_bid')),
+                'best_bid_ts_ist': p.get('best_bid_ts_ist'),
+                'margin_used_rs': _num(p.get('margin_used_rs')),
+                'costs_rs': _num(p.get('costs_rs')),
+                'gross_rs': _num(p.get('gross_rs')),
+                'real_net_rs': _num(p.get('real_net_rs')),
+                'roi_pct': _num(p.get('roi_pct')),
+                'entry_ltp': _num(p.get('entry_ltp')),
+                'exit_ltp': _num(p.get('exit_ltp')),
+                'ltp_gross_rs': _num(p.get('ltp_gross_rs')),
+                'ltp_costs_rs': _num(p.get('ltp_costs_rs')),
+                'ltp_net_rs': _num(p.get('ltp_net_rs')),
+                'ltp_roi_pct': _num(p.get('ltp_roi_pct')),
+                'ltp_entry_ts_ist': p.get('ltp_entry_ts_ist'),
+                'ltp_exit_ts_ist': p.get('ltp_exit_ts_ist'),
+                'basis': p.get('basis'), 'label': p.get('label')}
+
+    raw_signals = []
+    for s in signals:
+        o = s.get('option') or {}
+        raw_signals.append({
+            'key': f"{s['symbol']}|{s.get('tf', '1m')}|{s['kind']}|{s['t_breakout']}",
+            'symbol': s['symbol'], 'tf': s.get('tf', '1m'), 'kind': s['kind'],
+            'grade': s.get('grade'), 't_breakout': s['t_breakout'],
+            'status': s.get('status', 'LIVE'), 'exit_reason': s.get('exit_reason', ''),
+            'spot': _num(s.get('spot')), 'stop': _num(s.get('stop')),
+            'target': _num(s.get('target')), 'spot_now': _num(s.get('spot_now')),
+            'exit_price': _num(s.get('exit_price')), 'exit_t': s.get('exit_t'),
+            'realized_pts': _num(s.get('realized_pts')), 'live_pts': _num(s.get('live_pts')),
+            'r_mult': _num(s.get('r_mult')), 'hits': s.get('hits', ''),
+            'option': {'type': o.get('type'), 'strike': _num(o.get('strike')),
+                       'lot': o.get('lot'), 'instrument_key': o.get('instrument_key')},
+            'premium': raw_premium(s.get('premium') if isinstance(s.get('premium'), dict) else {}),
+        })
+
+    def chart_name(value) -> str:
+        name = Path(str(value or '')).name
+        name = re.sub(r'_\d{8}(?=[_\.])', '', name)
+        return re.sub(r'_IST\.png$', '.png', name, flags=re.I)
+
+    reference_mtime = None
+    for candidate in (DATA_DIR / 'telegram_alerts.json', JSON_OUT):
+        if candidate.is_file():
+            reference_mtime = candidate.stat().st_mtime
+            break
+    chart_candidates: dict[str, list[str]] = {}
+    for path in sorted(CHART_DIR.glob('*.png')):
+        if not path.is_file() or reference_mtime is None:
+            continue
+        # CHART_DIR is a cache; only trust images from the current JSON run, not stale namesakes.
+        if not 0 <= reference_mtime - path.stat().st_mtime <= 900:
+            continue
+        chart_candidates.setdefault(chart_name(path.name), []).append('live_charts/' + quote(path.name))
+    served_charts = {name: urls[0] for name, urls in chart_candidates.items() if len(urls) == 1}
+
+    def served_chart_link(value) -> str:
+        return served_charts.get(chart_name(value), '')
+
+    try:
+        tg_saved = json.loads((DATA_DIR / 'telegram_alerts.json').read_text()) if (DATA_DIR / 'telegram_alerts.json').exists() else {}
+    except Exception:
+        tg_saved = {}
+    raw_telegram = []
+    for a in (tg_saved.get('alerts', []) if isinstance(tg_saved, dict) else []):
+        o = a.get('option') or {}
+        raw_telegram.append({
+            'key': f"{a.get('symbol')}|{a.get('tf') or '1m'}|{a.get('kind')}|{a.get('decision_ts')}",
+            'symbol': a.get('symbol'), 'tf': a.get('tf'), 'kind': a.get('kind'),
+            'grade': a.get('grade'), 't_breakout': a.get('decision_ts'),
+            'decision_label_ist': a.get('decision_label_ist'),
+            'alert_label_ist': a.get('alert_label_ist'),
+            'pre_ref': a.get('pre_ref'), 'chart_path': served_chart_link(a.get('chart_path')),
+            'neckline': _num(a.get('neckline')),
+            'status': a.get('status', 'WATCH'), 'matched': bool(a.get('matched')),
+            'spot': _num(a.get('entry')), 'stop': _num(a.get('stop')),
+            'target': _num(a.get('target')), 'exit_price': _num(a.get('exit')),
+            'spot_now': _num(a.get('spot_now')), 'exit_t': a.get('exit_t'),
+            'realized_pts': _num(a.get('realized_pts')), 'live_pts': _num(a.get('live_pts')),
+            'r_mult': _num(a.get('r_mult')),
+            'option': {'type': (o or {}).get('type'), 'strike': _num((o or {}).get('strike')),
+                       'lot': (o or {}).get('lot'), 'instrument_key': (o or {}).get('instrument_key')},
+            'premium': raw_premium(a.get('premium') if isinstance(a.get('premium'), dict) else {}),
+        })
+    data_dates = []
+    for row in raw_signals + raw_telegram:
+        value = row.get('t_breakout')
+        if not value:
+            continue
+        try:
+            ts = pd.Timestamp(value)
+            ts = ts.tz_convert(IST) if ts.tzinfo is not None else ts.tz_localize(IST)
+            data_dates.append(ts.date().isoformat())
+        except (TypeError, ValueError):
+            continue
+    data_iso = max(data_dates, default=today_iso)
+    date_choices = sorted(set(date_choices) | {data_iso})
+    min_date, max_date = date_choices[0], date_choices[-1]
     css = '''
 *{box-sizing:border-box}
 html,body{height:100%}
@@ -857,13 +952,16 @@ body{margin:0;background:#0b0e14;color:#e8e8e8;font:12px/1.4 system-ui,-apple-sy
 .dot.closed{background:#9ba3af}
 .panes{display:flex;flex:1;min-height:0}
 .pane{display:flex;flex-direction:column;min-height:0;min-width:0}
-.pane-chart{flex:0 0 36%;background:#0b0e14}
-.pane-ledger{flex:1 1 64%;background:#0b0e14;border-left:1px solid #2c313b}
+.pane-chart{display:flex;flex:0 0 36%;width:36%;height:100%;background:#0b0e14}
+.pane-chart{position:relative}
+.chart-status{position:absolute;left:12px;right:12px;top:96px;z-index:5;padding:8px 10px;border:1px solid #2c313b;background:#13161c;color:#c9d0d9;text-align:center;pointer-events:none}
+.chart-status[hidden]{display:none}
+.pane-ledger{flex:1 1 auto;width:auto;min-width:0;background:#0b0e14;border-left:1px solid #2c313b}
 .pane-hd{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:40px;padding:0 10px;border-bottom:1px solid #2c313b;background:#13161c;flex:0 0 auto;min-width:0;overflow:hidden}
 .pane-title{font-size:12px;font-weight:650;letter-spacing:.6px;color:#e8e8e8}
 .hd-info{font-size:12px;color:#9ba3af;display:flex;align-items:center;gap:6px;white-space:nowrap;min-width:0}
 .seg{display:flex;align-items:center}
-button{font-family:inherit;font-size:12px;line-height:1.4;color:#c9d0d9;background:transparent;border:1px solid #2c313b;border-radius:4px;padding:4px 10px;cursor:pointer}
+button{min-height:24px;font-family:inherit;font-size:12px;line-height:1.4;color:#c9d0d9;background:transparent;border:1px solid #2c313b;border-radius:4px;padding:4px 10px;cursor:pointer}
 button:hover{color:#e8e8e8;background:#1f242d}
 button.sym{border-radius:0;border-right:0}
 button.sym:first-child{border-radius:4px 0 0 4px}
@@ -873,6 +971,15 @@ button.tf,button.otf,button.src{border-radius:0;border-right:0;padding:4px 5px}
 button.tf:first-child,button.otf:first-child,button.src:first-child{border-radius:4px 0 0 4px}
 button.tf:last-child,button.otf:last-child,button.src:last-child{border-radius:0 4px 4px 0;border-right:1px solid #2c313b}
 button.clr{padding:4px 8px}
+th[tabindex="0"]:focus-visible,tr[tabindex="0"]:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #38bdf8;outline-offset:-2px}
+a.chart-link{height:24px;min-height:24px;display:inline-flex;align-items:center;padding:0 6px;margin:0;vertical-align:middle}
+.chart-unavailable{height:24px;min-height:24px;display:inline-flex;align-items:center;padding:0 6px;margin:0;vertical-align:middle;color:#9ba3af;cursor:default}
+td.option-cell{padding-top:0;padding-bottom:0}
+#tv-attr-logo{min-width:35px;min-height:24px!important;height:24px!important;display:inline-flex;align-items:center;overflow:visible}
+.pane-chart td div[style*="overflow: hidden"] canvas{display:block}
+.watch-only{color:#9ba3af;font-size:12px;background:#10141c}
+.scroll-status{display:flex;align-items:center;justify-content:center;gap:12px;flex:0 0 auto;min-height:30px;padding:3px 10px;border-top:1px solid #2c313b;background:#13161c;font-size:12px;color:#c9d0d9}
+.scroll-hint{color:#38bdf8;font-weight:600;white-space:nowrap}
 .source-badge{color:#38bdf8;border-left:1px solid #2c313b;padding-left:12px}
 .filter-bar{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex:0 0 auto;padding:4px 10px;border-bottom:1px solid #2c313b;background:#13161c;font-size:12px;white-space:nowrap;overflow:hidden}
 .flt-lead{color:#9ba3af;font-weight:600;letter-spacing:.4px}
@@ -892,11 +999,12 @@ a:hover{text-decoration:underline}
 #lc-option{flex:1 1 0;min-height:0;width:100%}
 .opt-empty{padding:5px 10px;border-top:1px solid #1e232c;background:#13161c;color:#9ba3af;font-size:12px;flex:0 0 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chart-foot{padding:5px 10px;border-top:1px solid #2c313b;color:#9ba3af;font-size:12px;flex:0 0 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.table-wrap{flex:1 1 auto;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#38bdf8 #13161c}
-.table-wrap::-webkit-scrollbar{height:10px;width:10px}
+.table-wrap{flex:1 1 auto;min-height:0;min-width:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#4b5563 #13161c;overscroll-behavior:contain}
+.table-wrap::-webkit-scrollbar{width:10px;height:10px}
 .table-wrap::-webkit-scrollbar-track{background:#13161c}
-.table-wrap::-webkit-scrollbar-thumb{background:#38bdf8;border-radius:4px}
-table.ledger{border-collapse:collapse;width:100%;min-width:1420px;font-size:12px}
+.table-wrap::-webkit-scrollbar-thumb{background:#4b5563;border:2px solid #13161c;border-radius:4px}
+table.ledger{border-collapse:collapse;width:100%;table-layout:auto;font-size:12px}
+.table-wrap table.ledger{min-width:1420px}
 table.ledger thead th{position:sticky;top:0;z-index:2;background:#13161c;color:#9ba3af;font-weight:600;font-size:12px;text-align:left;padding:5px 8px;border-bottom:1px solid #2c313b;white-space:nowrap}
 table.ledger td{padding:4px 8px;line-height:1.25;white-space:nowrap;border-bottom:1px solid #1e232c;color:#e8e8e8}
 table.ledger tr.card{cursor:pointer}
@@ -908,7 +1016,7 @@ table.ledger tfoot tr.totals td{position:sticky;bottom:0;z-index:2;background:#1
 table.ledger tfoot tr.totals td.n{text-align:right;font-variant-numeric:tabular-nums}
 table.ledger thead th{cursor:pointer;user-select:none}
 table.ledger thead th:hover{color:#e8e8e8}
-.sort-ind{color:#38bdf8;margin-left:4px;font-size:10px}
+.sort-ind{color:#38bdf8;margin-left:4px;font-size:12px}
 table.ledger thead th.c,table.ledger td.c{text-align:center}
 table.ledger thead th.n,table.ledger td.n{text-align:right;font-variant-numeric:tabular-nums}
 td.t{font-variant-numeric:tabular-nums;color:#c9d0d9}
@@ -917,22 +1025,22 @@ td.stop{color:#fb7185}
 .badge{display:inline-block;font-size:12px;font-weight:600;line-height:14px;padding:0 5px;border-radius:4px;letter-spacing:.3px}
 .badge.live{color:#38bdf8;background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.35)}
 .badge.closed{color:#c9d0d9;background:#1f242d;border:1px solid #2c313b}
-.ledger-foot{flex:0 0 auto;padding:8px 12px;border-top:1px solid #2c313b;background:#13161c;color:#9ba3af;font-size:12px;white-space:normal;word-break:break-word;max-height:48px;overflow:auto}
+.badge.watch{color:#9ba3af;background:#10141c;border:1px solid #2c313b}
+.ledger-foot{flex:0 0 auto;padding:5px 10px;border-top:1px solid #2c313b;background:#13161c;color:#9ba3af;font-size:12px;line-height:1.25;white-space:normal;word-break:break-word}
 '''
     HTML_OUT.write_text(f'''<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="60"><title>NIFTY / SENSEX W/M — trade terminal</title>
 <style>{css}</style></head><body>
 <div class="app">
 <header class="topbar">
-  <div class="brand"><span class="title">NIFTY / SENSEX · W/M → ITM CE / PE</span><span class="tag">ADVISORY · NO ORDERS</span></div>
+  <div class="brand"><span class="title">NIFTY / SENSEX · W/M → ITM CE / PE</span><span class="tag">ADVISORY</span></div>
   <div class="meta">
-    <span class="kv"><i class="dot {'open' if session_open else 'closed'}"></i>{'SESSION OPEN' if session_open else 'SESSION CLOSED'}</span>
-    <span class="kv">FEED <b>{html.escape(status.get('feed', 'standby'))}</b></span>
+    <span class="kv"><i class="dot {'open' if session_open else 'closed'}"></i>{'OPEN' if session_open else 'CLOSED'}</span>
     <span class="kv">{html.escape(hdt(now))}</span>
-    <span class="kv">{real_agg}</span>
+    <span class="kv" id="header-agg" title="All filtered rows · real option costs">{real_agg}</span>
   </div>
 </header>
 <main class="panes">
-  <section class="pane pane-chart">
+  <section class="pane pane-chart" id="chart-pane" aria-label="Market and option charts">
     <div class="pane-hd">
       <div class="seg">
         <button class="sym" data-sym="NIFTY" onclick="loadSym('NIFTY')">NIFTY</button>
@@ -942,46 +1050,47 @@ td.stop{color:#fb7185}
     </div>
     <div class="chart-meta"><span id="sel-label">ALL TRADES · latest signal markers</span><span><span id="tf-label">5m</span> CANDLES · IST · LIVE / CLOSED MARKERS</span></div>
     <div id="lc-chart"></div>
+    <div id="chart-status" role="status" aria-live="polite" hidden></div>
     <div class="opt-hd"><span id="opt-title">REAL OPTION PREMIUM · CE / PE · IST</span><div class="hd-info"><span class="seg"><button class="otf" onclick="setOptTf('1m')">1m</button><button class="otf active" onclick="setOptTf('5m')">5m</button><button class="otf" onclick="setOptTf('15m')">15m</button></span><span id="opt-provenance" class="muted">V3 OHLC · NOT BID/ASK</span></div></div>
     <div id="lc-option"></div>
     <div id="opt-empty" class="opt-empty">Select a ledger row to view real option OHLC candles.</div>
     <div class="chart-foot">CLICK A LEDGER ROW TO ISOLATE ITS ENTRY / EXIT MARKERS · REFRESHES 60S</div>
   </section>
-  <section class="pane pane-ledger">
-    <div class="pane-hd"><span class="pane-title">TRADE LEDGER</span><div class="hd-info"><span class="seg"><button class="src active" onclick="setLedgerSource('monitor')">Monitor</button><button class="src" onclick="setLedgerSource('telegram')">Telegram alerts</button></span><span id="source-badge" class="source-badge">Source: monitor</span><span id="pane-count">{len(signals)} TRADES · {len(live_rows)} LIVE / {len(closed_rows)} CLOSED · SCROLL →</span></div></div>
+  <section class="pane pane-ledger" id="ledger-pane">
+    <div class="pane-hd"><span class="pane-title">TRADE LEDGER</span><div class="hd-info"><span class="seg"><button class="src active" onclick="setLedgerSource('monitor')">Monitor</button><button class="src" onclick="setLedgerSource('telegram')">Telegram alerts</button></span><span id="source-badge" class="source-badge">Source: monitor</span><span id="pane-count">{len(signals)} TRADES · {len(live_rows)} LIVE / {len(closed_rows)} CLOSED</span></div></div>
     <div class="filter-bar" id="filter-bar">
       <span class="flt-lead">DATE</span>
-      <input type="date" id="date-picker" min="{min_date}" max="{max_date}" value="{today_iso}" onchange="loadDate()">
+      <input type="date" id="date-picker" min="{min_date}" max="{max_date}" value="{data_iso}" onchange="loadDate()">
       <span class="flt-lead">FILTER</span>
       <span id="filter-count" class="flt-count"></span>
       <select id="tf-filter" onchange="applyFilters()"><option value="ALL">TF ALL</option><option value="1m">TF 1m</option><option value="5m">TF 5m</option><option value="15m">TF 15m</option><option value="30m">TF 30m</option></select>
       <select id="sym-filter" onchange="applyFilters()"><option value="ALL">SYM ALL</option><option value="NIFTY">NIFTY</option><option value="SENSEX">SENSEX</option></select>
       <select id="status-filter" onchange="applyFilters()"><option value="ALL">STATE ALL</option><option value="LIVE">LIVE</option><option value="CLOSED">CLOSED</option><option value="WATCH">WATCH</option></select>
     </div>
-    <div class="table-wrap">
+    <div class="table-wrap" id="ledger-scroll" tabindex="0" role="region" aria-label="Trade ledger; scroll horizontally for all 17 columns and vertically for rows" aria-describedby="ledger-scroll-hint">
       <table class="ledger">
         <thead><tr>
-          <th class="c" data-sort="status" data-label="Status" onclick="sortLedger('status')">Status</th>
-          <th data-sort="time" data-label="Time (IST)" onclick="sortLedger('time')">Time (IST)</th>
-          <th data-sort="symbol" data-label="Symbol · TF" onclick="sortLedger('symbol')">Symbol · TF</th>
-          <th data-sort="setup" data-label="Setup" onclick="sortLedger('setup')">Setup</th>
-          <th data-sort="option" data-label="Option" onclick="sortLedger('option')">Option</th>
-          <th class="n" data-sort="entry" data-label="Entry" onclick="sortLedger('entry')">Entry</th>
-          <th class="n" data-sort="stop" data-label="Stop" onclick="sortLedger('stop')">Stop</th>
-          <th class="n" data-sort="target" data-label="Target (1R)" onclick="sortLedger('target')">Target (1R)</th>
-          <th class="n" data-sort="exit" data-label="Exit" onclick="sortLedger('exit')">Exit</th>
-          <th class="n" data-sort="pts" data-label="Pts" onclick="sortLedger('pts')">Pts</th>
-          <th class="n" data-sort="r" data-label="R" onclick="sortLedger('r')">R</th>
-          <th class="n" data-sort="margin" data-label="Margin ₹" onclick="sortLedger('margin')">Margin ₹</th>
-          <th class="n" data-sort="costs" data-label="Costs ₹" onclick="sortLedger('costs')">Costs ₹</th>
-          <th class="n" data-sort="gross" data-label="Gross ₹" onclick="sortLedger('gross')">Gross ₹</th>
-          <th class="n" data-sort="net" data-label="Net ₹" onclick="sortLedger('net')">Net ₹</th>
-          <th class="n" data-sort="roi" data-label="ROI %" onclick="sortLedger('roi')">ROI %</th>
-          <th class="n" data-sort="ltp" data-label="V3 LTP ₹" onclick="sortLedger('ltp')">V3 LTP ₹</th>
+          <th class="c" tabindex="0" role="columnheader" aria-sort="none" data-sort="status" data-label="Status" onclick="sortLedger('status')" onkeydown="keySort(event,'status')">Status</th>
+          <th tabindex="0" role="columnheader" aria-sort="none" data-sort="time" data-label="Time (IST)" onclick="sortLedger('time')" onkeydown="keySort(event,'time')">Time (IST)</th>
+          <th tabindex="0" role="columnheader" aria-sort="none" data-sort="symbol" data-label="Symbol · TF" onclick="sortLedger('symbol')" onkeydown="keySort(event,'symbol')">Symbol · TF</th>
+          <th tabindex="0" role="columnheader" aria-sort="none" data-sort="setup" data-label="Setup" onclick="sortLedger('setup')" onkeydown="keySort(event,'setup')">Setup</th>
+          <th tabindex="0" role="columnheader" aria-sort="none" data-sort="option" data-label="Option" onclick="sortLedger('option')" onkeydown="keySort(event,'option')">Option</th>
+          <th class="n" tabindex="0" role="columnheader" aria-sort="none" data-sort="entry" data-label="Entry" onclick="sortLedger('entry')" onkeydown="keySort(event,'entry')">Entry</th>
+          <th class="n" tabindex="0" role="columnheader" aria-sort="none" data-sort="stop" data-label="Stop" onclick="sortLedger('stop')" onkeydown="keySort(event,'stop')">Stop</th>
+          <th class="n" tabindex="0" role="columnheader" aria-sort="none" data-sort="target" data-label="Target (1R)" onclick="sortLedger('target')" onkeydown="keySort(event,'target')">Target (1R)</th>
+          <th class="n" tabindex="0" role="columnheader" aria-sort="none" data-sort="exit" data-label="Exit" onclick="sortLedger('exit')" onkeydown="keySort(event,'exit')">Exit</th>
+          <th class="n" tabindex="0" role="columnheader" aria-sort="none" data-sort="pts" data-label="Pts" onclick="sortLedger('pts')" onkeydown="keySort(event,'pts')">Pts</th>
+          <th class="n" tabindex="0" role="columnheader" aria-sort="none" data-sort="r" data-label="R" onclick="sortLedger('r')" onkeydown="keySort(event,'r')">R</th>
+          <th class="n" tabindex="0" role="columnheader" aria-sort="none" data-sort="margin" data-label="Margin ₹" onclick="sortLedger('margin')" onkeydown="keySort(event,'margin')">Margin ₹</th>
+          <th class="n" tabindex="0" role="columnheader" aria-sort="none" data-sort="costs" data-label="Costs ₹" onclick="sortLedger('costs')" onkeydown="keySort(event,'costs')">Costs ₹</th>
+          <th class="n" tabindex="0" role="columnheader" aria-sort="none" data-sort="gross" data-label="Gross ₹" onclick="sortLedger('gross')" onkeydown="keySort(event,'gross')">Gross ₹</th>
+          <th class="n" tabindex="0" role="columnheader" aria-sort="none" data-sort="net" data-label="Net ₹" onclick="sortLedger('net')" onkeydown="keySort(event,'net')">Net ₹</th>
+          <th class="n" tabindex="0" role="columnheader" aria-sort="none" data-sort="roi" data-label="ROI %" onclick="sortLedger('roi')" onkeydown="keySort(event,'roi')">ROI %</th>
+          <th class="n" tabindex="0" role="columnheader" aria-sort="none" data-sort="ltp" data-label="V3 LTP ₹" onclick="sortLedger('ltp')" onkeydown="keySort(event,'ltp')">V3 LTP ₹</th>
         </tr></thead>
         {table_body}
         <tfoot><tr class="totals">
-          <td class="c">TOTAL</td><td class="t" id="total-count">0 rows</td>
+          <td class="c" title="All filtered rows">TOTAL</td><td class="t" id="total-count" title="All filtered rows">0 rows</td>
           <td></td><td></td><td></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td>
           <td class="n" id="tot-pts">n/a</td><td class="n" id="tot-r">n/a</td>
           <td class="n" id="tot-margin">n/a</td><td class="n" id="tot-costs">n/a</td>
@@ -991,29 +1100,128 @@ td.stop{color:#fb7185}
         </tr></tfoot>
       </table>
     </div>
+    <div class="scroll-status" id="ledger-scroll-status">
+      <span class="scroll-hint" id="ledger-scroll-hint" title="Scroll horizontally for all 17 columns and vertically for rows">SCROLL ↔ 17 COLS · ↕ ROWS</span>
+    </div>
     <div class="ledger-foot" id="prem-line">{base_prem}</div>
   </section>
 </main>
 </div>
 <script src="lc.js"></script>
 <script>
+// lc.js 5.2.1 draws series-marker labels with fillText only. Give just those
+// labels a dark halo so their ink stays separated from same-color candles.
+if (typeof CanvasRenderingContext2D !== 'undefined') {{
+  (function() {{
+    var nativeMarkerFillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function(text, x, y) {{
+      var node = this.canvas, inTradeChart = false;
+      while (node) {{
+        if (node.id === 'lc-chart' || node.id === 'lc-option') {{ inTradeChart = true; break; }}
+        node = node.parentElement;
+      }}
+      if (inTradeChart && /^(ENTRY|STOP|TGT|EXIT)/.test(String(text))) {{
+        this.save();
+        this.strokeStyle = '#020617';
+        this.lineWidth = 3;
+        this.lineJoin = 'round';
+        if (arguments.length >= 4) this.strokeText.apply(this, arguments);
+        else this.strokeText(text, x, y);
+        this.restore();
+      }}
+      return nativeMarkerFillText.apply(this, arguments);
+    }};
+  }})();
+}}
 var basePrem = {json.dumps(base_plain, ensure_ascii=False)};
 var defaultSym = '{default_sym}';
-var monitorCountText = '{len(signals)} TRADES · {len(live_rows)} LIVE / {len(closed_rows)} CLOSED · SCROLL →';
-var todayIso = '{today_iso}', archiveData = null, setupMap = {json.dumps(SETUP_LABELS, ensure_ascii=False)};
+var monitorCountText = '{len(signals)} TRADES · {len(live_rows)} LIVE / {len(closed_rows)} CLOSED';
+var todayIso = '{today_iso}', dataIso = '{data_iso}', archiveData = null, setupMap = {json.dumps(SETUP_LABELS, ensure_ascii=False)};
+var chartLinks = {json.dumps(served_charts, ensure_ascii=False)};
+var rawSignals = {json.dumps(raw_signals, ensure_ascii=False, default=str)};
+var rawTelegram = {json.dumps(raw_telegram, ensure_ascii=False, default=str)};
+function chartTickLabel(t, kind) {{
+  var types = LightweightCharts.TickMarkType || {{}}, options = {{timeZone: 'Asia/Kolkata'}};
+  if (kind === types.Year) {{
+    options.day = '2-digit'; options.month = 'short'; options.year = 'numeric';
+  }} else if (kind === types.Month) {{
+    options.month = 'short'; options.year = 'numeric';
+  }} else if (kind === types.DayOfMonth) {{
+    options.day = '2-digit'; options.month = 'short';
+    options.hour = '2-digit'; options.minute = '2-digit'; options.hour12 = false;
+  }} else {{
+    options.hour = '2-digit'; options.minute = '2-digit'; options.hour12 = false;
+    if (kind === types.TimeWithSeconds) options.second = '2-digit';
+  }}
+  var label = new Date(t * 1000).toLocaleString('en-IN', options).replace(',', '');
+  return kind === types.Time || kind === types.TimeWithSeconds ? label + ' IST' : label;
+}}
+var tickMeasureContext = null;
+function edgeSafeChartTick(api, containerId, t, label) {{
+  if (!api || typeof api.timeScale !== 'function') return label;
+  var scale = api.timeScale();
+  if (typeof scale.timeToCoordinate !== 'function') return label;
+  var canvas = document.querySelector('#' + containerId + ' canvas');
+  var x = scale.timeToCoordinate(t);
+  var width = canvas ? canvas.getBoundingClientRect().width : 0;
+  var labelWidth = String(label).length * 7;
+  if (typeof document.createElement === 'function') {{
+    if (!tickMeasureContext) tickMeasureContext = document.createElement('canvas').getContext('2d');
+    if (tickMeasureContext) {{
+      tickMeasureContext.font = '12px system-ui, sans-serif';
+      labelWidth = tickMeasureContext.measureText(label).width;
+    }}
+  }}
+  var padding = Math.ceil(labelWidth / 2) + 6;
+  return x == null || !width || labelWidth > width - 12 || x < padding || x > width - padding ? '' : label;
+}}
+function edgeSafePriceTicks(seriesApis, containerId, prices) {{
+  var apis = (seriesApis || []).filter(api => api && typeof api.priceToCoordinate === 'function');
+  var formatter = apis.length && typeof apis[0].priceFormatter === 'function' ? apis[0].priceFormatter() : null;
+  var labels = prices.map(price => formatter && typeof formatter.format === 'function'
+    ? formatter.format(price) : Number(price).toFixed(2));
+  if (!apis.length) return labels;
+  var lastCoordinates = [];
+  apis.forEach(api => {{
+    var lastValue = typeof api.lastValueData === 'function' ? api.lastValueData(false) : null;
+    var value = lastValue && !lastValue.noData ? lastValue.price : null;
+    if (value == null && typeof api.data === 'function') {{
+      var data = api.data(), last = data[data.length - 1];
+      value = last ? (last.close != null ? last.close : last.value) : null;
+    }}
+    if (value == null || !isFinite(Number(value))) return;
+    var coordinate = api.priceToCoordinate(Number(value));
+    if (typeof coordinate === 'number' && isFinite(coordinate)) lastCoordinates.push(coordinate);
+  }});
+  var canvas = document.querySelector('#' + containerId + ' canvas');
+  var height = canvas ? canvas.getBoundingClientRect().height : 0;
+  return prices.map((price, index) => {{
+    var coordinate = apis[0].priceToCoordinate(Number(price));
+    if (typeof coordinate !== 'number' || !isFinite(coordinate)) return labels[index];
+    // Omit ticks whose 12px text would be clipped at either canvas edge.
+    if (height > 0 && (coordinate < 10 || coordinate > height - 10)) return '';
+    // Axis labels are 17px high; preserve a 4px gap around every last-value tag.
+    for (var i = 0; i < lastCoordinates.length; i++) {{
+      if (Math.abs(coordinate - lastCoordinates[i]) < 21) return '';
+    }}
+    return labels[index];
+  }});
+}}
 var chart = LightweightCharts.createChart('lc-chart', {{
   autoSize: true,
   layout: {{ background: {{ color: '#0b0e14' }}, textColor: '#9ba3af', fontFamily: 'system-ui, sans-serif', fontSize: 12 }},
   grid: {{ vertLines: {{ color: '#1e232c' }}, horzLines: {{ color: '#1e232c' }} }},
   crosshair: {{ vertLine: {{ color: '#4b5563' }}, horzLine: {{ color: '#4b5563' }} }},
-  rightPriceScale: {{ borderColor: '#2c313b' }},
-  timeScale: {{ borderColor: '#2c313b', timeVisible: false, secondsVisible: false, rightOffset: 16,
-    tickMarkFormatter: t => new Date(t * 1000).toLocaleString('en-IN', {{ timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }}) + ' IST' }},
-  localization: {{ timeFormatter: v => new Date(v * 1000).toLocaleString('en-IN', {{ timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }}) + ' IST' }}
+  rightPriceScale: {{ borderColor: '#2c313b', entireTextOnly: true }},
+  timeScale: {{ borderColor: '#2c313b', timeVisible: true, secondsVisible: false, rightOffset: 16,
+    tickMarkFormatter: (t, kind) => edgeSafeChartTick(chart, 'lc-chart', t, chartTickLabel(t, kind)) }},
+  localization: {{ timeFormatter: v => new Date(v * 1000).toLocaleString('en-IN', {{ timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }}) + ' IST',
+    tickmarksPriceFormatter: prices => edgeSafePriceTicks([series], 'lc-chart', prices) }}
 }});
 var series = chart.addSeries(LightweightCharts.CandlestickSeries, {{ upColor: '#4ade80', downColor: '#fb7185', borderVisible: false, wickUpColor: '#4ade80', wickDownColor: '#fb7185' }});
-var mk = null, selSym = null, selBo = null, selKey = null, selTf = '5m', selOptTf = '5m',
+var mk = null, selSym = null, selBo = null, selKey = null, selWatch = false, selTf = '5m', selOptTf = '5m',
     ledgerSrc = 'monitor', telegramAlerts = null, lastOptSelection = null,
+    sortCol = null, sortAsc = false,
     focusRange = null, symRequestSeq = 0, optRequestSeq = 0;
 function escHtml(v) {{
   return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -1026,82 +1234,434 @@ function cellNum(v, dec, money, signed) {{
   return (signed && n > 0 ? '+' : '') + n.toFixed(dec);
 }}
 function showDateEmpty(date) {{
+  ++symRequestSeq; ++optRequestSeq;
   archiveData = null;
-  document.querySelectorAll('tbody.monitor-rows').forEach(t => t.innerHTML = '');
-  document.getElementById('telegram-rows').innerHTML = '<tr class="group"><td colspan="17">No archived trades for ' + escHtml(date) + '</td></tr>';
-  document.getElementById('pane-count').textContent = 'No archived trades for ' + date;
+  dateEmpty = date;
+  selBo = null; selKey = null; focusRange = null; lastOptSelection = null;
+  selWatch = false;
+  series.setData([]);
+  if (mk) mk.setMarkers([]);
+  var status = document.getElementById('chart-status');
+  status.textContent = 'No market candles for ' + date;
+  status.hidden = false;
+  document.getElementById('sel-label').textContent = 'NO MARKET DATA · ' + date;
   document.getElementById('prem-line').textContent = 'No archived trades for ' + date;
   applyFilters();
-  loadOptionChart(null, null, null);
+  document.getElementById('opt-title').textContent = 'NO OPTION DATA · ' + date;
+  document.getElementById('opt-title').title = 'No option candles for ' + date;
+  document.getElementById('opt-provenance').textContent = 'PREMIUM N/A';
+  optEmpty('No option candles for ' + date);
 }}
-function renderArchivedRows(sigs, date) {{
-  var live = [], closed = [];
-  (sigs || []).slice().reverse().forEach(function(s) {{
-    var p = s.premium || {{}}, o = s.option || {{}};
-    var isLive = s.status === 'LIVE', st = isLive ? 'LIVE' : 'CLOSED';
-    var tf = s.tf || '1m', kind = s.kind || '';
-    var grade = setupMap[String(s.grade || '').toUpperCase()] || s.grade || '';
-    var tIst = String(s.t_breakout || '').slice(11, 16);
-    var label = s.symbol + ' ' + tf + ' · ' + kind + ' ' + grade + ' · ' + tIst;
-    var rowKey = s.symbol + '|' + tf + '|' + kind + '|' + s.t_breakout;
-    var pts = isLive ? (s.live_pts || 0) : (s.realized_pts || 0);
-    var ep = p.entry || {{}}, xp = p.exit || {{}};
-    var a = 'data-symbol="' + escHtml(s.symbol) + '" data-tf="' + escHtml(tf) + '" data-kind="' + escHtml(kind) + '" '
-      + 'data-key="' + escHtml(rowKey) + '" data-breakout="' + escHtml(s.t_breakout) + '" '
-      + 'data-status="' + st + '" data-label="' + escHtml(label) + '" '
-      + 'data-option="' + escHtml(o.type + ' ' + Number(o.strike).toFixed(0) + ' · lot ' + (o.lot || '—')) + '" '
-      + 'data-pts="' + Number(pts).toFixed(1) + '" data-r="' + (s.r_mult != null ? Number(s.r_mult).toFixed(2) : '') + '" '
-      + 'data-entry-ask="' + (ep.ask != null ? n2(ep.ask) : '') + '" '
-      + 'data-entry-ts="' + (ep.ts_ist ? shortIst(ep.ts_ist) : '') + '" data-entry-ts-ist="' + escHtml(ep.ts_ist || '') + '" '
-      + 'data-exit-bid="' + (xp.fill != null ? n2(xp.fill) : '') + '" '
-      + 'data-exit-bid-ts="' + (xp.ts_ist ? shortIst(xp.ts_ist) : '') + '" data-exit-ts-ist="' + escHtml(xp.ts_ist || p.best_bid_ts_ist || '') + '" '
-      + 'data-best-bid="' + (p.best_bid != null ? n2(p.best_bid) : '') + '" '
-      + 'data-real-net="' + (p.real_net_rs != null ? rs0(p.real_net_rs) : '') + '" '
-      + 'data-entry-ltp="' + (p.entry_ltp != null ? n2(p.entry_ltp) : '') + '" '
-      + 'data-exit-ltp="' + (p.exit_ltp != null ? n2(p.exit_ltp) : '') + '" '
-      + 'data-entry-ltp-ts-ist="' + escHtml(p.ltp_entry_ts_ist || '') + '" '
-      + 'data-exit-ltp-ts-ist="' + escHtml(p.ltp_exit_ts_ist || '') + '" '
-      + 'data-ltp-net-rs="' + (p.ltp_net_rs != null ? rs0(p.ltp_net_rs) : '') + '" '
-      + 'data-ltp-roi-pct="' + (p.ltp_roi_pct != null ? roiS(p.ltp_roi_pct) : '') + '" '
-      + 'data-ltp-gross-rs="' + (p.ltp_gross_rs != null ? rs0(p.ltp_gross_rs) : '') + '" '
-      + 'data-ltp-costs-rs="' + (p.ltp_costs_rs != null ? n2(p.ltp_costs_rs) : '') + '" '
-      + 'data-premium="' + escHtml(p.label || 'REAL PREMIUM UNAVAILABLE') + '"';
-    var pc = Number(pts) >= 0 ? '#4ade80' : '#fb7185';
-    var nc = p.real_net_rs != null ? (Number(p.real_net_rs) >= 0 ? '#4ade80' : '#fb7185') : '#9ba3af';
-    var row = '<tr class="card ' + (isLive ? 'is-live' : 'is-closed') + '" ' + a
-      + ' title="' + escHtml(s.exit_reason || '') + '" onclick="selectTrade(&quot;' + escHtml(s.symbol)
-      + '&quot;,&quot;' + escHtml(tf) + '&quot;,&quot;' + escHtml(kind)
-      + '&quot;,&quot;' + escHtml(s.t_breakout) + '&quot;,this)">'
-      + '<td class="c"><span class=\\'badge ' + (isLive ? 'live' : 'closed') + '\\'>' + st + '</span></td>'
-      + '<td class="t">' + escHtml(tIst) + '</td>'
-      + '<td>' + escHtml(s.symbol + ' ' + tf) + '</td>'
-      + '<td>' + escHtml(kind + ' · ' + grade) + '</td>'
-      + '<td>' + escHtml(o.type + ' ' + Number(o.strike).toFixed(0)) + '</td>'
-      + '<td class="n">' + n2(s.spot) + '</td>'
-      + '<td class="n stop">' + n2(s.stop) + '</td>'
-      + '<td class="n">' + n2(s.target) + '</td>'
-      + '<td class="n">' + n2(isLive ? s.spot_now : s.exit_price) + '</td>'
-      + '<td class="n" style="color:' + pc + '">' + (Number(pts) >= 0 ? '+' : '') + Number(pts).toFixed(1) + '</td>'
-      + '<td class="n" style="color:' + pc + '">' + (s.r_mult != null ? Number(s.r_mult).toFixed(2) : '—') + '</td>'
-      + '<td class="n">' + rs0(p.margin_used_rs) + '</td>'
-      + '<td class="n">' + rs0(p.costs_rs) + '</td>'
-      + '<td class="n">' + rs0(p.gross_rs) + '</td>'
-      + '<td class="n" style="color:' + nc + '" title="' + escHtml(p.label || '') + '">' + rs0(p.real_net_rs) + '</td>'
-      + '<td class="n" style="color:' + nc + '">' + roiS(p.roi_pct) + '</td>'
-      + '<td class="n">' + rs0(p.ltp_net_rs) + '</td></tr>';
-    (isLive ? live : closed).push(row);
+function servedChartName(value) {{
+  var parts = String(value || '').split('/'), name = parts[parts.length - 1].split(String.fromCharCode(92)).pop();
+  return name.replace(/_[0-9]{{8}}(?=[_.])/g, '').replace(/_IST[.]png$/i, '.png');
+}}
+function servedChartPath(value, stamp) {{
+  var ep = istTsToEpoch(stamp);
+  if (ep == null || new Date((ep + 19800) * 1000).toISOString().slice(0, 10) !== dataIso) return '';
+  var name = servedChartName(value);
+  return name && chartLinks[name] ? chartLinks[name] : '';
+}}
+function normRaw(a, isTelegram) {{
+  var o = a.option || {{}}, p = a.premium || {{}}, stamp = a.t_breakout || a.decision_ts || '';
+  var k = a.symbol && stamp ? (a.symbol + '|' + (a.tf || '1m') + '|' + (a.kind || '') + '|' + stamp)
+    : (a.key || (a.symbol + '|' + (a.tf || '1m') + '|' + (a.kind || '') + '|' + stamp));
+  return {{
+    key: k, symbol: a.symbol, tf: a.tf || '1m', kind: a.kind || '',
+    grade: a.grade, t_breakout: stamp,
+    decision_label_ist: a.decision_label_ist, alert_label_ist: a.alert_label_ist,
+    pre_ref: a.pre_ref, chart_path: servedChartPath(a.chart_path, stamp), neckline: a.neckline,
+    status: a.status || (isTelegram ? 'WATCH' : 'LIVE'),
+    matched: isTelegram ? !!a.matched : true,
+    exit_reason: a.exit_reason || '', spot: a.spot !== undefined ? a.spot : a.entry, stop: a.stop, target: a.target,
+    spot_now: a.spot_now, exit_price: a.exit_price !== undefined ? a.exit_price : a.exit,
+    exit_t: a.exit_t, realized_pts: a.realized_pts, live_pts: a.live_pts,
+    r_mult: a.r_mult, hits: a.hits || '',
+    option: {{type: o.type, strike: o.strike, lot: o.lot, instrument_key: o.instrument_key}},
+    premium: isTelegram && !a.matched ? {{}} : (p || {{}})
+  }};
+}}
+function modelRows() {{
+  if (dateEmpty) return [];
+  if (archiveData) {{
+    var src = ledgerSrc === 'telegram'
+      ? ((archiveData.telegram && archiveData.telegram.alerts) || [])
+      : (archiveData.signals || []);
+    return src.map(a => normRaw(a, ledgerSrc === 'telegram'));
+  }}
+  return (ledgerSrc === 'telegram' ? rawTelegram : rawSignals).map(a => normRaw(a, ledgerSrc === 'telegram'));
+}}
+function fmtIsoShort(iso) {{
+  if (!iso) return '';
+  var ep = istTsToEpoch(iso);
+  if (ep == null) return String(iso).slice(11, 16) + ' IST';
+  var d = new Date((ep + 19800) * 1000);
+  var h = d.getUTCHours(), m = d.getUTCMinutes();
+  var ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12;
+  return h + ':' + (m < 10 ? '0' : '') + m + ' ' + ap + ' IST';
+}}
+function fmtMoney(v, signed) {{
+  if (v == null || !isFinite(v)) return '—';
+  var n = Math.round(v);
+  return (n < 0 ? '-' : (signed && n > 0 ? '+' : '')) + '₹' + Math.abs(n).toLocaleString('en-IN');
+}}
+function fmtNum(v, dec, signed) {{
+  if (v == null || !isFinite(v)) return '—';
+  return (signed && v > 0 ? '+' : '') + Number(v).toFixed(dec);
+}}
+function fmtPct(v) {{
+  if (v == null || !isFinite(v)) return '—';
+  return (v > 0 ? '+' : '') + Number(v).toFixed(2) + '%';
+}}
+function fmtRs2(v) {{
+  if (v == null || !isFinite(v)) return '—';
+  return '₹' + Number(v).toFixed(2);
+}}
+function ltpDetailText(p) {{
+  if (p.ltp_net_rs == null) return '';
+  return 'V3 LTP ' + fmtRs2(p.entry_ltp) + ' → ' + fmtRs2(p.exit_ltp)
+    + ' · gross ' + fmtMoney(p.ltp_gross_rs, true) + ' · costs ' + fmtMoney(p.ltp_costs_rs, false)
+    + ' · net ' + fmtMoney(p.ltp_net_rs, true) + ' · ROI ' + fmtPct(p.ltp_roi_pct)
+    + ' · ' + (p.basis || 'upstox_v3_option_ohlc') + ' · '
+    + (p.label || 'V3 OPTION OHLC (not bid/ask fill)');
+}}
+function rawVal(r, col) {{
+  var p = r.premium || {{}}, o = r.option || {{}};
+  if (col === 'time') {{ var t = istTsToEpoch(r.t_breakout); return t == null ? -Infinity : t; }}
+  if (col === 'status') return ledgerSrc === 'telegram' && !r.matched ? 'WATCH' : (r.status || '');
+  if (col === 'symbol') return (r.symbol || '') + ' ' + (r.tf || '1m');
+  if (col === 'setup') return (r.kind || '') + ' · ' + (setupMap[String(r.grade || '').toUpperCase()] || r.grade || '');
+  if (col === 'option') return (o.type || '') + ' ' + (o.strike != null ? Number(o.strike).toFixed(0) : '');
+  var map = {{entry: r.spot, stop: r.stop, target: r.target,
+             exit: r.status === 'LIVE' ? r.spot_now : r.exit_price,
+             pts: r.status === 'LIVE' ? r.live_pts : r.realized_pts,
+             r: r.r_mult, margin: p.margin_used_rs, costs: p.costs_rs,
+             gross: p.gross_rs, net: p.real_net_rs, roi: p.roi_pct, ltp: p.ltp_net_rs}};
+  return map[col] == null ? -Infinity : Number(map[col]);
+}}
+function rowMatches(r) {{
+  var tf = document.getElementById('tf-filter').value;
+  var sym = document.getElementById('sym-filter').value;
+  var st = document.getElementById('status-filter').value;
+  if (tf !== 'ALL' && (r.tf || '1m') !== tf) return false;
+  if (sym !== 'ALL' && r.symbol !== sym) return false;
+  if (st !== 'ALL') {{
+    var rs = ledgerSrc === 'telegram' && !r.matched ? 'WATCH'
+      : (r.status === 'LIVE' || r.status === 'CLOSED' ? r.status : 'WATCH');
+    if (rs !== st) return false;
+  }}
+  return true;
+}}
+function filteredSortedRows() {{
+  var rows = modelRows().map((r, index) => ({{r: r, index: index}})).filter(x => rowMatches(x.r));
+  var groupRank = r => r.matched === false ? 2 : (r.status === 'LIVE' ? 0 : (r.status === 'CLOSED' ? 1 : 2));
+  if (sortCol) {{
+    rows.sort(function(a, b) {{
+      var va = rawVal(a.r, sortCol), vb = rawVal(b.r, sortCol);
+      var aMissing = typeof va === 'number' && !isFinite(va);
+      var bMissing = typeof vb === 'number' && !isFinite(vb);
+      if (aMissing !== bMissing) return aMissing ? 1 : -1;
+      var cmp = (typeof va === 'number' && typeof vb === 'number')
+        ? (va === vb ? 0 : (va < vb ? -1 : 1)) : String(va).localeCompare(String(vb));
+      if (cmp !== 0) return sortAsc ? cmp : -cmp;
+      return String(a.r.key).localeCompare(String(b.r.key)) || (a.index - b.index);
+    }});
+  }} else {{
+    rows.sort((a, b) => (groupRank(a.r) - groupRank(b.r)) || (a.index - b.index));
+  }}
+  return rows.map(x => x.r);
+}}
+function premiumNote(r) {{
+  var p = r.premium || {{}};
+  if (r.matched === false) return 'WATCH ONLY · no option position · premium not applicable';
+  if (p.real_net_rs == null) return 'REAL PREMIUM UNAVAILABLE';
+  return (p.label || 'REAL P&L') + ' · margin ' + fmtMoney(p.margin_used_rs, false)
+    + ' · costs ' + fmtMoney(p.costs_rs, false) + ' · gross ' + fmtMoney(p.gross_rs, true)
+    + ' · ROI ' + fmtPct(p.roi_pct) + ' · real net ' + fmtMoney(p.real_net_rs, true);
+}}
+function rowAttrs(r) {{
+  var p = r.premium || {{}}, o = r.option || {{}}, ep = p.entry || {{}}, xp = p.exit || {{}};
+  var key = escHtml(r.key), pts = r.status === 'LIVE' ? r.live_pts : r.realized_pts;
+  return 'data-symbol="' + escHtml(r.symbol) + '" data-tf="' + escHtml(r.tf) + '" data-kind="' + escHtml(r.kind) + '" '
+    + 'data-key="' + key + '" data-breakout="' + escHtml(r.t_breakout) + '" '
+    + 'data-status="' + (r.status === 'LIVE' || r.status === 'CLOSED' ? r.status : 'WATCH') + '" '
+    + 'data-label="' + escHtml((r.symbol || '') + ' ' + (r.tf || '') + ' · ' + (r.kind || '') + ' · ' + fmtIsoShort(r.t_breakout)) + '" '
+    + 'data-option="' + (o.type ? escHtml(o.type + ' ' + Number(o.strike).toFixed(0) + ' · lot ' + (o.lot == null ? '—' : o.lot)) : '') + '" '
+    + 'data-option-instrument-key="' + escHtml(o.instrument_key || '') + '" '
+    + 'data-pts="' + (pts != null ? Number(pts).toFixed(1) : '') + '" '
+    + 'data-r="' + (r.r_mult != null ? Number(r.r_mult).toFixed(2) : '') + '" '
+    + 'data-entry-ask="' + (ep.ask != null ? fmtRs2(ep.ask) : '') + '" '
+    + 'data-entry-bid="' + (ep.bid != null ? fmtRs2(ep.bid) : '') + '" '
+    + 'data-entry-ts="' + (ep.ts_ist ? shortIst(ep.ts_ist) : '') + '" data-entry-ts-ist="' + escHtml(ep.ts_ist || '') + '" '
+    + 'data-exit-bid="' + (xp.fill != null ? fmtRs2(xp.fill) : '') + '" '
+    + 'data-exit-bid-ts="' + (xp.ts_ist ? shortIst(xp.ts_ist) : '') + '" data-exit-ts-ist="' + escHtml(xp.ts_ist || p.best_bid_ts_ist || '') + '" '
+    + 'data-best-bid="' + (p.best_bid != null ? fmtRs2(p.best_bid) : '') + '" '
+    + 'data-real-net="' + (p.real_net_rs != null ? fmtMoney(p.real_net_rs, true) : '') + '" '
+    + 'data-ltp-net="' + (p.ltp_net_rs != null ? fmtMoney(p.ltp_net_rs, true) : '') + '" '
+    + 'data-ltp-entry="' + (p.entry_ltp != null ? fmtRs2(p.entry_ltp) : '') + '" '
+    + 'data-ltp-exit="' + (p.exit_ltp != null ? fmtRs2(p.exit_ltp) : '') + '" '
+    + 'data-ltp-roi="' + (p.ltp_roi_pct != null ? fmtPct(p.ltp_roi_pct) : '') + '" '
+    + 'data-ltp-detail="' + escHtml(ltpDetailText(p)) + '" '
+    + 'data-entry-ltp="' + (p.entry_ltp != null ? fmtRs2(p.entry_ltp) : '') + '" '
+    + 'data-exit-ltp="' + (p.exit_ltp != null ? fmtRs2(p.exit_ltp) : '') + '" '
+    + 'data-entry-ltp-ts-ist="' + escHtml(p.ltp_entry_ts_ist || '') + '" '
+    + 'data-exit-ltp-ts-ist="' + escHtml(p.ltp_exit_ts_ist || '') + '" '
+    + 'data-ltp-net-rs="' + (p.ltp_net_rs != null ? fmtMoney(p.ltp_net_rs, true) : '') + '" '
+    + 'data-ltp-roi-pct="' + (p.ltp_roi_pct != null ? fmtPct(p.ltp_roi_pct) : '') + '" '
+    + 'data-ltp-gross-rs="' + (p.ltp_gross_rs != null ? fmtMoney(p.ltp_gross_rs, true) : '') + '" '
+    + 'data-ltp-costs-rs="' + (p.ltp_costs_rs != null ? fmtRs2(p.ltp_costs_rs) : '') + '" '
+    + 'data-premium="' + escHtml(premiumNote(r)) + '"';
+}}
+function chartLink(r) {{
+  if (r.chart_path) return ' <a class="chart-link" href="' + escHtml(r.chart_path)
+    + '" target="_blank" rel="noopener" onclick="event.stopPropagation()" onkeydown="event.stopPropagation()">CHART</a>';
+  return ' <span class="chart-unavailable" role="img" aria-label="Chart image unavailable"'
+    + ' title="Chart image not included in this report">CHART N/A</span>';
+}}
+function buildRowHtml(r, isTelegram) {{
+  var p = r.premium || {{}}, o = r.option || {{}}, isLive = r.status === 'LIVE';
+  var st = isLive ? 'LIVE' : (r.status === 'CLOSED' ? 'CLOSED' : 'WATCH');
+  var pts = isLive ? r.live_pts : r.realized_pts;
+  var pc = pts == null ? '#9ba3af' : (pts >= 0 ? '#4ade80' : '#fb7185');
+  var nc = p.real_net_rs != null ? (p.real_net_rs >= 0 ? '#4ade80' : '#fb7185') : '#9ba3af';
+  var selected = r.key === selKey;
+  var attrs = rowAttrs(r) + ' title="' + escHtml(r.exit_reason || (r.alert_label_ist || '')) + '" '
+    + 'onclick="selectByKey(&quot;' + escHtml(r.key) + '&quot;,this)" '
+    + 'onkeydown="keySelect(event,this)" tabindex="0" role="button" aria-pressed="' + (selected ? 'true' : 'false')
+    + '" aria-label="Select ' + escHtml(r.key) + '"';
+  var rowClass = (isLive ? 'is-live' : (st === 'CLOSED' ? 'is-closed' : 'is-watch')) + (selected ? ' active' : '');
+  var badgeClass = isLive ? 'live' : (st === 'CLOSED' ? 'closed' : 'watch');
+  var lead = '<tr class="card ' + rowClass + '" ' + attrs + '>'
+    + `<td class="c"><span class='badge ${{badgeClass}}'>${{st}}</span></td>`
+    + '<td class="t">' + escHtml(fmtIsoShort(r.t_breakout)) + '</td>'
+    + '<td>' + escHtml(r.symbol + ' ' + r.tf) + '</td>'
+    + '<td>' + escHtml((r.kind || '') + ' · ' + (setupMap[String(r.grade || '').toUpperCase()] || r.grade || '')) + '</td>';
+  if (!isTelegram || r.matched) {{
+    var optCell = o.type ? escHtml(o.type + ' ' + Number(o.strike).toFixed(0))
+      : (r.pre_ref ? escHtml(r.pre_ref) : '—');
+    if (isTelegram) optCell += chartLink(r);
+    return lead + '<td class="option-cell">' + optCell + '</td>'
+      + '<td class="n">' + fmtNum(r.spot, 2) + '</td>'
+      + '<td class="n stop">' + fmtNum(r.stop, 2) + '</td>'
+      + '<td class="n">' + fmtNum(r.target, 2) + '</td>'
+      + '<td class="n">' + fmtNum(isLive ? r.spot_now : r.exit_price, 2) + '</td>'
+      + '<td class="n" style="color:' + pc + '">' + fmtNum(pts, 1, true) + '</td>'
+      + '<td class="n" style="color:' + pc + '">' + fmtNum(r.r_mult, 2, true) + '</td>'
+      + '<td class="n">' + fmtMoney(p.margin_used_rs, false) + '</td>'
+      + '<td class="n">' + fmtMoney(p.costs_rs, false) + '</td>'
+      + '<td class="n">' + fmtMoney(p.gross_rs, true) + '</td>'
+      + '<td class="n" style="color:' + nc + '" title="' + escHtml(premiumNote(r)) + '">' + fmtMoney(p.real_net_rs, true) + '</td>'
+      + '<td class="n" style="color:' + nc + '">' + fmtPct(p.roi_pct) + '</td>'
+      + '<td class="n" title="' + escHtml(ltpDetailText(p) || 'V3 LTP unavailable') + '">' + fmtMoney(p.ltp_net_rs, true) + '</td></tr>';
+  }}
+  var preCell = (r.pre_ref ? escHtml(r.pre_ref) : 'WATCH ONLY') + chartLink(r);
+  return lead + '<td class="option-cell">' + preCell + '</td><td colspan="12" class="watch-only">WATCH ONLY · no option position · premium not applicable</td></tr>';
+}}
+function groupLabel(filtered, isTelegram) {{
+  var live = filtered.filter(r => r.status === 'LIVE').length;
+  var closed = filtered.filter(r => r.status === 'CLOSED').length;
+  var watch = filtered.length - live - closed;
+  return isTelegram
+    ? (live + ' LIVE / ' + closed + ' CLOSED / ' + watch + ' WATCH · ' + filtered.length + ' rows')
+    : (live + ' LIVE / ' + closed + ' CLOSED · ' + filtered.length + ' trades');
+}}
+function updateTotals(filtered) {{
+  var values = {{
+    pts: filtered.map(r => r.status === 'LIVE' ? r.live_pts : r.realized_pts),
+    r: filtered.map(r => r.r_mult),
+    margin: filtered.map(r => (r.premium || {{}}).margin_used_rs),
+    costs: filtered.map(r => (r.premium || {{}}).costs_rs),
+    gross: filtered.map(r => (r.premium || {{}}).gross_rs),
+    net: filtered.map(r => (r.premium || {{}}).real_net_rs),
+    roi: filtered.map(r => (r.premium || {{}}).roi_pct),
+    ltp: filtered.map(r => (r.premium || {{}}).ltp_net_rs)
+  }};
+  Object.keys(values).forEach(function(k) {{
+    values[k] = values[k].filter(v => v != null && v !== '' && isFinite(Number(v))).map(Number);
   }});
-  var tb = document.querySelectorAll('tbody.monitor-rows');
-  if (tb[0]) tb[0].innerHTML = '<tr class="group"><td colspan="17">LIVE · ' + live.length + '</td></tr>' + live.join('');
-  if (tb[1]) tb[1].innerHTML = '<tr class="group"><td colspan="17">CLOSED · ' + closed.length + '</td></tr>' + closed.join('');
+  var count = k => values[k].length;
+  var sum = k => values[k].reduce((a, v) => a + v, 0);
+  var money = (k, signed) => count(k) ? fmtMoney(sum(k), signed) : 'n/a';
+  var priced = count('net');
+  var totalCount = document.getElementById('total-count');
+  totalCount.textContent = filtered.length + ' rows · ' + priced + ' priced';
+  totalCount.title = filtered.length + ' filtered rows · ' + priced + ' numeric net values';
+  document.getElementById('tot-pts').textContent = count('pts') ? fmtNum(sum('pts'), 1, true) : 'n/a';
+  document.getElementById('tot-r').textContent = count('r') ? fmtNum(sum('r'), 2, true) : 'n/a';
+  document.getElementById('tot-margin').textContent = money('margin', false);
+  document.getElementById('tot-costs').textContent = money('costs', false);
+  document.getElementById('tot-gross').textContent = money('gross', true);
+  document.getElementById('tot-net').textContent = money('net', true);
+  document.getElementById('tot-ltp').textContent = money('ltp', true);
+  var roiEl = document.getElementById('tot-roi');
+  roiEl.textContent = count('roi') ? fmtPct(sum('roi') / count('roi')) : 'n/a';
+  var ids = {{pts: 'tot-pts', r: 'tot-r', margin: 'tot-margin', costs: 'tot-costs',
+    gross: 'tot-gross', net: 'tot-net', roi: 'tot-roi', ltp: 'tot-ltp'}};
+  Object.keys(ids).forEach(function(k) {{
+    document.getElementById(ids[k]).title = count(k) + ' numeric / ' + filtered.length
+      + ' filtered rows · unrounded source values';
+  }});
+  roiEl.title = 'mean of ' + count('roi') + ' numeric ROIs · ' + count('roi') + ' / '
+    + filtered.length + ' filtered rows';
+  var el = document.getElementById('header-agg');
+  if (el) {{
+    el.textContent = 'REAL P&L ' + money('net', true) + ' · MARGIN ' + money('margin', false)
+      + ' · COSTS ' + money('costs', false) + ' · ' + priced + ' priced / ' + filtered.length + ' rows';
+    el.title = priced + ' numeric net / ' + filtered.length
+      + ' filtered rows · raw values summed once before display rounding';
+  }}
+  document.getElementById('pane-count').textContent = dateEmpty
+    ? 'No archived trades for ' + dateEmpty
+    : groupLabel(filtered, ledgerSrc === 'telegram')
+      + (!filtered.length || priced < filtered.length || ledgerSrc === 'telegram'
+        ? ' · ' + priced + ' priced / ' + filtered.length + ' rows' : '');
+}}
+function rowGroup(r, isTelegram) {{
+  if (isTelegram && !r.matched) return 'WATCH';
+  return r.status === 'LIVE' ? 'LIVE' : (r.status === 'CLOSED' ? 'CLOSED' : 'WATCH');
+}}
+function updateScrollHint() {{
+  var wrap = document.getElementById('ledger-scroll');
+  var x = wrap.scrollWidth > wrap.clientWidth + 1, y = wrap.scrollHeight > wrap.clientHeight + 1;
+  document.getElementById('ledger-scroll-hint').textContent = x && y ? 'SCROLL ↔ 17 COLS · ↕ ROWS'
+    : x ? 'SCROLL ↔ 17 COLS · ALL ROWS VISIBLE'
+      : y ? 'SCROLL ↕ ROWS · ALL 17 COLS VISIBLE' : 'ALL 17 COLS · ALL ROWS VISIBLE';
+}}
+function renderLedger() {{
+  var isTelegram = ledgerSrc === 'telegram';
+  var all = modelRows(), filtered = filteredSortedRows();
+  var out = '';
+  if (!sortCol && filtered.length) {{
+    var curGroup = null;
+    filtered.forEach(function(r) {{
+      var g = rowGroup(r, isTelegram);
+      if (g !== curGroup) {{
+        curGroup = g;
+        var n = filtered.filter(x => rowGroup(x, isTelegram) === g).length;
+        var unit = isTelegram ? (n === 1 ? ' row' : ' rows') : (n === 1 ? ' trade' : ' trades');
+        out += '<tr class="group"><td colspan="17">' + escHtml(g + ' · ' + n + unit) + '</td></tr>';
+      }}
+      out += buildRowHtml(r, isTelegram);
+    }});
+  }} else {{
+    filtered.forEach(function(r) {{ out += buildRowHtml(r, isTelegram); }});
+  }}
+  var tbody = document.getElementById(isTelegram ? 'telegram-rows' : 'monitor-rows');
+  var date = dateEmpty || document.getElementById('date-picker').value;
+  var empty = dateEmpty ? 'No archived trades for ' + date
+    : (all.length ? 'No rows match the current filters · 0 of ' + all.length + (isTelegram ? ' rows' : ' trades')
+      : (isTelegram ? 'No Telegram alerts for ' : 'No monitor trades for ') + date);
+  tbody.innerHTML = out || '<tr class="group"><td colspan="17">' + escHtml(empty) + '</td></tr>';
+  document.getElementById('filter-count').textContent = filtered.length + ' of ' + all.length + (isTelegram ? ' rows' : ' trades');
+  updateTotals(filtered);
+  if (!filtered.length) {{
+    var scroll = document.getElementById('ledger-scroll');
+    scroll.scrollLeft = 0; scroll.scrollTop = 0;
+  }}
+  updateScrollHint();
+}}
+function applyFilters() {{ renderLedger(); }}
+var dateEmpty = null;
+function sortLedger(col) {{
+  if (sortCol === col) sortAsc = !sortAsc; else {{ sortCol = col; sortAsc = true; }}
+  document.querySelectorAll('table.ledger thead th').forEach(function(th) {{
+    var label = th.dataset.label || th.textContent.trim().replace(/ [▲▼]$/, '');
+    var isActive = th.dataset.sort === sortCol;
+    th.setAttribute('aria-sort', isActive ? (sortAsc ? 'ascending' : 'descending') : 'none');
+    th.textContent = label + (isActive ? (sortAsc ? ' ▲' : ' ▼') : '');
+  }});
+  applyFilters();
+}}
+function keySort(event, col) {{
+  if (event.key === 'Enter' || event.key === ' ') {{ event.preventDefault(); sortLedger(col); }}
+}}
+function selectByKey(key, el) {{
+  var r = modelRows().find(x => x.key === key);
+  if (!r) return;
+  selectRow(r.symbol, r.tf, r.kind, r.t_breakout, el);
+}}
+function keySelect(event, el) {{
+  if (event.key === 'Enter' || event.key === ' ') {{ event.preventDefault(); selectByKey(el.dataset.key, el); }}
+}}
+function selectRow(sym, tf, kind, bo, el) {{
+  var d = el.dataset, isWatch = !d.option;
+  selWatch = isWatch;
+  selSym = sym; selBo = bo;
+  selKey = sym + '|' + (tf || '1m') + '|' + (kind || '') + '|' + bo;
+  focusRange = null;
+  document.querySelectorAll('.card').forEach(c => {{ c.classList.remove('active'); c.setAttribute('aria-pressed', 'false'); }});
+  el.classList.add('active'); el.setAttribute('aria-pressed', 'true');
+  document.getElementById('sel-label').textContent = (ledgerSrc === 'telegram' ? 'TELEGRAM · ' : 'SELECTED · ') + (d.label || bo);
+  document.getElementById('prem-line').textContent = isWatch
+    ? ('Source: telegram-wm-alerts · WATCH ONLY · decision ' + fmtIsoShort(bo))
+    : premLine(el);
+  syncSymButtons(sym);
+  var opt = isWatch ? null : optionFromAttr(d.option);
+  if (opt) opt.instrument_key = d.optionInstrumentKey || null;
+  var prem = isWatch ? null : telegramPremFromRow(d);
+  lastOptSelection = {{sym: sym, option: opt, prem: prem, focus: null}};
+  ++optRequestSeq;
+  var optLabel = opt ? (opt.type + ' ' + Number(opt.strike).toFixed(0)) : 'CE / PE';
+  document.getElementById('opt-title').textContent = isWatch ? 'WATCH ONLY · NO OPTION POSITION'
+    : optLabel + ' · OPTION OHLC · ' + selOptTf + ' · IST';
+  document.getElementById('opt-title').title = isWatch ? 'WATCH ONLY · no option position · premium not applicable'
+    : optLabel + ' · REAL OPTION OHLC (Upstox V3) · ' + selOptTf + ' · IST';
+  document.getElementById('opt-provenance').textContent = isWatch ? 'PREMIUM N/A' : 'UPSTOX V3 · NOT BID/ASK';
+  optEmpty(isWatch ? 'WATCH ONLY · no option position · premium not applicable'
+    : 'LOADING REAL OPTION OHLC · ' + optLabel + ' · ' + selOptTf + ' · IST');
+  setTf(tf || selTf, function(fr) {{
+    lastOptSelection.focus = fr;
+    loadOptionChart(sym, opt, prem, fr);
+  }});
+}}
+function selectTrade(sym, tf, kind, bo, el) {{ selectRow(sym, tf, kind, bo, el); }}
+function selectTelegramRow(sym, tf, kind, bo, el) {{ selectRow(sym, tf, kind, bo, el); }}
+function telegramPremFromRow(d) {{
+  return {{
+    entry: d.entryAsk ? {{ask: numOfRs(d.entryAsk), ts_ist: d.entryTsIst || null}} : null,
+    exit: d.exitBid ? {{fill: numOfRs(d.exitBid), ts_ist: d.exitTsIst || null}} : null,
+    best_bid: d.bestBid ? numOfRs(d.bestBid) : null,
+    best_bid_ts_ist: d.exitTsIst || null,
+    ltp: d.entryLtp ? {{entry_ltp: d.entryLtp, exit_ltp: d.exitLtp,
+                       ltp_entry_ts_ist: d.entryLtpTsIst || null,
+                       ltp_exit_ts_ist: d.exitLtpTsIst || null}} : null
+  }};
+}}
+function setLedgerSource(src) {{
+  ledgerSrc = src;
+  selBo = null; selKey = null; focusRange = null; lastOptSelection = null;
+  selWatch = false;
+  document.querySelectorAll('.card').forEach(c => {{ c.classList.remove('active'); c.setAttribute('aria-pressed', 'false'); }});
+  document.querySelectorAll('button.src').forEach(b => b.classList.toggle('active',
+    (src === 'monitor' && b.textContent === 'Monitor') || (src === 'telegram' && b.textContent === 'Telegram alerts')));
+  document.getElementById('source-badge').textContent = src === 'telegram' ? 'Source: telegram-wm-alerts' : 'Source: monitor';
+  document.getElementById('monitor-rows').style.display = src === 'monitor' ? '' : 'none';
+  document.getElementById('telegram-rows').style.display = src === 'telegram' ? '' : 'none';
+  document.getElementById('sel-label').textContent = dateEmpty ? 'NO MARKET DATA · ' + dateEmpty
+    : 'ALL TRADES · latest signal markers';
+  document.getElementById('prem-line').textContent = dateEmpty ? 'No archived trades for ' + dateEmpty
+    : src === 'telegram' ? 'Source: telegram-wm-alerts · select a row for decision / PRE ref details' : basePrem;
+  if (dateEmpty) {{ showDateEmpty(dateEmpty); return; }}
+  loadOptionChart(null, null, null);
+  loadSym(selSym || defaultSym);
+  applyFilters();
 }}
 function loadDate() {{
   var date = document.getElementById('date-picker').value;
   if (!date) return;
   selBo = null; selKey = null; focusRange = null; lastOptSelection = null;
-  document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
+  selWatch = false;
+  document.querySelectorAll('.card').forEach(c => {{ c.classList.remove('active'); c.setAttribute('aria-pressed', 'false'); }});
+  series.setData([]);
+  if (mk) mk.setMarkers([]);
+  var status = document.getElementById('chart-status');
+  status.textContent = 'Loading session ' + date + ' · IST';
+  status.hidden = false;
+  document.getElementById('sel-label').textContent = 'LOADING SESSION · ' + date;
+  document.getElementById('prem-line').textContent = 'Loading session ' + date + ' · IST';
   loadOptionChart(null, null, null);
-  if (date === todayIso) {{ location.reload(); return; }}
+  if (date === todayIso && date === dataIso) {{ location.reload(); return; }}
+  if (date === todayIso) {{ showDateEmpty(date); return; }}
   fetch('history/index.json').then(r => r.ok ? r.json() : {{ dates: [] }}).then(function(idx) {{
     var dates = Array.isArray(idx) ? idx : (idx.dates || []);
     if (dates.indexOf(date) < 0) {{ showDateEmpty(date); return; }}
@@ -1115,297 +1675,14 @@ function loadDate() {{
     ]).then(function(res) {{
       if (!res[0] || !res[3] || !res[4]) {{ showDateEmpty(date); return; }}
       archiveData = {{ signals: res[0].signals || [], optionQuotes: res[1],
-                       telegram: res[2], candles: {{ NIFTY: res[3], SENSEX: res[4] }}, date: date }};
-      renderArchivedRows(archiveData.signals, date);
-      telegramAlerts = res[2];
-      if (ledgerSrc === 'telegram') renderTelegramRows(res[2] || {{ alerts: [] }});
-      document.getElementById('pane-count').textContent = archiveData.signals.length + ' TRADES · ' + date;
+                      telegram: res[2], candles: {{ NIFTY: res[3], SENSEX: res[4] }}, date: date }};
+      dateEmpty = null;
+      document.getElementById('sel-label').textContent = 'ALL TRADES · latest signal markers';
       document.getElementById('prem-line').textContent = 'Archived session ' + date + ' · real V3 / chain accounting';
       applyFilters();
       loadSym(selSym || defaultSym);
     }});
   }}).catch(() => showDateEmpty(date));
-}}
-function rowMatchesFilter(tr, tf, sym, st) {{
-  var d = tr.dataset;
-  if (tf !== 'ALL' && (d.tf || '1m') !== tf) return false;
-  if (sym !== 'ALL' && d.symbol !== sym) return false;
-  if (st !== 'ALL') {{
-    var rowSt = d.status || (tr.querySelector('.badge.live') ? 'LIVE'
-      : (tr.querySelector('.badge.closed') ? 'CLOSED' : 'WATCH'));
-    if (rowSt !== st) return false;
-  }}
-  return true;
-}}
-function applyFilters() {{
-  var tf = document.getElementById('tf-filter').value;
-  var sym = document.getElementById('sym-filter').value;
-  var st = document.getElementById('status-filter').value;
-  var scopes = ledgerSrc === 'telegram' ? ['#telegram-rows'] : ['tbody.monitor-rows'];
-  var shown = 0, total = 0;
-  scopes.forEach(function(sel) {{
-    document.querySelectorAll(sel).forEach(function(tbody) {{
-      Array.from(tbody.children).forEach(function(tr) {{
-        if (tr.classList.contains('card')) {{
-          total++;
-          var ok = rowMatchesFilter(tr, tf, sym, st);
-          tr.style.display = ok ? '' : 'none';
-          if (ok) shown++;
-        }}
-      }});
-      Array.from(tbody.children).forEach(function(tr) {{
-        if (!tr.classList.contains('group')) return;
-        var next = tr.nextElementSibling, has = false;
-        while (next && !next.classList.contains('group')) {{
-          if (next.classList.contains('card') && next.style.display !== 'none') {{ has = true; break; }}
-          next = next.nextElementSibling;
-        }}
-        tr.style.display = has ? '' : 'none';
-      }});
-    }});
-  }});
-  document.getElementById('filter-count').textContent = shown + ' of ' + total + ' trades';
-  updateTotals();
-}}
-function updateTotals() {{
-  var scopes = ledgerSrc === 'telegram' ? ['#telegram-rows'] : ['tbody.monitor-rows'];
-  var sums = {{}}, counts = {{}}, vis = 0;
-  var idx = {{ pts:9, r:10, margin:11, costs:12, gross:13, net:14, roi:15, ltp:16 }};
-  scopes.forEach(function(sel) {{
-    document.querySelectorAll(sel + ' tr.card').forEach(function(tr) {{
-      if (tr.style.display === 'none') return;
-      vis++;
-      Object.keys(idx).forEach(function(k) {{
-        var txt = (tr.cells[idx[k]] ? tr.cells[idx[k]].textContent : '').replace(/[₹,+%\\s]/g, '');
-        if (txt === '' || txt === '—' || txt === 'n/a' || txt === 'CHART') return;
-        var v = parseFloat(txt);
-        if (!isFinite(v)) return;
-        sums[k] = (sums[k] || 0) + v;
-        counts[k] = (counts[k] || 0) + 1;
-      }});
-    }});
-  }});
-  document.getElementById('total-count').textContent = vis + ' rows';
-  var money = function(k, signed) {{
-    if (!counts[k]) return 'n/a';
-    var v = Math.round(sums[k]);
-    return (v < 0 ? '-' : (signed ? '+' : '')) + '₹' + Math.abs(v).toLocaleString('en-IN');
-  }};
-  var nums = function(k, dec, signed) {{
-    if (!counts[k]) return 'n/a';
-    var v = sums[k];
-    return (signed && v > 0 ? '+' : '') + v.toFixed(dec);
-  }};
-  document.getElementById('tot-pts').textContent = nums('pts', 1, true);
-  document.getElementById('tot-r').textContent = nums('r', 2, true);
-  document.getElementById('tot-margin').textContent = money('margin', false);
-  document.getElementById('tot-costs').textContent = money('costs', false);
-  document.getElementById('tot-gross').textContent = money('gross', true);
-  document.getElementById('tot-net').textContent = money('net', true);
-  var roiEl = document.getElementById('tot-roi');
-  roiEl.textContent = counts.roi ? ((sums.roi / counts.roi > 0 ? '+' : '') + (sums.roi / counts.roi).toFixed(2) + '%') : 'n/a';
-  roiEl.title = 'mean of ' + (counts.roi || 0) + ' numeric ROIs';
-  document.getElementById('tot-ltp').textContent = money('ltp', true);
-}}
-var sortCol = null, sortAsc = false;
-function cellSortVal(row, col) {{
-  var cells = row.cells;
-  if (col === 'time') {{
-    var t = istTsToEpoch(row.dataset.breakout || '');
-    return t == null ? -Infinity : t;
-  }}
-  var numIdx = {{ entry:5, stop:6, target:7, exit:8, pts:9, r:10, margin:11, costs:12, gross:13, net:14, roi:15, ltp:16 }};
-  if (numIdx[col] !== undefined) {{
-    var txt = (cells[numIdx[col]] ? cells[numIdx[col]].textContent : '').replace(/[₹,+%\\s]/g, '');
-    if (txt === '' || txt === '—' || txt === 'n/a' || txt === 'CHART') return -Infinity;
-    var v = parseFloat(txt);
-    return isFinite(v) ? v : -Infinity;
-  }}
-  if (col === 'status') return row.dataset.status || (cells[0] ? cells[0].textContent : '');
-  if (col === 'symbol') return cells[2] ? cells[2].textContent : '';
-  if (col === 'setup') return cells[3] ? cells[3].textContent : '';
-  if (col === 'option') return row.dataset.option || (cells[4] ? cells[4].textContent : '');
-  return '';
-}}
-function sortLedger(col) {{
-  if (sortCol === col) sortAsc = !sortAsc; else {{ sortCol = col; sortAsc = true; }}
-  document.querySelectorAll('table.ledger thead th').forEach(function(th) {{
-    var label = th.dataset.label || th.textContent.trim();
-    th.textContent = label + (th.dataset.sort === sortCol ? (sortAsc ? ' ▲' : ' ▼') : '');
-  }});
-  var scopes = ledgerSrc === 'telegram' ? ['#telegram-rows'] : ['tbody.monitor-rows'];
-  scopes.forEach(function(sel) {{
-    document.querySelectorAll(sel).forEach(function(tbody) {{
-      var groups = [], current = null;
-      Array.from(tbody.children).forEach(function(tr) {{
-        if (tr.classList.contains('group')) {{ current = []; groups.push(current); }}
-        else if (tr.classList.contains('card')) {{
-          if (!current) {{ current = []; groups.push(current); }}
-          current.push(tr);
-        }}
-      }});
-      groups.forEach(function(rows) {{
-        rows.sort(function(a, b) {{
-          var va = cellSortVal(a, sortCol), vb = cellSortVal(b, sortCol);
-          var cmp = (typeof va === 'number' && typeof vb === 'number')
-            ? (va === vb ? 0 : (va < vb ? -1 : 1)) : String(va).localeCompare(String(vb));
-          if (cmp === 0) return (istTsToEpoch(b.dataset.breakout) || 0) - (istTsToEpoch(a.dataset.breakout) || 0);
-          return sortAsc ? cmp : -cmp;
-        }});
-        rows.sort(function(a, b) {{
-          var va = cellSortVal(a, sortCol), vb = cellSortVal(b, sortCol);
-          if (va === -Infinity && vb !== -Infinity) return 1;
-          if (vb === -Infinity && va !== -Infinity) return -1;
-          return 0;
-        }});
-        rows.forEach(function(tr) {{ tbody.appendChild(tr); }});
-      }});
-    }});
-  }});
-  applyFilters();
-}}
-function setLedgerSource(src) {{
-  ledgerSrc = src;
-  selBo = null; selKey = null; focusRange = null; lastOptSelection = null;
-  document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
-  document.querySelectorAll('button.src').forEach(b => b.classList.toggle('active',
-    (src === 'monitor' && b.textContent === 'Monitor') || (src === 'telegram' && b.textContent === 'Telegram alerts')));
-  document.getElementById('source-badge').textContent = src === 'telegram' ? 'Source: telegram-wm-alerts' : 'Source: monitor';
-  document.querySelectorAll('tbody.monitor-rows').forEach(t => t.style.display = src === 'monitor' ? '' : 'none');
-  var tg = document.getElementById('telegram-rows');
-  tg.style.display = src === 'telegram' ? '' : 'none';
-  loadOptionChart(null, null, null);
-  loadSym(selSym || defaultSym);
-  if (src === 'monitor') {{
-    document.getElementById('pane-count').textContent = monitorCountText;
-    document.getElementById('prem-line').textContent = basePrem;
-    applyFilters();
-    return;
-  }}
-  if (telegramAlerts) {{ renderTelegramRows(telegramAlerts); return; }}
-  fetch('live_data/telegram_alerts.json').then(r => r.json()).then(d => {{
-    telegramAlerts = d;
-    if (ledgerSrc === 'telegram') renderTelegramRows(d);
-  }}).catch(() => {{
-    tg.innerHTML = '<tr class="group"><td colspan="17">Source: telegram-wm-alerts · unavailable</td></tr>';
-  }});
-}}
-function n2(v) {{ return v == null ? '—' : Number(v).toFixed(2); }}
-function rs0(v) {{ return v == null ? '—' : '₹' + Number(v).toLocaleString('en-IN', {{ maximumFractionDigits: 0 }}); }}
-function roiS(v) {{ return v == null ? '—' : (Number(v) > 0 ? '+' : '') + Number(v).toFixed(2) + '%'; }}
-function renderTelegramRows(d) {{
-  var all = d.alerts || [];
-  var nLive = all.filter(a => a.status === 'LIVE').length;
-  var nClosed = all.filter(a => a.status === 'CLOSED').length;
-  var nWatch = all.length - nLive - nClosed;
-  document.getElementById('pane-count').textContent = nLive + ' LIVE / ' + nClosed + ' CLOSED / ' + nWatch + ' WATCH · SCROLL →';
-  var out = '<tr class="group"><td colspan="17">Source: telegram-wm-alerts · '
-    + nLive + ' LIVE / ' + nClosed + ' CLOSED / ' + nWatch + ' WATCH · ' + escHtml(d.generated_at_ist || '') + '</td></tr>';
-  all.slice().reverse().forEach(function(a) {{
-    var sym = escHtml(a.symbol || ''), tf = escHtml(a.tf || '');
-    var dec = escHtml(a.decision_ts || ''), grade = escHtml(a.grade || '');
-    var label = (a.symbol || '') + ' ' + (a.tf || '') + ' · ' + (a.kind || '') + ' ' + (a.grade || '') + ' · ' + (a.decision_label_ist || dec);
-    var isPos = !!a.matched;
-    var st = a.status || 'WATCH', live = st === 'LIVE';
-    var pre = a.pre_ref ? escHtml(a.pre_ref) : '—';
-    var neck = a.neckline != null ? Number(a.neckline).toFixed(2) : null;
-    var chart = a.chart_path ? '<a href="' + escHtml(a.chart_path) + '" target="_blank" onclick="event.stopPropagation()">CHART</a>' : '—';
-    var o = a.option || {{}}, p = (isPos && a.premium) ? a.premium : {{}};
-    var ep = p.entry || {{}}, xp = p.exit || {{}};
-    var pts = isPos ? (live ? a.live_pts : a.realized_pts) : null;
-    var opt = isPos && o.type
-      ? escHtml(o.type + ' ' + Number(o.strike).toFixed(0)) + ' · lot ' + (o.lot || '—')
-        + (a.chart_path ? ' ' + chart : '')
-      : (pre + (a.chart_path ? ' ' + chart : ''));
-    var badge = isPos
-      ? '<span class=\\'badge ' + (live ? 'live' : 'closed') + '\\'>' + (live ? 'LIVE' : 'CLOSED') + '</span>'
-      : '<span class=\\'badge closed\\'>' + escHtml(st) + '</span>';
-    var attrs = 'data-option="' + (isPos && o.type ? escHtml(o.type + ' ' + Number(o.strike).toFixed(0) + ' · lot ' + (o.lot || '—')) : '') + '" '
-      + 'data-pts="' + (isPos && pts != null ? Number(pts).toFixed(1) : '') + '" '
-      + 'data-r="' + (isPos && a.r_mult != null ? Number(a.r_mult).toFixed(2) : '') + '" '
-      + 'data-entry-ask="' + (isPos && ep.ask != null ? n2(ep.ask) : '') + '" '
-      + 'data-entry-ts="' + (isPos && ep.ask != null ? String(a['data-entry-ts-ist'] || '').split(', ').pop() : '') + '" '
-      + 'data-entry-ts-ist="' + escHtml(isPos && a['data-entry-ts-ist'] ? a['data-entry-ts-ist'] : '') + '" '
-      + 'data-exit-bid="' + (isPos && xp.fill != null ? n2(xp.fill) : '') + '" '
-      + 'data-exit-bid-ts="' + (isPos && xp.fill != null ? String(a['data-exit-ts-ist'] || '').split(', ').pop() : '') + '" '
-      + 'data-exit-ts-ist="' + escHtml(isPos && a['data-exit-ts-ist'] ? a['data-exit-ts-ist'] : '') + '" '
-      + 'data-best-bid="' + (isPos && p.best_bid != null ? n2(p.best_bid) : '') + '" '
-      + 'data-real-net="' + (isPos && p.real_net_rs != null ? rs0(p.real_net_rs) : '') + '" '
-      + 'data-entry-ltp="' + (isPos && p.entry_ltp != null ? n2(p.entry_ltp) : '') + '" '
-      + 'data-exit-ltp="' + (isPos && p.exit_ltp != null ? n2(p.exit_ltp) : '') + '" '
-      + 'data-entry-ltp-ts-ist="' + (isPos && p.ltp_entry_ts_ist ? escHtml(p.ltp_entry_ts_ist) : '') + '" '
-      + 'data-exit-ltp-ts-ist="' + (isPos && p.ltp_exit_ts_ist ? escHtml(p.ltp_exit_ts_ist) : '') + '" '
-      + 'data-ltp-net-rs="' + (isPos && p.ltp_net_rs != null ? rs0(p.ltp_net_rs) : '') + '" '
-      + 'data-ltp-roi-pct="' + (isPos && p.ltp_roi_pct != null ? roiS(p.ltp_roi_pct) : '') + '" '
-      + 'data-ltp-gross-rs="' + (isPos && p.ltp_gross_rs != null ? rs0(p.ltp_gross_rs) : '') + '" '
-      + 'data-ltp-costs-rs="' + (isPos && p.ltp_costs_rs != null ? n2(p.ltp_costs_rs) : '') + '" '
-      + 'data-pre-ref="' + pre + '" '
-      + 'data-decision-label="' + escHtml(a.decision_label_ist || dec) + '" '
-      + 'data-alert-label="' + escHtml(a.alert_label_ist || a.alert_ts_ist || 'n/a') + '"';
-    var rowKey = escHtml((a.symbol || '') + '|' + (a.tf || '1m') + '|' + (a.kind || '') + '|' + dec);
-    out += '<tr class="' + (isPos ? ('card ' + (live ? 'is-live' : 'is-closed')) : 'card is-closed') + '" '
-      + 'data-symbol="' + sym + '" data-tf="' + tf + '" data-kind="' + escHtml(a.kind || '') + '" '
-      + 'data-key="' + rowKey + '" data-breakout="' + dec + '" data-status="'
-      + (st === 'LIVE' || st === 'CLOSED' ? st : 'WATCH') + '" data-label="' + escHtml(label) + '" '
-      + attrs + ' title="alert ' + escHtml(a.alert_label_ist || a.alert_ts_ist || 'n/a') + '" '
-      + 'onclick="selectTelegramRow(\\'' + sym + '\\',\\'' + tf + '\\',\\'' + escHtml(a.kind || '') + '\\',\\'' + dec + '\\',this)">'
-      + '<td class="c">' + badge + '</td>'
-      + '<td class="t">' + escHtml(a.decision_label_ist || dec) + '</td>'
-      + '<td>' + sym + ' ' + tf + '</td>'
-      + '<td>' + escHtml(a.kind || '') + ' · ' + grade + '</td>'
-      + '<td>' + opt + '</td>'
-      + '<td class="n">' + (isPos && a.entry != null ? n2(a.entry) : (neck ? 'NECK ' + neck : '—')) + '</td>'
-      + '<td class="n">' + (isPos ? n2(a.stop) : '—') + '</td>'
-      + '<td class="n">' + (isPos ? n2(a.target) : '—') + '</td>'
-      + '<td class="n">' + (isPos ? n2(live ? a.spot_now : a.exit) : '—') + '</td>'
-      + '<td class="n">' + (isPos && pts != null ? (Number(pts) >= 0 ? '+' : '') + Number(pts).toFixed(1) : '—') + '</td>'
-      + '<td class="n">' + (isPos && a.r_mult != null ? Number(a.r_mult).toFixed(2) : '—') + '</td>'
-      + '<td class="n">' + (isPos ? rs0(p.margin_used_rs) : '—') + '</td>'
-      + '<td class="n">' + (isPos ? rs0(p.costs_rs) : '—') + '</td>'
-      + '<td class="n">' + (isPos ? rs0(p.gross_rs) : '—') + '</td>'
-      + '<td class="n">' + (isPos ? rs0(p.real_net_rs) : '—') + '</td>'
-      + '<td class="n">' + (isPos ? roiS(p.roi_pct) : '—') + '</td>'
-      + '<td class="n">' + (isPos ? rs0(p.ltp_net_rs) : '—') + '</td></tr>';
-  }});
-  document.getElementById('telegram-rows').innerHTML = out;
-  applyFilters();
-}}
-function selectRow(sym, tf, kind, bo, el) {{
-  var d = el.dataset, isWatch = !d.option;
-  selSym = sym; selBo = bo;
-  selKey = sym + '|' + (tf || '1m') + '|' + (kind || '') + '|' + bo;
-  focusRange = null;
-  document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
-  el.classList.add('active');
-  document.getElementById('sel-label').textContent = (ledgerSrc === 'telegram' ? 'TELEGRAM · ' : 'SELECTED · ')
-    + (d.label || bo);
-  document.getElementById('prem-line').textContent = isWatch
-    ? ('Source: telegram-wm-alerts · PRE REF ' + (d.preRef || '—')
-       + ' · decision ' + (d.decisionLabel || bo) + ' · alert ' + (d.alertLabel || 'n/a'))
-    : premLine(el);
-  syncSymButtons(sym);
-  var opt = isWatch ? null : optionFromAttr(d.option);
-  var prem = isWatch ? null : telegramPremFromRow(d);
-  lastOptSelection = {{ sym: sym, option: opt, prem: prem, focus: null }};
-  setTf(tf || selTf, function(fr) {{
-    lastOptSelection.focus = fr;
-    loadOptionChart(sym, opt, prem, fr);
-  }});
-}}
-function selectTrade(sym, tf, kind, bo, el) {{ selectRow(sym, tf, kind, bo, el); }}
-function selectTelegramRow(sym, tf, kind, bo, el) {{ selectRow(sym, tf, kind, bo, el); }}
-function telegramPremFromRow(d) {{
-  return {{
-    entry: d.entryAsk ? {{ ask: numOfRs(d.entryAsk), ts_ist: d.entryTsIst || null }} : null,
-    exit: d.exitBid ? {{ fill: numOfRs(d.exitBid), ts_ist: d.exitTsIst || null }} : null,
-    best_bid: d.bestBid ? numOfRs(d.bestBid) : null,
-    best_bid_ts_ist: d.exitTsIst || null,
-    ltp: d.entryLtp ? {{
-      entry_ltp: d.entryLtp, exit_ltp: d.exitLtp,
-      ltp_entry_ts_ist: d.entryLtpTsIst || null,
-      ltp_exit_ts_ist: d.exitLtpTsIst || null
-    }} : null
-  }};
 }}
 function syncSymButtons(sym) {{
   document.querySelectorAll('button.sym').forEach(b => b.classList.toggle('active', b.dataset.sym === sym));
@@ -1421,6 +1698,7 @@ function setTf(tf, afterFocus) {{
 function setOptTf(tf) {{
   selOptTf = tf;
   document.querySelectorAll('button.otf').forEach(b => b.classList.toggle('active', b.textContent === tf));
+  if (dateEmpty) {{ showDateEmpty(dateEmpty); return; }}
   if (lastOptSelection) loadOptionChart(lastOptSelection.sym, lastOptSelection.option, lastOptSelection.prem, lastOptSelection.focus);
 }}
 function bucketIstMinute(tSec, mins) {{
@@ -1440,13 +1718,18 @@ function aggregateOhlc(pts, mins) {{
 function premLine(el) {{
   var d = el.dataset;
   var parts = [d.option || '—'];
-  var hasBidAsk = !!(d.entryAsk || d.exitBid || d.realNet);
+  var hasBidAsk = !!(d.entryBid || d.entryAsk || d.exitBid || d.realNet);
+  var premiumUnavailable = !d.realNet && d.premium === 'REAL PREMIUM UNAVAILABLE';
   if (hasBidAsk) {{
+    if (d.entryBid && d.entryAsk) {{
+      parts.push('real bid/ask ' + d.entryBid + '/' + String(d.entryAsk).replace(/^₹/, ''));
+    }}
     parts.push(d.entryAsk ? ('ENTRY ASK ' + d.entryAsk + (d.entryTs ? ' @' + d.entryTs : '')) : 'ENTRY ASK unavailable');
     parts.push(d.exitBid ? ('EXIT BID ' + d.exitBid + (d.exitBidTs ? ' @' + d.exitBidTs : '')) : 'EXIT BID unavailable');
     if (d.bestBid) parts.push('BEST BID ' + d.bestBid);
     if (d.realNet) parts.push('REAL NET ' + d.realNet);
   }}
+  if (premiumUnavailable) parts.push('real premium unavailable');
   if (d.entryLtp || d.exitLtp) {{
     parts.push('ENTRY LTP ' + (d.entryLtp || 'n/a') + (d.entryLtpTsIst ? ' @' + shortIst(d.entryLtpTsIst) : ''));
     parts.push('→ EXIT LTP ' + (d.exitLtp || 'n/a') + (d.exitLtpTsIst ? ' @' + shortIst(d.exitLtpTsIst) : ''));
@@ -1489,9 +1772,13 @@ function istTsToEpoch(s) {{
 }}
 function snapMarkerTime(t, pts) {{
   if (!pts.length) return null;
-  if (t != null && t >= pts[0].t && t <= pts[pts.length - 1].t) return t;
-  var best = pts[0].t, gap = Math.abs((t || 0) - best);
-  pts.forEach(function(p) {{ var g = Math.abs((t || 0) - p.t); if (g < gap) {{ gap = g; best = p.t; }} }});
+  if (t == null) return pts[0].t;
+  // Left-labelled TF buckets: use the latest bar at or before the event; clamp to endpoints.
+  var best = pts[0].t;
+  for (var i = 0; i < pts.length; i++) {{
+    if (pts[i].t > t) break;
+    best = pts[i].t;
+  }}
   return best;
 }}
 function focusLogicalRange(data, entryEpoch, exitEpoch) {{
@@ -1511,6 +1798,11 @@ function focusLogicalRange(data, entryEpoch, exitEpoch) {{
     if (exitIdx < entryIdx) exitIdx = entryIdx;
   }}
   return {{ from: Math.max(-2, entryIdx - 2), to: Math.min(n + 2, exitIdx + 2) }};
+}}
+function applyFocusRange(api, range, spacing, rightOffset) {{
+  // Set spacing first; a same-task options update can discard the pending visible range.
+  api.applyOptions({{timeScale: {{barSpacing: spacing, rightOffset: rightOffset}}}});
+  api.timeScale().setVisibleLogicalRange(range);
 }}
 function setFocusFromRow(el) {{
   var d = el.dataset;
@@ -1537,9 +1829,19 @@ function loadOptionChart(sym, option, prem, focusOverride) {{
   lastOptSelection = {{ sym: sym, option: option || null, prem: prem || null, focus: reqFocus }};
   var o = option || null;
   var label = o ? (o.type + ' ' + Number(o.strike).toFixed(0)) : 'CE / PE';
-  document.getElementById('opt-title').textContent = label + ' · REAL OPTION OHLC (Upstox V3) · ' + reqTf + ' · IST';
-  document.getElementById('opt-provenance').textContent = 'V3 OHLC · NOT BID/ASK FILLS';
-  if (!o) {{ optEmpty('Select a ledger row to view real option OHLC candles.'); return; }}
+  document.getElementById('opt-title').textContent = label + ' · OPTION OHLC · ' + reqTf + ' · IST';
+  document.getElementById('opt-title').title = label + ' · REAL OPTION OHLC (Upstox V3) · ' + reqTf + ' · IST';
+  document.getElementById('opt-provenance').textContent = 'UPSTOX V3 · NOT BID/ASK';
+  if (!o) {{
+    if (selWatch) {{
+      document.getElementById('opt-title').textContent = 'WATCH ONLY · NO OPTION POSITION';
+      document.getElementById('opt-title').title = 'WATCH ONLY · no option position · premium not applicable';
+      document.getElementById('opt-provenance').textContent = 'PREMIUM N/A';
+      optEmpty('WATCH ONLY · no option position · premium not applicable');
+    }} else {{ optEmpty('Select a ledger row to view real option OHLC candles.'); }}
+    return;
+  }}
+  optEmpty('LOADING REAL OPTION OHLC · ' + label + ' · ' + reqTf + ' · IST');
   var ik = ((prem && prem.entry && prem.entry.instrument_key) || (o && o.instrument_key) || '');
   var baseKey = sym + '|' + o.type + '|' + Number(o.strike);
   var keys = ik ? [baseKey + '|' + ik, baseKey] : [baseKey];
@@ -1565,19 +1867,22 @@ function loadOptionChart(sym, option, prem, focusOverride) {{
     var quotePts = pts.filter(p => p.bid != null || p.ask != null);
     var mode = ohlcRaw.length ? 'ohlc' : 'quotes';
     document.getElementById('opt-title').textContent = label
+      + (mode === 'ohlc' ? ' · OPTION OHLC · ' + reqTf + ' · IST' : ' · CHAIN BID/ASK · IST');
+    document.getElementById('opt-title').title = label
       + (mode === 'ohlc' ? ' · REAL OPTION OHLC (Upstox V3) · ' + reqTf + ' · IST' : ' · REAL CHAIN BID/ASK · IST');
     document.getElementById('opt-provenance').textContent = mode === 'ohlc'
-      ? 'V3 OHLC · NOT BID/ASK' : 'CHAIN BID/ASK';
+      ? 'UPSTOX V3 · NOT BID/ASK' : 'CHAIN BID/ASK';
     if (optMode !== mode) {{ resetOptChart(); optMode = mode; }}
     if (!optChart) {{
       optChart = LightweightCharts.createChart('lc-option', {{
         autoSize: true,
         layout: {{ background: {{ color: '#0b0e14' }}, textColor: '#9ba3af', fontFamily: 'system-ui, sans-serif', fontSize: 12 }},
         grid: {{ vertLines: {{ color: '#1e232c' }}, horzLines: {{ color: '#1e232c' }} }},
-        rightPriceScale: {{ borderColor: '#2c313b' }},
+        rightPriceScale: {{ borderColor: '#2c313b', entireTextOnly: true }},
         timeScale: {{ borderColor: '#2c313b', timeVisible: true, secondsVisible: false,
-          tickMarkFormatter: t => new Date(t * 1000).toLocaleString('en-IN', {{ timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }}) + ' IST' }},
-        localization: {{ timeFormatter: v => new Date(v * 1000).toLocaleString('en-IN', {{ timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }}) + ' IST' }}
+          tickMarkFormatter: (t, kind) => edgeSafeChartTick(optChart, 'lc-option', t, chartTickLabel(t, kind)) }},
+        localization: {{ timeFormatter: v => new Date(v * 1000).toLocaleString('en-IN', {{ timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }}) + ' IST',
+          tickmarksPriceFormatter: prices => edgeSafePriceTicks([bidSeries, askSeries], 'lc-option', prices) }}
       }});
       if (mode === 'ohlc') {{
         bidSeries = optChart.addSeries(LightweightCharts.CandlestickSeries, {{
@@ -1614,18 +1919,21 @@ function loadOptionChart(sym, option, prem, focusOverride) {{
     }}
     if (optMk) optMk.setMarkers(markers); else optMk = LightweightCharts.createSeriesMarkers(bidSeries, markers);
     var optRange = focusLogicalRange(seriesPts.map(p => ({{ time: p.t }})), reqFocus && reqFocus.entry, reqFocus && reqFocus.exit);
-    if (optRange) optChart.timeScale().setVisibleLogicalRange(optRange);
-    else optChart.timeScale().fitContent();
+    if (optRange) applyFocusRange(optChart, optRange, 32, 2);
+    else {{ optChart.applyOptions({{timeScale: {{rightOffset: 0}}}}); optChart.timeScale().fitContent(); }}
     document.getElementById('opt-empty').style.display = 'none';
   }}).catch(() => {{ if (req === optRequestSeq) optEmpty('Option chart feed unavailable'); }});
 }}
 function clearTrade() {{
   selBo = null; selKey = null; focusRange = null; lastOptSelection = null;
+  selWatch = false;
   ++symRequestSeq; ++optRequestSeq;
-  document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
-  document.getElementById('sel-label').textContent = 'ALL TRADES · latest signal markers';
-  document.getElementById('prem-line').textContent = ledgerSrc === 'telegram'
-    ? 'Source: telegram-wm-alerts · select a row for decision / PRE ref details' : basePrem;
+  document.querySelectorAll('.card').forEach(c => {{ c.classList.remove('active'); c.setAttribute('aria-pressed', 'false'); }});
+  document.getElementById('sel-label').textContent = dateEmpty ? 'NO MARKET DATA · ' + dateEmpty
+    : 'ALL TRADES · latest signal markers';
+  document.getElementById('prem-line').textContent = dateEmpty ? 'No archived trades for ' + dateEmpty
+    : ledgerSrc === 'telegram' ? 'Source: telegram-wm-alerts · select a row for decision / PRE ref details' : basePrem;
+  if (dateEmpty) {{ showDateEmpty(dateEmpty); return; }}
   loadSym(selSym || defaultSym);
   loadOptionChart(selSym || defaultSym, null, null);
 }}
@@ -1635,15 +1943,16 @@ function applySymData(sym, wantTf, wantBo, wantKey, afterFocus, d) {{
   series.setData(candles);
   var match = sigs.find(x => (x.symbol + '|' + (x.tf || '1m') + '|' + x.kind + '|' + x.t_breakout) === wantKey)
            || (wantBo ? sigs.find(x => x.t_breakout === wantBo) : null);
-  selBo = match ? wantBo : null;
-  selKey = match ? wantKey : null;
+  var selectedModel = wantKey ? modelRows().find(x => x.key === wantKey) : null;
+  var watchSelection = !match && selWatch && selectedModel && selectedModel.matched === false && selectedModel.symbol === sym;
+  selBo = match ? wantBo : (watchSelection ? wantBo : null);
+  selKey = match ? wantKey : (watchSelection ? wantKey : null);
   var n = candles ? candles.length : 1;
   if (!match && wantBo) {{
     var wt = istTsToEpoch(wantBo);
     focusRange = wt ? {{ entry: wt, exit: wt, key: 'watch|' + wantBo }} : null;
   }}
   var markers = match ? (match.markers || []) : [];
-  if (mk) mk.setMarkers(markers); else mk = LightweightCharts.createSeriesMarkers(series, markers);
   if (match && wantKey) {{
     // Focus strictly from underlying trade entry_t / exit_t, not option fill timestamps.
     focusRange = {{
@@ -1652,17 +1961,30 @@ function applySymData(sym, wantTf, wantBo, wantKey, afterFocus, d) {{
       key: wantKey
     }};
   }}
+  // Exported levels can include later opposite hits; a selected trade ends at its actual exit.
+  if (match && wantKey && focusRange && focusRange.exit != null) {{
+    markers = markers.filter(m => Number(m.time) <= focusRange.exit);
+  }}
+  // Keep labels legible over both candles and the dark pane; retain yellow for targets.
+  markers = markers.map(m => Object.assign({{}}, m, {{color: String(m.text).startsWith('TGT') ? '#fde047' : '#ffffff'}}));
+  if (mk) mk.setMarkers(markers); else mk = LightweightCharts.createSeriesMarkers(series, markers);
   var range = focusRange ? focusLogicalRange(candles, focusRange.entry, focusRange.exit) : null;
-  if (range) chart.timeScale().setVisibleLogicalRange(range);
-  else chart.timeScale().fitContent();
+  if (range) applyFocusRange(chart, range, 16, 8);
+  else {{ chart.applyOptions({{timeScale: {{rightOffset: 16}}}}); chart.timeScale().fitContent(); }}
+  document.getElementById('chart-status').hidden = true;
   if (afterFocus) afterFocus(focusRange);
 }}
 function loadSym(sym, boOverride, keyOverride, afterFocus) {{
+  selSym = sym; syncSymButtons(sym);
+  if (dateEmpty) {{ showDateEmpty(dateEmpty); return; }}
   ++symRequestSeq;
   var req = symRequestSeq, wantTf = selTf;
   var wantBo = boOverride !== undefined ? boOverride : selBo;
   var wantKey = keyOverride !== undefined ? keyOverride : selKey;
-  selSym = sym; syncSymButtons(sym);
+  var status = document.getElementById('chart-status');
+  status.textContent = 'Loading ' + sym + ' ' + wantTf + ' candles · IST…';
+  status.hidden = false;
+  if (mk) mk.setMarkers([]);
   if (archiveData && archiveData.candles && archiveData.candles[sym]) {{
     applySymData(sym, wantTf, wantBo, wantKey, afterFocus, archiveData.candles[sym]);
     return;
@@ -1670,7 +1992,18 @@ function loadSym(sym, boOverride, keyOverride, afterFocus) {{
   fetch('live_data/' + sym + '.json').then(r => r.json()).then(d => {{
     if (req !== symRequestSeq) return;
     applySymData(sym, wantTf, wantBo, wantKey, afterFocus, d);
-  }}).catch(() => {{ if (req === symRequestSeq) chart.timeScale().fitContent(); }});
+  }}).catch(() => {{
+    if (req === symRequestSeq) {{
+      chart.timeScale().fitContent();
+      var status = document.getElementById('chart-status');
+      status.textContent = 'Market candle feed unavailable · ' + sym + ' · refresh to retry';
+      status.hidden = false;
+    }}
+  }});
+}}
+if (typeof ResizeObserver === 'function') {{
+  var ledgerObserver = new ResizeObserver(updateScrollHint);
+  ledgerObserver.observe(document.getElementById('ledger-scroll'));
 }}
 applyFilters();
 loadSym(defaultSym);

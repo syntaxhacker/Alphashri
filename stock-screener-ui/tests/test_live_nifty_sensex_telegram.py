@@ -235,7 +235,6 @@ def test_format_signal_alert_v3_template_with_real_premium_and_proxy():
         }},
         'fvg': {'dir': 'BULL', 'edge_lo': 25044.00, 'edge_hi': 25051.00},
         'pivot': 25281.87, 'pdh': 25428.95,
-        'realized_pnl_rs': 919.0,
     }
     expected = '\n'.join([
         '*W · NIFTY 1m · A+*  `A+ 92`',
@@ -269,7 +268,6 @@ def test_format_signal_alert_escapes_markdown_in_dynamic_fields():
             'ask': 145.20, 'bid': 144.35, 'delta': 0.62, 'iv': 11.8, 'oi': 210000.0,
             'expiry': 'n/a', 'ts_ist': '30 Dec 2026, 3:*[11]` PM IST',
         }},
-        'realized_pnl_rs': 919.0,
     }
     text = mod.format_signal_alert(s)
     assert len(text) <= 400

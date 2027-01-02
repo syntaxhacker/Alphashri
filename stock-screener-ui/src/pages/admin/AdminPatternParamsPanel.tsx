@@ -15,9 +15,10 @@ import {
   ToolbarRow,
 } from "@/ui";
 import { Icon } from "../../components/common/Icons";
-import { AdminPatternChart } from "./AdminPatternChart";
+import { AdminPatternChart, canonicalAdminCutoff, formatAdminIstDateTime } from "./AdminPatternChart";
 import SymbolAutocomplete from "@/components/common/SymbolAutocomplete";
 import { useAuth } from "../../components/auth/AuthProvider";
+import { toEpochSeconds } from "@/utils/chart/time";
 
 const MONO = "font-mono tabular-nums text-ui-micro";
 
@@ -155,17 +156,7 @@ function patternFamily(patternKey: string, label: string): string {
 /* ------------------------------------------------------------------ */
 
 function istTime(iso: string): string {
-  try {
-    return new Date(iso).toLocaleString(undefined, {
-      timeZone: "Asia/Kolkata",
-      day: "2-digit",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return iso;
-  }
+  return formatAdminIstDateTime(iso);
 }
 
 function formatValue(value: number | string | boolean | undefined): string {
@@ -222,11 +213,25 @@ function hitField(hit: PreviewHit | undefined, keys: string[]): string | undefin
   return undefined;
 }
 
+function hitTimestamp(hit: PreviewHit | undefined): string | undefined {
+  return hitField(hit, ["time", "timestamp", "ts", "t_breakout"]);
+}
+
+function formatHitTime(hit: PreviewHit): string {
+  const timestamp = hitTimestamp(hit);
+  return timestamp ? istTime(timestamp) : "—";
+}
+
 /* ------------------------------------------------------------------ */
 /* Panel                                                              */
 /* ------------------------------------------------------------------ */
 
-export function AdminPatternParamsPanel() {
+export interface AdminPatternParamsPanelProps {
+  asOf?: string | null;
+  until?: string | null;
+}
+
+export function AdminPatternParamsPanel(props: AdminPatternParamsPanelProps) {
   const { fetchWithAuth } = useAuth();
 
   const [catalog, setCatalog] = createSignal<Record<string, PatternCatalogEntry>>({});
@@ -257,80 +262,156 @@ export function AdminPatternParamsPanel() {
   const [previewing, setPreviewing] = createSignal(false);
   const [previewResult, setPreviewResult] = createSignal<PreviewResponse | null>(null);
   const [previewError, setPreviewError] = createSignal<string | null>(null);
+  const [hitsExpanded, setHitsExpanded] = createSignal(false);
+  const [hitOverflow, setHitOverflow] = createSignal(false);
+  const [previewOverflow, setPreviewOverflow] = createSignal(false);
   const [timeframeOptionsFromMeta, setTimeframeOptionsFromMeta] = createSignal<
     TimeframeOption[] | undefined
   >(undefined);
 
   const [saving, setSaving] = createSignal(false);
   const [resetting, setResetting] = createSignal(false);
+  const paramsBusy = () => loading() || saving() || resetting();
   const [paramsOverflow, setParamsOverflow] = createSignal(false);
   let paramsScrollEl: HTMLDivElement | undefined;
+  let hitScrollEl: HTMLDivElement | undefined;
+  let previewScrollEl: HTMLDivElement | undefined;
+  let hitResizeObserver: ResizeObserver | undefined;
+  let previewResizeObserver: ResizeObserver | undefined;
+  let paramsResizeObserver: ResizeObserver | undefined;
+  let mounted = true;
+  let loadGeneration = 0;
+  let loadAbort: AbortController | null = null;
+  let previewGeneration = 0;
+  let previewAbort: AbortController | null = null;
+
+  onCleanup(() => {
+    mounted = false;
+    loadGeneration += 1;
+    previewGeneration += 1;
+    loadAbort?.abort();
+    previewAbort?.abort();
+    hitResizeObserver?.disconnect();
+    previewResizeObserver?.disconnect();
+    paramsResizeObserver?.disconnect();
+  });
 
   const syncParamsOverflow = () => {
     const el = paramsScrollEl;
-    if (el) setParamsOverflow(el.scrollHeight - el.clientHeight > 2);
+    setParamsOverflow(!!el && el.scrollHeight - el.clientHeight > 2);
   };
 
-  onMount(() => {
-    const el = paramsScrollEl;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(syncParamsOverflow);
-    observer.observe(el);
-    onCleanup(() => observer.disconnect());
-  });
+  const registerParamsScroll = (el: HTMLDivElement) => {
+    paramsScrollEl = el;
+    paramsResizeObserver?.disconnect();
+    if (typeof ResizeObserver !== "undefined") {
+      paramsResizeObserver = new ResizeObserver(syncParamsOverflow);
+      paramsResizeObserver.observe(el);
+    }
+    queueMicrotask(syncParamsOverflow);
+  };
+
+  const syncHitOverflow = () => {
+    const el = hitScrollEl;
+    if (!el) {
+      setHitOverflow(false);
+      return;
+    }
+    setHitOverflow(
+      el.scrollHeight - el.clientHeight > 2 &&
+      el.scrollTop + el.clientHeight < el.scrollHeight - 2,
+    );
+  };
+
+  const registerHitScroll = (el: HTMLDivElement) => {
+    hitScrollEl = el;
+    hitResizeObserver?.disconnect();
+    if (typeof ResizeObserver !== "undefined") {
+      hitResizeObserver = new ResizeObserver(syncHitOverflow);
+      hitResizeObserver.observe(el);
+    }
+    queueMicrotask(syncHitOverflow);
+  };
+
+  const syncPreviewOverflow = () => {
+    const el = previewScrollEl;
+    setPreviewOverflow(!!el && el.scrollHeight - el.clientHeight > 2);
+  };
+
+  const registerPreviewScroll = (el: HTMLDivElement) => {
+    previewScrollEl = el;
+    previewResizeObserver?.disconnect();
+    if (typeof ResizeObserver !== "undefined") {
+      previewResizeObserver = new ResizeObserver(syncPreviewOverflow);
+      previewResizeObserver.observe(el);
+    }
+    queueMicrotask(syncPreviewOverflow);
+  };
 
   /* ------------------------------------------------------------------ */
   /* Data loading                                                       */
   /* ------------------------------------------------------------------ */
 
-  onMount(() => {
-    let active = true;
+  const handleLoad = async () => {
+    invalidatePreview();
+    const generation = ++loadGeneration;
+    loadAbort?.abort();
+    const ctrl = new AbortController();
+    loadAbort = ctrl;
+    const isCurrent = () => mounted && generation === loadGeneration;
     setLoading(true);
     setLoadError(null);
-    fetchWithAuth(`${API_BASE}/api/admin/pattern-params`, {
-      headers: { "Content-Type": "application/json" },
-    })
-      .then(async (res) => {
-        if (!active) return;
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(typeof body === "object" && body && "detail" in body ? String((body as { detail?: unknown }).detail) : `HTTP ${res.status}`);
-        }
-        return res.json();
-      })
-      .then((data: unknown) => {
-        if (!active) return;
-        const body = data as PatternParamsResponse;
-        setCatalog(body.catalog ?? {});
-        setServerOverrides(body.overrides ?? {});
-      })
-      .catch((err: unknown) => {
-        if (active) setLoadError(err instanceof Error ? err.message : "Failed to load pattern parameters");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+    try {
+      const res = await fetchWithAuth(`${API_BASE}/api/admin/pattern-params`, {
+        headers: { "Content-Type": "application/json" },
+        signal: ctrl.signal,
       });
+      if (!isCurrent()) return;
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(typeof body === "object" && body && "detail" in body ? String((body as { detail?: unknown }).detail) : `HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as PatternParamsResponse;
+      if (!isCurrent()) return;
+      setCatalog(data.catalog ?? {});
+      setServerOverrides(data.overrides ?? {});
+      setEdits({});
+    } catch (err) {
+      if (!isCurrent() || (err instanceof DOMException && err.name === "AbortError")) return;
+      setLoadError(err instanceof Error ? err.message : "Failed to load pattern parameters");
+    } finally {
+      if (isCurrent()) {
+        setLoading(false);
+        if (loadAbort === ctrl) loadAbort = null;
+      }
+    }
+  };
 
-    onCleanup(() => {
-      active = false;
-    });
+  onMount(() => {
+    void handleLoad();
   });
 
   // Fetch meta endpoint for canonical timeframes, with safe local fallback
   createEffect(() => {
-    fetchWithAuth(`${API_BASE}/api/admin/pattern-params/meta`)
+    let active = true;
+    const ctrl = new AbortController();
+    fetchWithAuth(`${API_BASE}/api/admin/pattern-params/meta`, { signal: ctrl.signal })
       .then((res) => {
         if (!res.ok) throw new Error("meta not available");
         return res.json();
       })
       .then((data: unknown) => {
+        if (!active) return;
         const tfOptions = normalizeMetaTimeframes((data as { timeframes?: unknown } | null)?.timeframes);
         setTimeframeOptionsFromMeta(tfOptions.length > 0 ? tfOptions : undefined);
       })
       .catch(() => {
-        // Safe local fallback: use existing frontend TIMEFRAMES constant
-        setTimeframeOptionsFromMeta(undefined);
+        if (active) setTimeframeOptionsFromMeta(undefined);
       });
+    onCleanup(() => {
+      active = false;
+      ctrl.abort();
+    });
   });
 
   /* ------------------------------------------------------------------ */
@@ -412,6 +493,86 @@ export function AdminPatternParamsPanel() {
     Object.values(serverOverrides()).reduce((n, params) => n + Object.keys(params).length, 0),
   );
 
+  const causalCutoff = createMemo(() =>
+    canonicalAdminCutoff(nonEmptyText(props.until) ?? nonEmptyText(props.asOf)),
+  );
+  const telegramSelected = () => telegramAvailable() && dataSource() === "telegram";
+  const telegramContextError = createMemo(() =>
+    telegramSelected() && family() !== "all" && family() !== "wm"
+      ? "Telegram previews are only available for W/M structure patterns."
+      : null,
+  );
+  const previewPatternKey = (patternKey: string) =>
+    telegramSelected() ? "wm_structure" : patternKey;
+  const invalidatePreview = () => {
+    previewGeneration += 1;
+    previewAbort?.abort();
+    previewAbort = null;
+    setPreviewing(false);
+    setPreviewResult(null);
+    setPreviewError(null);
+    setHitsExpanded(false);
+    setHitOverflow(false);
+    setPreviewOverflow(false);
+  };
+  const previewInputKey = createMemo(() => JSON.stringify({
+    symbol: symbol(),
+    timeframe: timeframe(),
+    family: family(),
+    patternKey: previewPatternKey(familyPatternKeys()[0] ?? ""),
+    dataSource: dataSource(),
+    cutoff: causalCutoff(),
+    overrides: effectiveOverrides(),
+  }));
+  let previousPreviewInputKey = previewInputKey();
+  createEffect(() => {
+    const key = previewInputKey();
+    if (key === previousPreviewInputKey) return;
+    previousPreviewInputKey = key;
+    invalidatePreview();
+  });
+
+  const previewHits = createMemo(() => {
+    const hits = previewResult()?.hits ?? [];
+    const cutoff = causalCutoff();
+    if (!cutoff) return hits;
+    const until = toEpochSeconds(cutoff);
+    if (!Number.isFinite(until)) return [];
+    return hits.filter((hit) => {
+      const timestamp = hitTimestamp(hit);
+      if (!timestamp) return false;
+      const time = toEpochSeconds(timestamp);
+      return Number.isFinite(time) && time <= until;
+    });
+  });
+
+  const visibleHitRows = createMemo(() =>
+    hitsExpanded() ? previewHits() : previewHits().slice(0, 20),
+  );
+  const previewHasData = createMemo(() =>
+    (previewResult()?.candles?.length ?? 0) > 0 || previewHits().length > 0,
+  );
+
+  createEffect(() => {
+    const result = previewResult();
+    previewHits();
+    hitsExpanded();
+    if (!result) {
+      hitResizeObserver?.disconnect();
+      hitResizeObserver = undefined;
+      hitScrollEl = undefined;
+      setHitOverflow(false);
+      previewResizeObserver?.disconnect();
+      previewResizeObserver = undefined;
+      previewScrollEl = undefined;
+      setPreviewOverflow(false);
+    }
+    queueMicrotask(() => {
+      syncHitOverflow();
+      syncPreviewOverflow();
+    });
+  });
+
   createEffect(() => {
     patternParams();
     queueMicrotask(syncParamsOverflow);
@@ -419,7 +580,23 @@ export function AdminPatternParamsPanel() {
 
   const previewChartMeta = createMemo(() => {
     const result = previewResult();
-    const hit = result?.hits?.[0];
+    const candles = result?.candles ?? [];
+    const hits = previewHits();
+    const shape = result?.shape;
+    const shapeDecisionTs = shape && shape.r >= 0 && shape.r < candles.length
+      ? candles[shape.r]?.t
+      : undefined;
+    const decisionTs = shapeDecisionTs ?? candles.at(-1)?.t ?? causalCutoff() ?? hitTimestamp(hits[0]);
+    const decisionEpoch = decisionTs ? toEpochSeconds(decisionTs) : Number.NaN;
+    const contextualHit = Number.isFinite(decisionEpoch)
+      ? hits.filter((hit) => {
+          const timestamp = hitTimestamp(hit);
+          if (!timestamp) return false;
+          const epoch = toEpochSeconds(timestamp);
+          return Number.isFinite(epoch) && epoch <= decisionEpoch;
+        }).at(-1)
+      : undefined;
+    const hit = contextualHit ?? (shapeDecisionTs ? undefined : hits[0]);
     const kind = hitField(hit, ["kind"])?.toUpperCase();
     const rawSetup = hitField(hit, ["pattern_name"]);
     const setup = kind && rawSetup?.toUpperCase().startsWith(`${kind} `)
@@ -427,7 +604,6 @@ export function AdminPatternParamsPanel() {
       : rawSetup;
     const grade = hitField(hit, ["grade", "quality_grade", "quality_badge"]);
     const setupLabel = [setup, grade].filter(Boolean).join(" · ") || undefined;
-    const decisionTs = hitField(hit, ["time", "timestamp", "ts"]) ?? result?.candles?.at(-1)?.t;
     return { kind, setupLabel, decisionTs };
   });
 
@@ -436,6 +612,7 @@ export function AdminPatternParamsPanel() {
   /* ------------------------------------------------------------------ */
 
   const handleParamChange = (patternKey: string, paramKey: string, value: number | string | boolean) => {
+    if (paramsBusy()) return;
     setActionError(null);
     setEdits((prev) => {
       const next = { ...prev };
@@ -446,6 +623,7 @@ export function AdminPatternParamsPanel() {
   };
 
   const handleParamReset = (patternKey: string, paramKey: string) => {
+    if (paramsBusy() || serverOverrides()[patternKey]?.[paramKey] !== undefined) return;
     setActionError(null);
     setEdits((prev) => {
       const next = { ...prev };
@@ -457,65 +635,67 @@ export function AdminPatternParamsPanel() {
     });
   };
 
-  const handleLoad = async () => {
-    let active = true;
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const res = await fetchWithAuth(`${API_BASE}/api/admin/pattern-params`, {
-        headers: { "Content-Type": "application/json" },
-      });
-      if (!active) return;
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(typeof body === "object" && body && "detail" in body ? String((body as { detail?: unknown }).detail) : `HTTP ${res.status}`);
-      }
-      const data = (await res.json()) as PatternParamsResponse;
-      if (active) {
-        setCatalog(data.catalog ?? {});
-        setServerOverrides(data.overrides ?? {});
-        setEdits({});
-      }
-    } catch (err) {
-      if (active) setLoadError(err instanceof Error ? err.message : "Failed to load pattern parameters");
-    } finally {
-      if (active) setLoading(false);
-    }
-  };
-
   const handlePreview = async (patternKey: string) => {
+    if (paramsBusy() || previewing()) return;
+    const contextError = telegramContextError();
+    if (contextError) {
+      setPreviewError(contextError);
+      return;
+    }
+    const generation = ++previewGeneration;
+    previewAbort?.abort();
+    const ctrl = new AbortController();
+    previewAbort = ctrl;
+    const isCurrent = () => mounted && generation === previewGeneration;
+    const requestSymbol = symbol();
+    const requestTimeframe = timeframe();
+    const requestSource = telegramSelected() ? "telegram" : undefined;
+    const requestPatternKey = previewPatternKey(patternKey);
+    const requestAsOf = causalCutoff();
+    const requestOverrides = effectiveOverrides()[requestPatternKey] ?? {};
     setPreviewing(true);
     setPreviewError(null);
     setPreviewResult(null);
+    setHitsExpanded(false);
+    setHitOverflow(false);
+    setPreviewOverflow(false);
     setActionError(null);
     try {
       const body = {
-        symbol: symbol(),
-        timeframe: timeframe(),
-        pattern_key: patternKey,
-        overrides: effectiveOverrides()[patternKey] ?? {},
-        ...(telegramAvailable() && dataSource() === "telegram" ? { source: "telegram" } : {}),
+        symbol: requestSymbol,
+        timeframe: requestTimeframe,
+        pattern_key: requestPatternKey,
+        overrides: requestOverrides,
+        ...(requestSource ? { source: requestSource } : {}),
+        ...(requestAsOf ? { as_of: requestAsOf } : {}),
       };
       const res = await fetchWithAuth(`${API_BASE}/api/admin/pattern-params/preview`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
+        signal: ctrl.signal,
       });
+      if (!isCurrent()) return;
       if (!res.ok) {
         const errBody = await res.json().catch(() => ({}));
         throw new Error(typeof errBody === "object" && errBody && "detail" in errBody ? String((errBody as { detail?: unknown }).detail) : `HTTP ${res.status}`);
       }
       const result = (await res.json()) as PreviewResponse;
-      setPreviewResult(result);
+      if (isCurrent()) setPreviewResult(result);
     } catch (err) {
+      if (!isCurrent() || (err instanceof DOMException && err.name === "AbortError")) return;
       setPreviewError(err instanceof Error ? err.message : "Preview failed");
     } finally {
-      setPreviewing(false);
+      if (isCurrent()) {
+        setPreviewing(false);
+        if (previewAbort === ctrl) previewAbort = null;
+      }
     }
   };
 
   const handleSave = async () => {
-    if (!hasEdits()) return;
+    if (!hasEdits() || paramsBusy()) return;
+    invalidatePreview();
     setSaving(true);
     setActionError(null);
     try {
@@ -529,18 +709,22 @@ export function AdminPatternParamsPanel() {
         throw new Error(typeof body === "object" && body && "detail" in body ? String((body as { detail?: unknown }).detail) : `HTTP ${res.status}`);
       }
       const result = (await res.json()) as { ok?: boolean; overrides?: Record<string, Record<string, number | string>> };
+      if (!mounted) return;
       if (result.ok && result.overrides) {
         setServerOverrides(result.overrides);
         setEdits({});
       }
     } catch (err) {
+      if (!mounted) return;
       setActionError(err instanceof Error ? err.message : "Failed to save overrides");
     } finally {
-      setSaving(false);
+      if (mounted) setSaving(false);
     }
   };
 
   const handleReset = async () => {
+    if (paramsBusy()) return;
+    invalidatePreview();
     setResetting(true);
     setActionError(null);
     try {
@@ -551,14 +735,16 @@ export function AdminPatternParamsPanel() {
         const body = await res.json().catch(() => ({}));
         throw new Error(typeof body === "object" && body && "detail" in body ? String((body as { detail?: unknown }).detail) : `HTTP ${res.status}`);
       }
+      if (!mounted) return;
       setServerOverrides({});
       setEdits({});
       // Confirm with the server what the defaults are (re-fetch catalog)
       await handleLoad();
     } catch (err) {
+      if (!mounted) return;
       setActionError(err instanceof Error ? err.message : "Failed to reset overrides");
     } finally {
-      setResetting(false);
+      if (mounted) setResetting(false);
     }
   };
 
@@ -571,7 +757,6 @@ export function AdminPatternParamsPanel() {
       {/* Top control row */}
       <ToolbarRow gap={4} wrap className="shrink-0 px-1 py-[2px]" data-testid="admin-params-controls">
         <Box className="flex min-w-0 flex-col gap-1">
-          <Text size="xs" c="dimmed" fw={600}>Symbol</Text>
           <SymbolAutocomplete
             value={symbol()}
             onChange={setSymbol}
@@ -627,28 +812,44 @@ export function AdminPatternParamsPanel() {
       {/* Load error */}
       <Show when={loadError()}>
         <Alert color="error" data-testid="admin-params-load-error">
-          {loadError()}
+          <ToolbarRow gap={8} justify="space-between">
+            <Text size="xs">{loadError()}</Text>
+            <Button
+              size="xs"
+              variant="light"
+              disabled={saving() || resetting()}
+              onClick={() => void handleLoad()}
+              data-testid="admin-params-retry"
+            >
+              Retry
+            </Button>
+          </ToolbarRow>
         </Alert>
       </Show>
 
       {/* Pattern parameters */}
+      <Show when={!loadError() || Object.keys(catalog()).length > 0}>
       <Box
-        ref={(el: HTMLDivElement) => { paramsScrollEl = el; }}
+        ref={registerParamsScroll}
         role="region"
         aria-label="Pattern parameters"
         tabIndex={0}
-        className="flex-1 min-h-[200px] overflow-y-auto overscroll-contain border-y border-fin-border/40"
+        className="min-h-0 overflow-y-auto overscroll-contain border-y border-fin-border/40"
+        classList={{
+          "flex-1": patternParams().length > 0,
+          "min-h-[200px]": patternParams().length > 0,
+        }}
         style={{ "scrollbar-gutter": "stable" }}
         data-testid="admin-params-scroll"
       >
-        <Show when={loading() && Object.keys(catalog()).length === 0}>
+        <Show when={loading()}>
           <Box className="flex items-center gap-1 p-2">
             <Loader size="xs" />
             <Text size="xs" c="dimmed">Loading pattern parameters…</Text>
           </Box>
         </Show>
-        <Show when={!loading()}>
-          <Show when={patternParams().length === 0}>
+        <Show when={!loading() || patternParams().length > 0}>
+          <Show when={!loading() && patternParams().length === 0 && !loadError()}>
             <Box className="p-2">
               <Text size="xs" c="dimmed" data-testid="admin-params-empty">
                 No patterns found for the selected family.
@@ -656,13 +857,13 @@ export function AdminPatternParamsPanel() {
             </Box>
           </Show>
           <Show when={patternParams().length > 0}>
-            <Stack gap={2} className="px-1">
+            <Stack gap={2} className="px-1 divide-y divide-fin-border/40">
               {patternParams().map(({ key: patternKey, entry }) => {
                 const params = Object.entries(entry.params);
                 return (
                   <Box
                     key={patternKey}
-                    className="border border-fin-border/50 rounded-[6px] bg-fin-surface/50 overflow-hidden"
+                    className="bg-fin-surface/50 overflow-hidden"
                     data-testid={`admin-params-pattern-${patternKey}`}
                   >
                     <Box className="flex items-center justify-between gap-2 px-2 py-[2px] bg-fin-surface-alt/50 border-b border-fin-border/40 shrink-0">
@@ -678,6 +879,8 @@ export function AdminPatternParamsPanel() {
                         const eff = effectiveValue(patternKey, paramKey);
                         const overridden = isOverridden(patternKey, paramKey);
                         const def = defaultValue(patternKey, paramKey);
+                        const canResetToDefault = edits()[patternKey]?.[paramKey] !== undefined &&
+                          serverOverrides()[patternKey]?.[paramKey] === undefined;
                         const isNum = param.type !== "bool" && typeof param.current === "number";
                         const minVal = isNum ? (param.min ?? 0) : undefined;
                         const maxVal = isNum ? (param.max ?? 100) : undefined;
@@ -703,6 +906,7 @@ export function AdminPatternParamsPanel() {
                                   <label className="inline-flex items-center gap-1 cursor-pointer" title={param.label}>
                                     <input
                                       type="checkbox"
+                                      disabled={paramsBusy()}
                                       checked={eff === true || eff === 1 || eff === "true" || eff === "1"}
                                       onChange={(e) => handleParamChange(patternKey, paramKey, e.currentTarget.checked)}
                                       className="rounded border-fin-border-control bg-fin-surface text-fin-primary focus:ring-fin-primary h-4 w-4 shrink-0"
@@ -714,6 +918,8 @@ export function AdminPatternParamsPanel() {
                                 <>
                                   <NumberInput
                                     size="sm"
+                                    className="shrink-0"
+                                    disabled={paramsBusy()}
                                     min={minVal ?? 0}
                                     max={maxVal ?? 1e6}
                                     step={stepVal ?? 1}
@@ -724,11 +930,12 @@ export function AdminPatternParamsPanel() {
                                     placeholder="—"
                                     aria-label={`${param.label} value`}
                                     data-testid={`admin-params-param-input-${patternKey}-${paramKey}`}
-                                    w={80}
+                                    w={120}
                                   />
                                   <Box className="flex-1 min-w-0">
                                     <input
                                       type="range"
+                                      disabled={paramsBusy()}
                                       aria-label={`${param.label} slider`}
                                       min={String(minVal ?? 0)}
                                       max={String(maxVal ?? 100)}
@@ -758,11 +965,12 @@ export function AdminPatternParamsPanel() {
                                     <Text size="xs" c="dimmed" class={MONO}>
                                       default {formatValue(def)}
                                     </Text>
-                                    {overridden && (
+                                    {canResetToDefault && (
                                       <ActionIcon
                                         size="xs"
                                         variant="subtle"
                                         color="error"
+                                        disabled={paramsBusy()}
                                         aria-label={`Reset ${param.label} to default`}
                                         onClick={() => void handleParamReset(patternKey, paramKey)}
                                         data-testid={`admin-params-param-reset-${patternKey}-${paramKey}`}
@@ -785,6 +993,7 @@ export function AdminPatternParamsPanel() {
           </Show>
         </Show>
       </Box>
+      </Show>
 
       {/* Scroll affordance for the parameter list above the action row */}
       <Show when={paramsOverflow()}>
@@ -809,7 +1018,7 @@ export function AdminPatternParamsPanel() {
             if (keys.length > 0) void handlePreview(keys[0]);
           }}
           loading={previewing()}
-          disabled={previewing() || patternParams().length === 0}
+          disabled={previewing() || paramsBusy() || patternParams().length === 0 || !!telegramContextError()}
           data-testid="admin-params-preview"
         >
           Preview / Test
@@ -821,7 +1030,7 @@ export function AdminPatternParamsPanel() {
           leftSection={<Icon name="check" size={12} />}
           onClick={handleSave}
           loading={saving()}
-          disabled={!hasEdits() || saving()}
+          disabled={!hasEdits() || paramsBusy()}
           data-testid="admin-params-save"
         >
           Save overrides
@@ -832,7 +1041,7 @@ export function AdminPatternParamsPanel() {
           leftSection={<Icon name="refresh" size={12} />}
           onClick={handleReset}
           loading={resetting()}
-          disabled={(savedOverridesCount() === 0 && !hasEdits()) || resetting()}
+          disabled={(savedOverridesCount() === 0 && !hasEdits()) || paramsBusy()}
           title="Clear all saved overrides (DELETE) and local edits"
           data-testid="admin-params-reset"
         >
@@ -848,7 +1057,7 @@ export function AdminPatternParamsPanel() {
               variant="light"
               leftSection={<Icon name="copy" size={12} />}
               onClick={copy}
-              disabled={saving()}
+              disabled={paramsBusy()}
               data-testid="admin-params-copy-json"
             >
               {isCopied ? "Copied!" : "Copy tuned JSON"}
@@ -858,9 +1067,9 @@ export function AdminPatternParamsPanel() {
       </ToolbarRow>
 
       {/* Action error */}
-      <Show when={actionError()}>
+      <Show when={actionError() || telegramContextError()}>
         <Alert color="error" data-testid="admin-params-action-error">
-          {actionError()}
+          {actionError() ?? telegramContextError()}
         </Alert>
       </Show>
 
@@ -873,17 +1082,32 @@ export function AdminPatternParamsPanel() {
 
       {/* Preview results */}
       <Show when={previewResult() && !previewing()}>
-        <Box className="shrink-0 max-h-[58%] min-h-0 flex flex-col border border-fin-border/50 rounded-[6px] bg-fin-surface/50 overflow-hidden">
+        <Box
+          className="flex min-h-0 flex-col border border-fin-border/50 rounded-[6px] bg-fin-surface/50 overflow-hidden"
+          classList={{ "flex-1": previewHasData() }}
+          data-testid="admin-params-preview-result"
+        >
           <Box className="flex items-center justify-between gap-2 px-2 py-[2px] bg-fin-surface-alt/50 border-b border-fin-border/40 shrink-0">
             <Text size="xs" fw={700}>Preview results</Text>
             <Text size="xs" c="dimmed" class={MONO}>
               Source: {previewResult()!.source}
             </Text>
           </Box>
-          <Box className="p-2 min-h-0 overflow-y-auto">
+          <Box
+            ref={registerPreviewScroll}
+            role="region"
+            aria-label="Preview results detail"
+            tabIndex={0}
+            onScroll={syncPreviewOverflow}
+            className="flex min-h-0 flex-col gap-1 overflow-y-auto overscroll-contain p-2"
+            classList={{ "flex-1": previewHasData() }}
+            data-testid="admin-params-preview-scroll"
+          >
             <ToolbarRow gap={8} justify="space-between" wrap={false} className="px-1 py-[2px]">
               <Text size="xs" fw={700} data-testid="admin-params-preview-count">
-                Hits: {previewResult()!.count}
+                Hits: {causalCutoff()
+                  ? `${previewHits().length} of ${previewResult()!.count}`
+                  : previewResult()!.count}
               </Text>
               <Box className="flex items-center gap-2">
                 <Text size="xs" c="dimmed" class={MONO}>
@@ -891,6 +1115,11 @@ export function AdminPatternParamsPanel() {
                 </Text>
               </Box>
             </ToolbarRow>
+            <Show when={(previewResult()!.candles?.length ?? 0) === 0}>
+              <Text size="xs" c="dimmed" className="px-1 py-1 text-center" data-testid="admin-params-no-candles">
+                No candle data returned for this preview.
+              </Text>
+            </Show>
             {/* Inline W/M chart — rendered when candles data is available from preview */}
             {(previewResult()!.candles?.length ?? 0) > 0 && (
               <AdminPatternChart
@@ -902,43 +1131,83 @@ export function AdminPatternParamsPanel() {
                 kind={previewChartMeta().kind}
                 setupLabel={previewChartMeta().setupLabel}
                 decisionTs={previewChartMeta().decisionTs}
+                until={causalCutoff() ?? undefined}
+                onTextAlternativeToggle={() => queueMicrotask(syncPreviewOverflow)}
               />
             )}
-            <Show when={previewResult()!.hits.length > 0}>
-              <Box className="max-h-48 overflow-y-auto border border-fin-border/40 rounded-[4px] bg-fin-surface-alt/40 p-1 mt-1">
-                <Text size="xs" c="dimmed" fw={600} className="mb-1">
-                  Hit list (IST)
-                </Text>
-                <Stack gap={0.5} className="px-1">
-                  {previewResult()!.hits.slice(0, 20).map((hit, i) => (
-                    <Box key={i} className="flex items-center justify-between gap-2 px-1 py-[1px]">
-                      <Text size="xs" class={MONO} data-testid={`admin-params-hit-symbol-${i}`}>
-                        {hit.symbol}
-                      </Text>
-                      <Text size="xs" c="dimmed" class={MONO} data-testid={`admin-params-hit-time-${i}`}>
-                        {hit.time ? istTime(String(hit.time)) : "—"}
-                      </Text>
-                      <Show when={hit.price != null}>
-                        <Text size="xs" c="dimmed" class={MONO} data-testid={`admin-params-hit-price-${i}`}>
-                          {typeof hit.price === "number" && Number.isFinite(hit.price) ? hit.price.toFixed(2) : "—"}
+            <Show when={previewHits().length > 0}>
+              <Box className="mt-1 shrink-0">
+                <Box
+                  ref={registerHitScroll}
+                  role="region"
+                  aria-label="Pattern hit list (IST)"
+                  tabIndex={0}
+                  onScroll={syncHitOverflow}
+                  className="max-h-48 overflow-y-auto overscroll-contain bg-fin-surface-alt/40 p-1"
+                  data-testid="admin-params-hit-list"
+                >
+                  <Text size="xs" c="dimmed" fw={600} className="mb-1">
+                    Hit list (IST)
+                  </Text>
+                  <Stack gap={0.5} className="px-1">
+                    {visibleHitRows().map((hit, i) => (
+                      <Box key={i} className="flex items-center justify-between gap-2 px-1 py-[1px]">
+                        <Text size="xs" class={MONO} data-testid={`admin-params-hit-symbol-${i}`}>
+                          {hit.symbol}
                         </Text>
-                      </Show>
-                    </Box>
-                  ))}
-                  {previewResult()!.hits.length > 20 && (
-                    <Text size="xs" c="dimmed" className="px-1 text-center">
-                      … and {previewResult()!.hits.length - 20} more
-                    </Text>
-                  )}
-                </Stack>
+                        <Text size="xs" c="dimmed" class={MONO} data-testid={`admin-params-hit-time-${i}`}>
+                          {formatHitTime(hit)}
+                        </Text>
+                        <Show when={hit.price != null}>
+                          <Text size="xs" c="dimmed" class={MONO} data-testid={`admin-params-hit-price-${i}`}>
+                            {typeof hit.price === "number" && Number.isFinite(hit.price) ? hit.price.toFixed(2) : "—"}
+                          </Text>
+                        </Show>
+                      </Box>
+                    ))}
+                  </Stack>
+                </Box>
+                <Show when={previewHits().length > 20}>
+                  <Button
+                    size="xs"
+                    variant="light"
+                    className="mt-1"
+                    onClick={() => setHitsExpanded((expanded) => !expanded)}
+                    data-testid="admin-params-show-all-hits"
+                  >
+                    {hitsExpanded()
+                      ? "Show fewer hits"
+                      : `Show all ${previewHits().length} hits (${previewHits().length - 20} more)`}
+                  </Button>
+                </Show>
+                <Show when={hitOverflow()}>
+                  <Text
+                    size="xs"
+                    c="dimmed"
+                    className="px-1 text-right"
+                    data-testid="admin-params-hit-scroll-cue"
+                  >
+                    Scroll hit list for more ↓
+                  </Text>
+                </Show>
               </Box>
             </Show>
-            <Show when={previewResult()!.hits.length === 0}>
+            <Show when={previewHits().length === 0}>
               <Text size="xs" c="dimmed" className="px-1 py-1 text-center">
                 No hits found for the current parameters.
               </Text>
             </Show>
           </Box>
+          <Show when={previewOverflow()}>
+            <Text
+              size="xs"
+              c="dimmed"
+              className="shrink-0 px-2 pb-1 text-right"
+              data-testid="admin-params-preview-scroll-cue"
+            >
+              Scroll preview vertically for chart, text and hits ↕
+            </Text>
+          </Show>
         </Box>
       </Show>
 
