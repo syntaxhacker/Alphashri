@@ -1910,9 +1910,25 @@ console.log('__MONITOR_RESULT__' + JSON.stringify({fetches: fetches, seqBefore: 
 
 
 def test_telegram_chart_links_are_served_or_explicitly_unavailable(workdir, monkeypatch):
+    import os
+
     root = MODULE_PATH.parent
-    monkeypatch.setattr(mod, 'DATA_DIR', root / 'live_data')
-    monkeypatch.setattr(mod, 'CHART_DIR', root / 'live_charts')
+    data_dir = workdir / 'live_data'
+    chart_dir = workdir / 'live_charts'
+    shutil.copytree(root / 'live_data', data_dir, dirs_exist_ok=True)
+    shutil.copytree(root / 'live_charts', chart_dir, dirs_exist_ok=True)
+    monkeypatch.setattr(mod, 'DATA_DIR', data_dir)
+    monkeypatch.setattr(mod, 'CHART_DIR', chart_dir)
+
+    reference_mtime = 1_798_803_974.0
+    alerts_path = data_dir / 'telegram_alerts.json'
+    os.utime(alerts_path, (reference_mtime, reference_mtime))
+    for chart_path in chart_dir.glob('*.png'):
+        os.utime(chart_path, (reference_mtime, reference_mtime))
+    stale_mtime = reference_mtime - 901
+    os.utime(chart_dir / 'SENSEX_1m_M_1434.png', (stale_mtime, stale_mtime))
+    assert not chart_dir.joinpath('NIFTY_1m_W_1023.png').exists()
+    assert chart_dir.joinpath('NIFTY_1m_W_1028.png').is_file()
     signals = json.loads(root.joinpath('signals.json').read_text())['signals']
     mod.render_html(signals, {'feed': 'offline'}, {})
     html = workdir.joinpath('nifty-sensex-tomorrow.html').read_text()
@@ -1933,15 +1949,15 @@ console.log('__MONITOR_RESULT__' + JSON.stringify({count: rows.length,
   stalePath: stale.chart_path, staleHtml: chartLink(stale),
   oldSessionPath: oldSession.chart_path, oldSessionHtml: chartLink(oldSession)}));
 """)
-    alerts = json.loads(root.joinpath('live_data/telegram_alerts.json').read_text())['alerts']
+    alerts = json.loads(alerts_path.read_text())['alerts']
 
     def normalized(value):
         name = Path(str(value or '')).name
         name = re.sub(r'_\d{8}(?=[_\.])', '', name)
         return re.sub(r'_IST\.png$', '.png', name, flags=re.I)
 
-    reference_mtime = root.joinpath('live_data/telegram_alerts.json').stat().st_mtime
-    inventory = {normalized(path.name) for path in root.joinpath('live_charts').glob('*.png')
+    reference_mtime = alerts_path.stat().st_mtime
+    inventory = {normalized(path.name) for path in chart_dir.glob('*.png')
                  if 0 <= reference_mtime - path.stat().st_mtime <= 900}
     data_iso = max(str(alert.get('decision_ts') or alert.get('t_breakout') or '')[:10] for alert in alerts)
     expected_linked = sum(normalized(alert.get('chart_path')) in inventory and
@@ -1956,7 +1972,7 @@ console.log('__MONITOR_RESULT__' + JSON.stringify({count: rows.length,
     assert len(unavailable) == expected_unavailable
     for row in linked:
         assert row['path'].startswith('live_charts/')
-        assert root.joinpath(row['path']).is_file()
+        assert workdir.joinpath(row['path']).is_file()
         assert 'target="_blank" rel="noopener"' in row['html']
         assert 'href="/' not in row['html']
     for row in unavailable:
