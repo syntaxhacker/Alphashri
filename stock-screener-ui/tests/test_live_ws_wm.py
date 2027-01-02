@@ -1,6 +1,7 @@
 """Unit tests for the Upstox WebSocket low-latency W/M alert engine (mocked I/O)."""
 from __future__ import annotations
 
+import copy
 import importlib.util
 import json
 import logging
@@ -8,7 +9,9 @@ import queue
 import shutil
 import sys
 import tempfile
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -248,6 +251,12 @@ def fake_upstox_get(monkeypatch):
     return _get
 
 
+def set_exchange_time(engine, value) -> None:
+    stamp = pd.Timestamp(value)
+    stamp = stamp.tz_localize(wm.IST) if stamp.tz is None else stamp.tz_convert(wm.IST)
+    engine.exchange_clock = stamp.to_pydatetime()
+
+
 @pytest.fixture
 def engine(workdir, fake_upstox_get, monkeypatch):
     monkeypatch.setattr(wm, "fetch_1m", lambda sym: (completed_frame(), "upstox (live)"))
@@ -255,7 +264,10 @@ def engine(workdir, fake_upstox_get, monkeypatch):
     monkeypatch.setattr(wm, "get_upstox_token", lambda: "READ_ONLY_TEST_TOKEN")
     monkeypatch.setattr(wm, "send_alert", MagicMock(return_value=True))
     monkeypatch.setattr(wm.telegram_chart, "send_for_row", MagicMock(return_value=True))
-    eng = wm.WmWsEngine(seen_path=wm.SEEN_PATH, chart_out_dir=wm.CHART_OUT_DIR)
+    eng = wm.WmWsEngine(
+        seen_path=wm.SEEN_PATH, chart_out_dir=wm.CHART_OUT_DIR,
+        exchange_clock=stock_frame().index[-1],
+    )
     eng._frames["NIFTY"] = completed_frame(drop_last=True)
     eng._frames["SENSEX"] = completed_frame(drop_last=True)
     return eng
@@ -302,7 +314,17 @@ def test_forming_neckline_cross_emits_one_v3_alert_and_forming_chart(engine):
     # FORMING badge: last completed close is below the neckline.
     assert row["quality"]["conf_close"] < row["quality"]["neck"]
     assert row["quality"]["neck"] == pytest.approx(25073.45)
-    assert row["outcomes"]["50%@0.5R + 50%@1.5R"]["entry"] == pytest.approx(25125.0)
+    outcome = row["outcomes"]["100%@1.0R (1:2)"]
+    depth = row["structural"]["depth"]
+    r_unit = 0.5 * depth
+    assert outcome == {
+        "entry": pytest.approx(25125.0),
+        "stop": pytest.approx(25125.0 - r_unit),
+        "target": pytest.approx(25125.0 + 2.0 * r_unit),
+    }
+    assert "partial_target" not in outcome
+    assert f"STOP {25125.0 - r_unit:.2f}" in caption
+    assert f"TGT {25125.0 + 2.0 * r_unit:.2f}" in caption
     assert caption.startswith("*W · NIFTY 1m · A*")
     assert "_Advisory · no orders_" in caption
     assert "REAL ₹197.05 / ₹196.60" in caption
@@ -340,6 +362,7 @@ def test_dedupe_on_repeat_tick_and_across_restart(engine):
     wm.send_alert.assert_not_called()
 
     second = wm.WmWsEngine(seen_path=wm.SEEN_PATH, chart_out_dir=wm.CHART_OUT_DIR)
+    set_exchange_time(second, engine.exchange_clock)
     second._seen = wm.qc.load_seen(wm.SEEN_PATH)
     second._frames["NIFTY"] = completed_frame(drop_last=True)
     assert second.process_tick(tick) == 0
@@ -672,6 +695,7 @@ def test_pre_formation_watch_fires_once_and_logs_ledger(engine, monkeypatch):
     monkeypatch.setattr(wm, "vg_time_ok", lambda ts: True)
     frame = pre_watch_frame()
     engine._frames["NIFTY"] = frame
+    set_exchange_time(engine, "2026-12-31 13:39:30")
     ts = frame.index[-1].tz_convert("UTC")
     ts_next = (frame.index[-1] + pd.Timedelta(seconds=20)).tz_convert("UTC")
     assert engine.process_tick(_nifty_tick(ts, 25146.55)) == 1
@@ -701,6 +725,7 @@ def test_pre_formation_watch_fires_once_and_logs_ledger(engine, monkeypatch):
 def test_pre_formation_suppressed_when_neckline_already_crossed(engine):
     frame = pre_watch_frame()
     engine._frames["NIFTY"] = frame
+    set_exchange_time(engine, "2026-12-31 13:39:30")
     ts = frame.index[-1].tz_convert("UTC")
     # LTP above all causal necklines: FORMING path owns the cross, PRE stays silent.
     assert wm.detect_pre_formation(frame, 25147.85 + 0.01) is None
@@ -715,6 +740,7 @@ def test_nifty_1333_1339_observed_case_no_false_confirmation(engine, monkeypatch
     monkeypatch.setattr(wm, "vg_time_ok", lambda ts: True)
     frame = pre_watch_frame()
     engine._frames["NIFTY"] = frame
+    set_exchange_time(engine, "2026-12-31 13:44:30")
     ts_1339 = frame.index[-1].tz_convert("UTC")
     assert engine.process_tick(_nifty_tick(ts_1339, 25146.55)) == 1
     assert wm.telegram_chart.send_for_row.call_count == 1
@@ -881,7 +907,7 @@ def test_pre_formation_w_does_not_flip_to_m_on_neckline_tick_noise():
 
 
 def test_pre_cooldown_prevents_duplicate_and_post_signal_flood(engine):
-    """One PRE watch per symbol per 15 min, and none for 15 min after a real signal."""
+    """One PRE watch per symbol per 15 min, brief quiet after a real signal."""
     from datetime import timedelta
     now = datetime.now(wm.IST)
     engine._last_pre_ts["KOTAKBANK"] = now - timedelta(seconds=60)
@@ -889,8 +915,12 @@ def test_pre_cooldown_prevents_duplicate_and_post_signal_flood(engine):
     engine._last_pre_ts.clear()
     engine._last_signal_ts["KOTAKBANK"] = now - timedelta(seconds=60)
     assert engine._check_pre_formation("KOTAKBANK", 516.0, now) == 0
+    assert wm.POST_SIGNAL_PRE_QUIET_SEC == 180.0
     engine._last_signal_ts.clear()
-    assert wm.PRE_COOLDOWN_SEC >= 900.0
+    assert wm.PRE_COOLDOWN_SEC == 900.0
+    assert wm.PRE_SIM_TOL == 0.18
+    assert wm.PRE_APPROACH_ATR == 1.0
+    assert wm.PRE_FLIP_BUFFER_ATR == 0.15
 
 
 def test_pre_formation_rejects_uptrend_pullback_and_post_b2_peak():
@@ -1015,5 +1045,382 @@ def test_pre_message_id_threading(engine, workdir, monkeypatch):
                              len(frame) - 1, 25140.0)
     assert send.call_args.kwargs["reply_to_message_id"] == 4242
     assert "↳ Ref PRE" in send.call_args.args[2]
+
+
+def test_future_tick_cannot_emit_or_poison_forming_state(engine, monkeypatch):
+    fixed = pd.Timestamp("2026-12-31 13:39:30", tz=wm.IST).to_pydatetime()
+
+    class ClockDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed if tz is not None else fixed.replace(tzinfo=None)
+
+    monkeypatch.setattr(wm, "datetime", ClockDateTime)
+    set_exchange_time(engine, fixed)
+    frame = pre_watch_frame()
+    engine._frames["NIFTY"] = frame
+    future = pd.Timestamp("2026-12-31 16:00:00", tz=wm.IST)
+    assert engine.process_tick(_nifty_tick(future.tz_convert("UTC"), 25146.55)) == 0
+    wm.telegram_chart.send_for_row.assert_not_called()
+
+    valid_ts = frame.index[-1] + pd.Timedelta(seconds=20)
+    assert engine.process_tick(_nifty_tick(valid_ts.tz_convert("UTC"), 25146.55)) == 1
+    forming = engine._aggregator.forming_1m("NIFTY")
+    assert forming["ts"] == wm._ist_minute(valid_ts)
+    assert wm.telegram_chart.send_for_row.call_count == 1
+
+
+def test_confirmed_gate_uses_bar_close_not_bar_open(engine, monkeypatch):
+    target = pd.Timestamp("2026-12-31 15:29", tz=wm.IST)
+    frame = completed_frame()
+    frame.index = pd.date_range(end=target, periods=len(frame), freq="1min", tz=wm.IST)
+    monkeypatch.setattr(engine, "_detect", lambda fr, timeframe="1m": [fake_rec(fr)])
+    monkeypatch.setattr(wm.telegram_chart, "_compact_shape", lambda *a, **k: object())
+    assert engine._emit_confirmed("NIFTY", frame, target, 25125.0) == 0
+    wm.telegram_chart.send_for_row.assert_not_called()
+    assert not wm.SEEN_PATH.exists()
+
+
+def test_pre_rejects_neckline_break_between_p_and_b2(monkeypatch):
+    idx = pd.date_range("2026-12-31 13:00", periods=20, freq="1min", tz=wm.IST)
+    frame = pd.DataFrame(
+        {"open": [95.0] * 20, "high": [95.0] * 20, "low": [95.0] * 20,
+         "close": [95.0] * 20, "volume": [1000.0] * 20}, index=idx,
+    )
+    frame.iloc[8, frame.columns.get_loc("close")] = 101.0
+    monkeypatch.setattr(wm, "_last_atr", lambda fr: 5.0)
+    monkeypatch.setattr(
+        wm, "_swing_pivots",
+        lambda fr, left=2, right=0: (
+            [(5, 90.0), (10, 90.2)], [(2, 110.0), (7, 100.0)]
+        ),
+    )
+    assert wm.detect_pre_formation(frame, 99.0) is None
+
+
+def test_candidate_bracket_has_no_runner_and_preserves_time_exit(engine, monkeypatch):
+    captured = {}
+
+    def capture_signal(sig):
+        captured["sig"] = sig
+        return "caption"
+
+    monkeypatch.setattr(wm, "format_signal_alert", capture_signal)
+    monkeypatch.setattr(wm.telegram_chart, "_compact_shape", lambda *a, **k: object())
+    frame = completed_frame()
+    rec = fake_rec(frame, kind="M")
+    assert engine._candidate(
+        "NIFTY", rec, frame, 25125.0, "CONFIRMED", len(frame) - 1, 25125.0
+    ) is True
+    sig = captured["sig"]
+    assert not ({"partial", "partial_target", "runner"} & set(sig))
+    depth = float(rec.depth)
+    assert sig["stop"] == pytest.approx(25125.0 + 0.5 * depth)
+    assert sig["target"] == pytest.approx(25125.0 - depth)
+    row = wm.telegram_chart.send_for_row.call_args.args[0]
+    assert list(row["outcomes"]) == ["100%@1.0R (1:2)"]
+
+    entry_ts = pd.Timestamp(sig["entry_t"])
+    exit_frame = pd.DataFrame(
+        {"open": [25125.0] * 62, "high": [25125.0] * 62,
+         "low": [25125.0] * 62, "close": [25125.0] * 62,
+         "volume": [1000.0] * 62},
+        index=pd.date_range(entry_ts, periods=62, freq="1min"),
+    )
+    wm.base.classify_signal(sig, exit_frame)
+    assert sig["status"] == "CLOSED" and sig["exit_reason"] == "TIME EXIT 60m"
+
+
+def test_pre_ledger_schema_preserves_unmatched_watch_neckline(engine, monkeypatch, workdir):
+    monkeypatch.setattr(wm, "vg_time_ok", lambda ts: True)
+    monkeypatch.setattr(wm, "PRE_MSG_PATH", workdir / "pre_msgs.json")
+    frame = pre_watch_frame()
+    engine._frames["NIFTY"] = frame
+    set_exchange_time(engine, "2026-12-31 13:39:30")
+    ts = frame.index[-1].tz_convert("UTC")
+    assert engine.process_tick(_nifty_tick(ts, 25146.55)) == 1
+    entry = json.loads(wm.ALERT_LEDGER_PATH.read_text().strip())
+    assert entry["grade"] == "WATCH"
+    assert entry["quality"]["tier"] == "WATCH"
+    assert entry["quality"]["neck"] == pytest.approx(25147.85)
+    assert entry["neckline"] == pytest.approx(25147.85)
+
+    adapter = wm.base._load_telegram_adapter()
+    rows = adapter.load_telegram_alerts(
+        symbols=("NIFTY",), root=workdir, ledger_path=wm.ALERT_LEDGER_PATH
+    )
+    assert len(rows) == 1 and rows[0]["neckline"] == pytest.approx(25147.85)
+    hit = adapter.to_preview_hits(rows)[0]
+    assert hit["grade"] == "WATCH" and hit["neckline"] == pytest.approx(25147.85)
+
+
+def test_confirmed_ledger_uses_actual_tf_and_quality_object(engine, monkeypatch):
+    frame = completed_frame()
+    monkeypatch.setattr(engine, "_detect", lambda fr, timeframe="1m": [fake_rec(fr)])
+    monkeypatch.setattr(wm.telegram_chart, "_compact_shape", lambda *a, **k: object())
+    target = frame.index[-1]
+    assert engine._emit_confirmed("NIFTY", frame, target, 25125.0, tf="5m") == 1
+    entry = json.loads(wm.ALERT_LEDGER_PATH.read_text().strip())
+    assert entry["tf"] == "5m"
+    assert entry["grade"] == "GOLD"
+    assert entry["quality"]["tier"] == "GOLD"
+    assert entry["neckline"] == pytest.approx(25073.45)
+
+
+def test_option_failure_does_not_consume_signal_dedupe(engine, monkeypatch):
+    frame = stock_frame()
+    rec = fake_rec(frame, neckline=848.0, base=845.0, depth=3.0)
+    maps = iter([{}, quote_map("HDFCBANK")])
+    monkeypatch.setattr(engine, "_quotes_for", lambda sym, force=False: next(maps))
+    monkeypatch.setattr(wm.telegram_chart, "_compact_shape", lambda *a, **k: object())
+    args = ("HDFCBANK", rec, frame, 849.5, "FORMING", len(frame) - 1,
+            float(frame["close"].iloc[-2]))
+    assert engine._candidate(*args) is False
+    assert engine._candidate(*args) is True
+    assert wm.telegram_chart.send_for_row.call_count == 1
+    assert len(json.loads(wm.SEEN_PATH.read_text())["seen"]) == 1
+
+
+def test_failed_dispatch_retries_then_dedupes_success(engine, monkeypatch):
+    frame = completed_frame()
+    rec = fake_rec(frame)
+    chart = MagicMock(side_effect=[False, False, True])
+    text = MagicMock(return_value=False)
+    monkeypatch.setattr(wm.telegram_chart, "send_for_row", chart)
+    monkeypatch.setattr(wm, "send_alert", text)
+    monkeypatch.setattr(wm.telegram_chart, "_compact_shape", lambda *a, **k: object())
+    args = ("NIFTY", rec, frame, 25125.0, "CONFIRMED", len(frame) - 1, 25125.0)
+    results = [engine._candidate(*args) for _ in range(4)]
+    assert results == [False, False, True, False]
+    assert chart.call_count == 3 and text.call_count == 2
+    lines = [json.loads(line) for line in wm.ALERT_LEDGER_PATH.read_text().splitlines()]
+    assert len(lines) == 3 and lines[-1]["telegram_failed"] is False
+    assert len(json.loads(wm.SEEN_PATH.read_text())["seen"]) == 1
+
+
+def test_concurrent_process_tick_dispatches_once(engine, monkeypatch):
+    barrier = threading.Barrier(2)
+    real_shape = wm._shape_from_rec
+
+    def synchronized_shape(*args, **kwargs):
+        barrier.wait(timeout=5)
+        return real_shape(*args, **kwargs)
+
+    monkeypatch.setattr(wm, "_shape_from_rec", synchronized_shape)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(engine.process_tick, _tick(ltp=25125.0)) for _ in range(2)]
+        results = [future.result(timeout=10) for future in futures]
+    assert sum(results) == 1
+    assert wm.telegram_chart.send_for_row.call_count == 1
+    assert len(wm.ALERT_LEDGER_PATH.read_text().splitlines()) == 1
+
+
+def test_concurrent_pre_cooldown_dispatches_once(engine, monkeypatch):
+    monkeypatch.setattr(wm, "vg_time_ok", lambda ts: True)
+    barrier = threading.Barrier(2)
+    calls = 0
+    calls_lock = threading.Lock()
+
+    class SynchronizedSeen(set):
+        def __contains__(self, key):
+            nonlocal calls
+            result = super().__contains__(key)
+            with calls_lock:
+                wait = str(key).startswith("PRE|") and calls < 2
+                if wait:
+                    calls += 1
+            if wait:
+                barrier.wait(timeout=5)
+            return result
+
+    engine._seen = SynchronizedSeen()
+    frame = pre_watch_frame()
+    engine._frames["NIFTY"] = frame
+    now = datetime.now(wm.IST)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [
+            pool.submit(
+                engine._check_pre_formation, "NIFTY", 25146.55, now,
+                tf="1m", frame=frame,
+            )
+            for _ in range(2)
+        ]
+        results = [future.result(timeout=10) for future in futures]
+    assert sum(results) == 1
+    assert wm.telegram_chart.send_for_row.call_count == 1
+    assert len(wm.ALERT_LEDGER_PATH.read_text().splitlines()) == 1
+
+
+def test_ws_callback_survives_normalization_error(monkeypatch):
+    sup = wm.WsSupervisor(["old"], {"old": "NIFTY"}, lambda: "TOKEN", None)
+    ticks = queue.Queue()
+    sup.bind_queue(ticks)
+    with monkeypatch.context() as patch:
+        patch.setattr(wm, "normalize_ticks", MagicMock(side_effect=RuntimeError("bad tick")))
+        sup._on_message({"type": "market_info"})
+    sup._on_message({"symbol": "NIFTY", "ltp": 100.0, "ltt": datetime.now(wm.IST).timestamp()})
+    assert ticks.get_nowait()["symbol"] == "NIFTY"
+
+
+def test_ws_callback_uses_one_key_mapping_snapshot_during_refresh(monkeypatch):
+    sup = wm.WsSupervisor(["old"], {"old": "NIFTY"}, lambda: "TOKEN", None)
+    ticks = queue.Queue()
+    sup.bind_queue(ticks)
+    real_normalize = wm.normalize_ticks
+    calls = 0
+
+    def refresh_during_normalize(data, mapping):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            sup.set_keys(["new"], {"new": "SENSEX"})
+        return real_normalize(data, mapping)
+
+    monkeypatch.setattr(wm, "normalize_ticks", refresh_during_normalize)
+    sup._on_message({
+        "instrument_key": "old", "ltp": 100.0,
+        "ltt": datetime.now(wm.IST).timestamp(),
+    })
+    assert calls == 1
+    assert ticks.get_nowait()["symbol"] == "NIFTY"
+
+
+def test_pre_inflight_guard_is_per_symbol_not_per_formation(engine, monkeypatch):
+    monkeypatch.setattr(wm, "vg_time_ok", lambda ts: True)
+    frame = pre_watch_frame()
+    engine._frames["NIFTY"] = frame
+    engine._inflight.add("PRE_ACTIVE|NIFTY")
+    assert engine._check_pre_formation(
+        "NIFTY", 25146.55, datetime.now(wm.IST), tf="1m", frame=frame
+    ) == 0
+    wm.telegram_chart.send_for_row.assert_not_called()
+
+
+def test_subscribe_failure_marks_disconnect_without_escaping(monkeypatch):
+    fake = FakeStreamer()
+    fake.subscribe = MagicMock(side_effect=RuntimeError("subscribe failed"))
+    closed = MagicMock()
+    opened = MagicMock()
+    sup = wm.WsSupervisor(["old"], {"old": "NIFTY"}, lambda: "TOKEN", None)
+
+    def on_close():
+        closed()
+        sup._mark_disconnected()
+
+    monkeypatch.setattr("upstox_client.MarketDataStreamerV3", lambda *a, **k: fake)
+    streamer = wm._make_streamer("TOKEN", ["old"], on_open=opened, on_close=on_close)
+    streamer.on("open", sup._mark_connected)
+    streamer.emit("open")
+    closed.assert_called_once_with()
+    opened.assert_not_called()
+    assert sup._disconnected.is_set() and not sup.connected
+
+
+def _state_snapshot(engine):
+    return {
+        "forming": copy.deepcopy(engine._aggregator.forming_1m("NIFTY")),
+        "closed": copy.deepcopy(engine._aggregator.closed_1m_bars("NIFTY")),
+        "frames": {
+            tf: {sym: frame.copy(deep=True) for sym, frame in frames.items()}
+            for tf, frames in engine._frames_by_tf.items()
+        },
+        "ticks": engine.ticks,
+        "alerts": engine.alerts,
+        "last_ltp": dict(engine._last_ltp),
+        "seen": set(engine._seen),
+        "active": dict(engine._active),
+    }
+
+
+def _assert_state_snapshot(engine, snapshot) -> None:
+    assert engine._aggregator.forming_1m("NIFTY") == snapshot["forming"]
+    assert engine._aggregator.closed_1m_bars("NIFTY") == snapshot["closed"]
+    assert engine._frames_by_tf.keys() == snapshot["frames"].keys()
+    for tf, frames in snapshot["frames"].items():
+        assert engine._frames_by_tf[tf].keys() == frames.keys()
+        for sym, frame in frames.items():
+            assert engine._frames_by_tf[tf][sym].equals(frame), (tf, sym)
+    assert engine.ticks == snapshot["ticks"]
+    assert engine.alerts == snapshot["alerts"]
+    assert engine._last_ltp == snapshot["last_ltp"]
+    assert engine._seen == snapshot["seen"]
+    assert engine._active == snapshot["active"]
+
+
+def test_future_within_window_tick_has_no_alert_or_state_mutation(engine, monkeypatch):
+    set_exchange_time(engine, "2027-01-01 10:00:00")
+    assert wm.EXCHANGE_TICK_SKEW_SEC == 2.0
+    assert engine._tick_admissible(pd.Timestamp("2027-01-01 10:00:02", tz=wm.IST))
+    assert not engine._tick_admissible(pd.Timestamp("2027-01-01 10:00:02.000001", tz=wm.IST))
+    frame = completed_frame()
+    frame.index = pd.date_range(
+        end=pd.Timestamp("2027-01-01 09:58", tz=wm.IST),
+        periods=len(frame), freq="1min", tz=wm.IST,
+    )
+    engine._frames["NIFTY"] = frame
+    engine._tfs = ("1m", "5m")
+    engine._frames_by_tf["5m"] = {"NIFTY": wm._completed_htf(frame, "5m")}
+    seed_ts = pd.Timestamp("2027-01-01 09:59:30", tz=wm.IST).tz_convert("UTC")
+    engine._aggregator.update(_nifty_tick(seed_ts, 25100.0))
+    detect = MagicMock(side_effect=lambda fr, timeframe="1m": [fake_rec(fr)])
+    monkeypatch.setattr(engine, "_detect", detect)
+    monkeypatch.setattr(wm.telegram_chart, "_compact_shape", lambda *a, **k: object())
+    wm.telegram_chart.send_for_row.reset_mock()
+    before = _state_snapshot(engine)
+
+    # This would roll the 09:59 bar into completed 1m and 5m paths if admitted.
+    future_ts = pd.Timestamp("2027-01-01 14:00:00", tz=wm.IST).tz_convert("UTC")
+    result = engine.process_tick(_nifty_tick(future_ts, 25125.0))
+
+    assert (result, detect.call_count, wm.telegram_chart.send_for_row.call_count) == (0, 0, 0)
+    _assert_state_snapshot(engine, before)
+    assert not wm.SEEN_PATH.exists() and not wm.ALERT_LEDGER_PATH.exists()
+
+
+def test_wrong_session_date_tick_has_no_alert_or_state_mutation(engine, monkeypatch):
+    set_exchange_time(engine, "2027-01-01 10:00:00")
+    frame = pre_watch_frame()
+    frame.index = pd.date_range(
+        end=pd.Timestamp("2027-01-01 09:59", tz=wm.IST),
+        periods=len(frame), freq="1min", tz=wm.IST,
+    )
+    engine._frames["NIFTY"] = frame
+    engine._tfs = ("1m", "5m")
+    engine._frames_by_tf["5m"] = {"NIFTY": wm._completed_htf(frame, "5m")}
+    htf_forming = MagicMock(wraps=engine._htf_forming)
+    monkeypatch.setattr(engine, "_htf_forming", htf_forming)
+    wm.telegram_chart.send_for_row.reset_mock()
+    before = _state_snapshot(engine)
+
+    previous_day_ts = pd.Timestamp("2026-12-31 10:00:00", tz=wm.IST).tz_convert("UTC")
+    result = engine.process_tick(_nifty_tick(previous_day_ts, 25146.55))
+
+    assert (result, htf_forming.call_count, wm.telegram_chart.send_for_row.call_count) == (0, 0, 0)
+    _assert_state_snapshot(engine, before)
+    assert not wm.SEEN_PATH.exists() and not wm.ALERT_LEDGER_PATH.exists()
+
+
+def test_1530_close_boundary_is_intentionally_exclusive(engine, monkeypatch):
+    """vg_time_ok is end-exclusive: no confirmed entry at 15:30; 15:28 is the last eligible 1m bar."""
+    set_exchange_time(engine, "2026-12-31 15:30:00")
+    assert engine._tick_admissible(pd.Timestamp("2026-12-31 15:29:59", tz=wm.IST))
+    assert not engine._tick_admissible(pd.Timestamp("2026-12-31 15:30:00", tz=wm.IST))
+    target = pd.Timestamp("2026-12-31 15:29", tz=wm.IST)
+    frame = completed_frame()
+    frame.index = pd.date_range(end=target, periods=len(frame), freq="1min", tz=wm.IST)
+    monkeypatch.setattr(wm.telegram_chart, "_compact_shape", lambda *a, **k: object())
+    monkeypatch.setattr(engine, "_detect", lambda fr, timeframe="1m": [fake_rec(fr)])
+
+    assert not wm._completed_bar_time_ok(target, "1m")
+    assert wm._completed_bar_time_ok(target - pd.Timedelta(minutes=1), "1m")
+    assert engine._emit_confirmed("NIFTY", frame, target, 25125.0) == 0
+
+    previous = target - pd.Timedelta(minutes=1)
+    monkeypatch.setattr(engine, "_detect", lambda fr, timeframe="1m": [fake_rec(fr, kind="M")])
+    assert engine._emit_confirmed(
+        "NIFTY", frame.iloc[:-1], previous, 25125.0, tick_dt=engine.exchange_clock
+    ) == 1
+    assert wm.telegram_chart.send_for_row.call_count == 1
+    assert "|M|" in json.loads(wm.SEEN_PATH.read_text())["seen"][0]
 
 

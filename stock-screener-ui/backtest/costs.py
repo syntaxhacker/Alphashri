@@ -76,6 +76,70 @@ def calculate_trading_costs(entry_price: float, exit_price: float, quantity: int
     }
 
 
+OPTION_BROKERAGE_PCT = 0.0003
+OPTION_BROKERAGE_CAP = 20.0
+OPTION_STT_PCT = 0.0015
+OPTION_EXCHANGE_CHARGES_PCT = {
+    "NSE": 0.0003553,
+    "BSE": 0.000325,
+}
+OPTION_SEBI_FEE_PCT = 0.000001
+OPTION_STAMP_DUTY_PCT = 0.00003
+OPTION_GST_PCT = 0.18
+
+
+def calculate_option_costs(
+    entry_price: float,
+    exit_price: float,
+    quantity: int,
+    exchange: str = "NSE",
+    side: str = "LONG",
+) -> dict:
+    """Calculate India F&O option costs on premium turnover."""
+    if exchange not in OPTION_EXCHANGE_CHARGES_PCT:
+        raise ValueError(f"Unsupported exchange {exchange!r}; expected 'NSE' or 'BSE'")
+
+    exchange_pct = OPTION_EXCHANGE_CHARGES_PCT[exchange]
+    if side == "SHORT":
+        buy_value = exit_price * quantity
+        sell_value = entry_price * quantity
+    else:
+        buy_value = entry_price * quantity
+        sell_value = exit_price * quantity
+
+    buy_brokerage = min(OPTION_BROKERAGE_CAP, buy_value * OPTION_BROKERAGE_PCT)
+    buy_stamp_duty = buy_value * OPTION_STAMP_DUTY_PCT
+    buy_exchange = buy_value * exchange_pct
+    buy_sebi = buy_value * OPTION_SEBI_FEE_PCT
+    buy_gst = OPTION_GST_PCT * (buy_brokerage + buy_exchange + buy_sebi)
+    buy_total = buy_brokerage + buy_stamp_duty + buy_exchange + buy_sebi + buy_gst
+
+    sell_brokerage = min(OPTION_BROKERAGE_CAP, sell_value * OPTION_BROKERAGE_PCT)
+    sell_stt = sell_value * OPTION_STT_PCT
+    sell_exchange = sell_value * exchange_pct
+    sell_sebi = sell_value * OPTION_SEBI_FEE_PCT
+    sell_gst = OPTION_GST_PCT * (sell_brokerage + sell_exchange + sell_sebi)
+    sell_total = sell_brokerage + sell_stt + sell_exchange + sell_sebi + sell_gst
+
+    return {
+        'buy_costs': round(buy_total, 2),
+        'sell_costs': round(sell_total, 2),
+        'total_costs': round(buy_total + sell_total, 2),
+        'breakdown': {
+            'buy_brokerage': round(buy_brokerage, 2),
+            'buy_stamp_duty': round(buy_stamp_duty, 2),
+            'buy_exchange': round(buy_exchange, 2),
+            'buy_sebi': round(buy_sebi, 2),
+            'buy_gst': round(buy_gst, 2),
+            'sell_brokerage': round(sell_brokerage, 2),
+            'sell_stt': round(sell_stt, 2),
+            'sell_exchange': round(sell_exchange, 2),
+            'sell_sebi': round(sell_sebi, 2),
+            'sell_gst': round(sell_gst, 2),
+        }
+    }
+
+
 def get_cost_breakdown() -> dict:
     """
     Get the current cost structure for display purposes.

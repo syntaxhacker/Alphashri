@@ -1,4 +1,4 @@
-import { Show, createSignal, onCleanup, type JSX } from "solid-js";
+import { Show, createEffect, createSignal, onCleanup, type JSX } from "solid-js";
 import { API_BASE } from "@/api/config";
 import { apiErrorFromResponse } from "../../api/apiError";
 import { useAuth } from "../../components/auth/AuthProvider";
@@ -164,19 +164,46 @@ export function AdminPatternPreview(props: AdminPatternPreviewProps) {
   const [paramsUsed, setParamsUsed] = createSignal<Record<string, unknown>>({});
   const [hits, setHits] = createSignal<AdminPatternPreviewHit[]>([]);
   const [abortCtrl, setAbortCtrl] = createSignal<AbortController | null>(null);
+  let mounted = true;
+  let requestGeneration = 0;
 
   onCleanup(() => {
+    mounted = false;
+    requestGeneration += 1;
     abortCtrl()?.abort();
+  });
+
+  const previewInputKey = () => JSON.stringify([
+    props.symbol,
+    props.timeframe,
+    props.patternKey,
+    props.overrides,
+  ]);
+  let previousInputKey = previewInputKey();
+  createEffect(() => {
+    const key = previewInputKey();
+    if (key === previousInputKey) return;
+    previousInputKey = key;
+    requestGeneration += 1;
+    abortCtrl()?.abort();
+    setAbortCtrl(null);
+    setLoading(false);
+    setError(null);
+    setCount(0);
+    setSource("—");
+    setParamsUsed({});
+    setHits([]);
   });
 
   const canRun = () => props.symbol && props.timeframe && props.patternKey;
 
   const runPreview = async () => {
     if (!canRun()) return;
+    const generation = ++requestGeneration;
     abortCtrl()?.abort();
     const ctrl = new AbortController();
     setAbortCtrl(ctrl);
-    let active = true;
+    const isCurrent = () => mounted && generation === requestGeneration;
     setError(null);
     setLoading(true);
     try {
@@ -191,14 +218,14 @@ export function AdminPatternPreview(props: AdminPatternPreviewProps) {
         }),
         signal: ctrl.signal,
       });
-      if (!active) return;
+      if (!isCurrent()) return;
       if (!response.ok) {
         const apiErr = await apiErrorFromResponse(response, `HTTP ${response.status}`);
-        setError(apiErr.message || `HTTP ${response.status}`);
+        if (isCurrent()) setError(apiErr.message || `HTTP ${response.status}`);
         return;
       }
       const body = (await response.json()) as AdminPatternPreviewResponse;
-      if (!active) return;
+      if (!isCurrent()) return;
       setCount(typeof body.count === "number" ? body.count : 0);
       setSource(typeof body.source === "string" && body.source ? body.source : "—");
       setParamsUsed(
@@ -206,11 +233,14 @@ export function AdminPatternPreview(props: AdminPatternPreviewProps) {
       );
       setHits(Array.isArray(body.hits) ? body.hits : []);
     } catch (err) {
-      if (!active) return;
+      if (!isCurrent()) return;
       if (err instanceof DOMException && err.name === "AbortError") return;
       setError(err instanceof Error ? err.message : "Preview failed");
     } finally {
-      if (active) setLoading(false);
+      if (isCurrent()) {
+        setLoading(false);
+        if (abortCtrl() === ctrl) setAbortCtrl(null);
+      }
     }
   };
 
@@ -238,12 +268,6 @@ export function AdminPatternPreview(props: AdminPatternPreviewProps) {
           </Text>
         </Show>
       </ToolbarRow>
-
-      <Box className="shrink-0 px-1 py-[2px]">
-        <Text size="xs" c="dimmed" data-testid="admin-pattern-preview-disclaimer">
-          advisory · no orders · causal prefix only
-        </Text>
-      </Box>
 
       <Show when={error()}>
         <Alert color="error" variant="light" data-testid="admin-pattern-preview-error">

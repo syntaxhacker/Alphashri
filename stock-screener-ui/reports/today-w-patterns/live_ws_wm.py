@@ -18,7 +18,7 @@ Reuses the existing stack instead of duplicating it:
   bar aggregator, tick heartbeat, duplicate-frame guard and exponential backoff.
 * ``live_nifty_sensex.py`` — canonical v3 ``format_signal_alert``, REST
   ``fetch_1m`` history, ``itm_option``, ``_premium_leg``, ``tier`` /
-  ``vg_time_ok`` (09:30-14:55 IST guard) and GET-only ``fetch_chain_quotes``.
+  ``vg_time_ok`` (09:30-15:30 IST guard) and GET-only ``fetch_chain_quotes``.
 * ``chart_patterns.detectors.structure.enumerate_structural_patterns`` — causal
   completed-bar W/M structure (neckline, base, depth, ATR, grade).
 * ``telegram_chart.send_for_row`` — compact IST chart photo with v3 caption;
@@ -164,16 +164,19 @@ MAX_FRAME_BARS = 120          # ~2h of completed 1m bars; keeps per-tick detecti
 QUEUE_MAXSIZE = 512
 HEARTBEAT_SEC = 10.0
 REST_POLL_SEC = 60.0
+EXCHANGE_TICK_SKEW_SEC = 2.0  # small exchange/local-clock skew; never a session-date allowance
 CHAIN_QUOTE_TTL_SEC = 60.0
 CHAIN_DAILY_TTL_SEC = 300.0
 NECK_TOL_PCT = 0.0005
 NECK_TOL_ATR = 0.1
 # Causal pre-formation watch parameters (bars <= decision bar only; compact geometry)
 PRE_LOOKBACK_BARS = 20
-PRE_SIM_TOL = 0.15          # |B1 - B2| <= 0.15 * depth
+PRE_SIM_TOL = 0.18          # |B1 - B2| <= 0.18 * depth
 PRE_DEPTH_ATR = 0.8         # depth >= 0.8 * ATR(14)
-PRE_APPROACH_ATR = 0.35     # LTP within 0.35 * ATR of neckline, not crossed
-PRE_COOLDOWN_SEC = 900.0    # one PRE watch per symbol per 15 min; no post-signal PRE flood
+PRE_APPROACH_ATR = 1.0      # LTP within 1.0 * ATR of neckline, not crossed
+PRE_FLIP_BUFFER_ATR = 0.15  # real breach beyond this ATR fraction before opposite-kind PRE
+PRE_COOLDOWN_SEC = 900.0    # one PRE watch per symbol per 15 min
+POST_SIGNAL_PRE_QUIET_SEC = 180.0  # brief quiet after a real signal; new formations can still PRE
 
 
 @dataclass(frozen=True)
@@ -335,9 +338,10 @@ def detect_pre_formation(
     Genuine reversal from a prior trend extreme L (higher high for W, lower low
     for M) into B1, then two similar outer pivots B1/B2 with neckline pivot P
     strictly BETWEEN them (P lower than L for W / higher than L for M),
-    ``|B1-B2| <= 0.15 * depth``, ``depth >= 0.8 * ATR(14)``, no causal close
-    beyond P after max(B2, P), and LTP within ``0.35 * ATR`` of P without
-    crossing. No lookahead. A two-bar pullback inside an ongoing trend is not
+    ``|B1-B2| <= PRE_SIM_TOL * depth`` (``PRE_SIM_TOL = 0.18``),
+    ``depth >= 0.8 * ATR(14)``, no causal close beyond P after max(B2, P), and
+    LTP within ``PRE_APPROACH_ATR * ATR`` (``PRE_APPROACH_ATR = 1.0``) of P
+    without crossing. No lookahead. A two-bar pullback inside an ongoing trend is not
     a W/M.
     """
     if frame is None or len(frame) < 15 or ltp <= 0:
@@ -398,18 +402,17 @@ def detect_pre_formation(
                         continue
                     if abs(v1 - v2) > PRE_SIM_TOL * depth:
                         continue
-                    # A PRE-forming candidate must not have already broken its
-                    # neckline on any causal close after B2/P; otherwise it is a
-                    # confirmed/rejected structure, not a forming watch.
+                    # Any close through P after the neckline pivot invalidates
+                    # the watch, including a break between P and B2.
                     tol = max(0.0005 * p, NECK_TOL_ATR * atr)
-                    after_start = max(i2, ip) + 1
+                    after_start = ip + 1
                     closed_after = window["close"].iloc[after_start:] if after_start < len(window) else None
                     if closed_after is not None and (
                         (closed_after > p + tol).any() if kind == "W" else (closed_after < p - tol).any()
                     ):
                         continue
                     gap = (p - ltp) if kind == "W" else (ltp - p)
-                    if gap < 0 or gap > PRE_APPROACH_ATR * atr:
+                    if gap < PRE_FLIP_BUFFER_ATR * atr or gap > PRE_APPROACH_ATR * atr:
                         continue
                     cand = PreFormation(
                         kind=kind, b1_idx=offset + i1, ip_idx=offset + ip,
@@ -418,9 +421,10 @@ def detect_pre_formation(
                         b1=v1, p=p, b2=v2, l=l0,
                         depth=depth, atr=atr, ltp=ltp,
                     )
-                    score = (cand.b2_idx, -abs(gap), -abs(v1 - v2) / depth)
+                    score = (-abs(gap) / atr, cand.b2_idx, -abs(v1 - v2) / depth)
                     best_score = (
-                        (best.b2_idx, -abs(best.b1 - best.b2) / best.depth) if best else None
+                        (-abs(best.ltp - best.p) / best.atr, best.b2_idx,
+                         -abs(best.b1 - best.b2) / best.depth) if best else None
                     )
                     if best_score is None or score > best_score:
                         best = cand
@@ -473,27 +477,55 @@ def _make_streamer(
     except Exception:
         pass
 
+    def _report_callback_error(exc: BaseException) -> None:
+        if on_error is not None:
+            try:
+                on_error(exc)
+            except Exception as callback_exc:
+                logger.warning("upstox WS error callback failed (%s)", _safe_err(callback_exc))
+        else:
+            logger.warning("upstox WS callback failed (%s)", _safe_err(exc))
+
+    def _mark_close() -> None:
+        if on_close is not None:
+            try:
+                on_close()
+            except Exception as exc:
+                logger.warning("upstox WS close callback failed (%s)", _safe_err(exc))
+
     def _on_message(data):
         if on_frame is not None:
-            on_frame(data)
+            try:
+                on_frame(data)
+            except Exception as exc:
+                _report_callback_error(exc)
 
     def _on_open():
-        streamer.subscribe(list(keys), "ltpc")
+        try:
+            streamer.subscribe(list(keys), "ltpc")
+        except Exception as exc:
+            _report_callback_error(exc)
+            _mark_close()
+            return
         logger.info("subscribed %d instrument keys · feed=%s", len(keys), FEED_LABEL)
         if on_open is not None:
-            on_open()
+            try:
+                on_open()
+            except Exception as exc:
+                _report_callback_error(exc)
+                _mark_close()
 
     def _on_error(err):
-        if on_error is not None:
-            on_error(err)
-        else:
-            logger.warning("upstox WS error (%s)", _safe_err(err))
+        _report_callback_error(err)
+
+    def _on_close(*_a, **_k):
+        _mark_close()
 
     streamer.on("message", _on_message)
     streamer.on("open", _on_open)
     streamer.on("error", _on_error)
     for event in ("close", "autoReconnectStopped"):
-        streamer.on(event, lambda *_a, **_k: on_close() if on_close else None)
+        streamer.on(event, _on_close)
     return streamer
 
 
@@ -549,12 +581,13 @@ class WsSupervisor:
 
     @property
     def last_message_mono(self) -> float | None:
-        return self._last_message_mono
+        with self._lock:
+            return self._last_message_mono
 
     def set_keys(self, keys: list[str], key_to_sym: dict[str, str]) -> None:
         """Apply refreshed daily chain keys on the next reconnect."""
-        changed = list(keys) != self.keys
         with self._lock:
+            changed = list(keys) != self.keys
             self.keys = list(keys)
             self.key_to_sym = dict(key_to_sym)
         if changed:
@@ -612,8 +645,11 @@ class WsSupervisor:
                 break
 
     def _mark_connected(self) -> None:
+        if self._closed.is_set() or self._disconnected.is_set():
+            return
         self.reconnect_attempts = 0
-        self._last_message_mono = None
+        with self._lock:
+            self._last_message_mono = None
         self._connected.set()
 
     def _mark_disconnected(self, *_a, **_k) -> None:
@@ -623,21 +659,31 @@ class WsSupervisor:
     def _on_message(self, data: Any) -> None:
         if self._closed.is_set():
             return
-        if not (_is_recognized_feed(data) or normalize_ticks(data, self.key_to_sym)):
-            return
-        self._last_message_mono = time.monotonic()
-        for tick in normalize_ticks(data, self.key_to_sym):
-            try:
-                if self._queue.full():
-                    self._queue.get_nowait()  # drop-oldest, never block WS thread
-                self._queue.put_nowait(tick)
-            except queue.Empty:
-                pass
-            except queue.Full:
-                pass
+        try:
+            with self._lock:
+                key_to_sym = dict(self.key_to_sym)
+                tick_queue = self._queue
+            recognized = _is_recognized_feed(data)
+            ticks = normalize_ticks(data, key_to_sym)
+            if not (recognized or ticks):
+                return
+            with self._lock:
+                self._last_message_mono = time.monotonic()
+            for tick in ticks:
+                try:
+                    if tick_queue.full():
+                        tick_queue.get_nowait()  # drop-oldest, never block WS thread
+                    tick_queue.put_nowait(tick)
+                except queue.Empty:
+                    pass
+                except queue.Full:
+                    pass
+        except Exception as exc:
+            logger.warning("upstox WS message failed (%s)", _safe_err(exc))
 
     def bind_queue(self, tick_queue: queue.Queue) -> None:
-        self._queue = tick_queue
+        with self._lock:
+            self._queue = tick_queue
 
 
 def _one_row_frame(ts: pd.Timestamp, bar: dict[str, Any]) -> pd.DataFrame:
@@ -655,6 +701,26 @@ def _tf_minutes(tf: str) -> int:
     if not m:
         raise ValueError(f"unsupported timeframe: {tf}")
     return int(m.group(1))
+
+
+def _completed_bar_time_ok(ts: Any, tf: str) -> bool:
+    start = pd.Timestamp(ts)
+    start = start.tz_localize(IST) if start.tz is None else start.tz_convert(IST)
+    close = start + pd.Timedelta(minutes=_tf_minutes(tf))
+    return vg_time_ok(start) and vg_time_ok(close)
+
+
+def _bar_close_causal(ts: Any, tick_dt: Any, tf: str) -> bool:
+    if tick_dt is None:
+        return True
+    start = pd.Timestamp(ts)
+    tick = pd.Timestamp(tick_dt)
+    if pd.isna(start) or pd.isna(tick):
+        return False
+    start = start.tz_localize(IST) if start.tz is None else start.tz_convert(IST)
+    tick = tick.tz_localize(IST) if tick.tz is None else tick.tz_convert(IST)
+    close = start + pd.Timedelta(minutes=_tf_minutes(tf))
+    return start.date() == tick.date() and close <= tick
 
 
 def _resample_1m(frame: pd.DataFrame, tf: str) -> pd.DataFrame:
@@ -701,8 +767,11 @@ class WmWsEngine:
         chart_out_dir: Path | None = None,
         supervisor_factory: Callable[..., WsSupervisor] | None = None,
         tfs: tuple[str, ...] | list[str] = ("1m",),
+        exchange_clock: Any = None,
     ) -> None:
         self._tfs = tuple(dict.fromkeys(str(t) for t in tfs)) or ("1m",)
+        # Fixed IST timestamp or callable returning one; naive values are IST.
+        self.exchange_clock = exchange_clock
         # Resolve module globals at call time so tests can patch the canonical helpers.
         self._token_provider = token_provider or get_upstox_token
         self._fetch_bars = fetch_bars or fetch_1m
@@ -728,6 +797,9 @@ class WmWsEngine:
         self._chain_date: datetime | None = None
         self._keys: list[str] = []
         self._key_to_sym: dict[str, str] = {}
+        self._alert_lock = threading.RLock()
+        self._ledger_lock = threading.Lock()
+        self._inflight: set[str] = set()
         self._seen: set[str] = set()
         self._pre_msgs: dict[str, dict] = {}
         try:
@@ -737,12 +809,30 @@ class WmWsEngine:
             self._pre_msgs = {}
         self._last_pre_ts: dict[str, datetime] = {}
         self._last_signal_ts: dict[str, datetime] = {}
+        self._pre_suppressed_logged: set[str] = set()
         self._supervisor: WsSupervisor | None = None
         self._last_rest_poll = 0.0
         self._last_ltp: dict[str, float] = {}
         self.poll_interval = 0.05
         self.alerts = 0
         self.ticks = 0
+
+    def _exchange_now(self) -> pd.Timestamp:
+        value = self.exchange_clock() if callable(self.exchange_clock) else self.exchange_clock
+        if value is None:
+            value = datetime.now(IST)
+        stamp = pd.Timestamp(value)
+        if pd.isna(stamp):
+            raise ValueError("invalid exchange clock")
+        return stamp.tz_localize(IST) if stamp.tz is None else stamp.tz_convert(IST)
+
+    def _tick_admissible(self, tick_dt: Any) -> bool:
+        tick = pd.Timestamp(tick_dt)
+        tick = tick.tz_localize(IST) if tick.tz is None else tick.tz_convert(IST)
+        now = self._exchange_now()
+        if tick.date() != now.date() or not vg_time_ok(tick):
+            return False
+        return bool(tick <= now + pd.Timedelta(seconds=EXCHANGE_TICK_SKEW_SEC))
 
     # -- startup / chain keys ------------------------------------------------
 
@@ -771,7 +861,7 @@ class WmWsEngine:
             frame.index = frame.index.tz_localize(IST)
         else:
             frame.index = frame.index.tz_convert(IST)
-        now_min = _ist_minute(datetime.now(IST))
+        now_min = _ist_minute(self._exchange_now())
         frame = frame[frame.index < now_min].tail(MAX_FRAME_BARS)
         if frame.empty:
             return None
@@ -797,8 +887,7 @@ class WmWsEngine:
         atr = _last_atr(frame) or 0.0
         good = [
             r for r in recs
-            if qualifies_structure(r)
-            and vg_time_ok(pd.Timestamp(r.t_breakout).tz_convert(IST))
+            if qualifies_structure(r) and _completed_bar_time_ok(r.t_breakout, tf)
         ]
         if not good:
             return
@@ -960,8 +1049,9 @@ class WmWsEngine:
     ) -> bool:
         t_breakout = pd.Timestamp(rec.t_breakout).tz_convert(IST).isoformat()
         key = _sig_key(sym, tf, rec.kind, t_breakout)
-        if key in self._seen:
-            return False
+        with self._alert_lock:
+            if key in self._seen or key in self._inflight:
+                return False
         # Geometry gate: every live W/M alert must show a simple compact W/M
         # polyline (no "SWING STRUCTURE (non-compact)" fallback on a trend).
         shape_override = _shape_from_rec(frame, rec, decision_idx, conf_close)
@@ -981,15 +1071,44 @@ class WmWsEngine:
             logger.info("suppressed non-compact %s %s %s %s (b2_age=%.0fs b1_age=%.0fs)",
                         badge, sym, tf, rec.kind, b2_age, b1_age)
             return False
-        self._seen.add(key)
-        qc.save_seen(self._seen, self._seen_path)
-        self._last_signal_ts[sym] = datetime.now(IST)
-
         quote_map = self._quotes_for(sym, force=force_chain)
         opt = self._option_for(sym, ltp, rec.kind, quote_map)
         if opt is None:
             logger.warning("no real 1-step ITM option for %s; skipping alert", sym)
             return False
+        with self._alert_lock:
+            if key in self._seen or key in self._inflight:
+                return False
+            self._inflight.add(key)
+        try:
+            return self._candidate_reserved(
+                sym, rec, frame, ltp, badge, decision_idx, conf_close,
+                tick_dt=tick_dt, feed=feed, tf=tf, key=key, t_breakout=t_breakout,
+                shape_override=shape_override, quote_map=quote_map, opt=opt,
+            )
+        finally:
+            with self._alert_lock:
+                self._inflight.discard(key)
+
+    def _candidate_reserved(
+        self,
+        sym: str,
+        rec: Any,
+        frame: pd.DataFrame,
+        ltp: float,
+        badge: str,
+        decision_idx: int,
+        conf_close: float,
+        *,
+        tick_dt: datetime | None,
+        feed: str,
+        tf: str,
+        key: str,
+        t_breakout: str,
+        shape_override: dict[str, Any],
+        quote_map: dict[tuple[str, float], dict],
+        opt: dict[str, Any],
+    ) -> bool:
         sig: dict[str, Any] = {
             "symbol": sym, "tf": tf, "kind": rec.kind, "grade": tier(rec),
             "t_breakout": t_breakout, "source": feed,
@@ -1015,10 +1134,10 @@ class WmWsEngine:
         sig_spot = float(live_frame["open"].iloc[last])
         depth = float(sig["depth"])
         dirn = 1 if sig["kind"] == "W" else -1
+        r_unit = 0.5 * depth
         sig.update(
             spot=sig_spot, entry_idx=last, entry_t=live_frame.index[last].isoformat(),
-            partial=sig_spot + dirn * 0.5 * depth, target=sig_spot + dirn * depth,
-            runner=sig_spot + dirn * 1.5 * depth, stop=sig_spot - dirn * 0.5 * depth,
+            target=sig_spot + dirn * 2.0 * r_unit, stop=sig_spot - dirn * r_unit,
             option=opt,
         )
         q = quote_map.get((opt["type"], opt["strike"]))
@@ -1038,9 +1157,9 @@ class WmWsEngine:
                 "base": float(rec.base), "edge_confluence": sig["edge_confluence"],
                 "reasons": list(getattr(rec, "reasons", ())),
             },
-            "outcomes": {"50%@0.5R + 50%@1.5R": {
+            "outcomes": {"100%@1.0R (1:2)": {
                 "entry": sig["spot"], "stop": sig["stop"],
-                "target": sig["runner"], "partial_target": sig["partial"],
+                "target": sig["target"],
             }},
             "rejection": None,
             "shape_override": {**shape_override,
@@ -1066,11 +1185,13 @@ class WmWsEngine:
         except Exception as exc:
             logger.warning("chart send failed for %s %s (%s)", sym, badge, _safe_err(exc))
             ok = False
+        accepted = bool(ok)
         if not ok:
             try:
-                send_alert(caption, cooldown_key=cooldown_key)
+                accepted = bool(send_alert(caption, cooldown_key=cooldown_key))
             except Exception as exc:
                 logger.warning("alert send failed for %s %s (%s)", sym, badge, _safe_err(exc))
+                accepted = False
         alert_dt = datetime.now(IST)
         ref_dt = tick_dt or alert_dt
         entry = sig["premium"]["entry"] if isinstance(sig["premium"], dict) else None
@@ -1081,17 +1202,27 @@ class WmWsEngine:
             "telegram_sent_ts_ist": _ist_human(datetime.now(IST)) if ok else None,
             "telegram_failed": not ok,
             "latency_ms": max(0.0, round((alert_dt - ref_dt).total_seconds() * 1000.0, 1)),
-            "path": badge, "symbol": sym, "tf": TF, "kind": rec.kind,
-            "grade": tier(rec), "quality": tier(rec),
+            "path": badge, "symbol": sym, "tf": tf, "kind": rec.kind,
+            "grade": tier(rec),
+            "quality": {
+                "neck": float(rec.neckline), "conf_close": float(conf_close),
+                "tier": tier(rec), "grade": rec.grade, "score": None,
+            },
+            "neckline": float(rec.neckline),
             "breakout_ts_ist": _ist_human(t_breakout),
             "feed": feed,
             "ask": entry.get("ask") if entry else None,
             "bid": entry.get("bid") if entry else None,
         })
-        self.alerts += 1
-        logger.info("W/M alert %s %s %s %s · %s · %s", badge, sym, TF, rec.kind,
-                    tier(rec), t_breakout)
-        return True
+        if accepted:
+            with self._alert_lock:
+                self._seen.add(key)
+                self._last_signal_ts[sym] = alert_dt
+                qc.save_seen(self._seen, self._seen_path)
+                self.alerts += 1
+            logger.info("W/M alert %s %s %s %s · %s · %s", badge, sym, tf, rec.kind,
+                        tier(rec), t_breakout)
+        return accepted
 
     def _store_pre_msg(self, key: str, message_id: int, neck: float) -> None:
         """Persist PRE Telegram message_id so later signals can reply to it."""
@@ -1128,9 +1259,11 @@ class WmWsEngine:
     def _append_ledger(self, record: dict[str, Any]) -> None:
         """Append one durable JSON line per dispatched alert (never credentials)."""
         try:
-            self._ledger_path.parent.mkdir(parents=True, exist_ok=True)
-            with self._ledger_path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+            line = json.dumps(record, ensure_ascii=False) + "\n"
+            with self._ledger_lock:
+                self._ledger_path.parent.mkdir(parents=True, exist_ok=True)
+                with self._ledger_path.open("a", encoding="utf-8") as fh:
+                    fh.write(line)
         except Exception as exc:
             logger.warning("alert ledger append failed (%s)", _safe_err(exc))
 
@@ -1138,16 +1271,12 @@ class WmWsEngine:
         self, sym: str, ltp: float, tick_dt: datetime, *, tf: str = TF,
         frame: pd.DataFrame | None = None,
     ) -> int:
-        """One PRE-FORMING watch per symbol per 15 min, never after a real signal."""
+        """One PRE-FORMING watch per symbol per 15 min; 180s quiet after a real signal (``POST_SIGNAL_PRE_QUIET_SEC``)."""
         frame = frame if frame is not None else (
             self._frames_by_tf[tf].get(sym) if tf in self._frames_by_tf else None
         )
-        if frame is None or len(frame) < 15 or not vg_time_ok(_ist_minute(tick_dt)):
+        if frame is None or len(frame) < 15 or not vg_time_ok(pd.Timestamp(tick_dt)):
             return 0
-        now = datetime.now(IST)
-        for stamp in (self._last_signal_ts.get(sym), self._last_pre_ts.get(sym)):
-            if stamp is not None and (now - stamp).total_seconds() < PRE_COOLDOWN_SEC:
-                return 0
         try:
             pre = detect_pre_formation(frame, ltp)
         except Exception as exc:
@@ -1158,10 +1287,41 @@ class WmWsEngine:
         b1_iso = pd.Timestamp(pre.b1_ts).tz_convert(IST).isoformat()
         # Kind-agnostic dedupe: one PRE watch per formation, never W->M flip on a neckline tick.
         key = f"PRE|{sym}|{tf}|{b1_iso}"
-        if key in self._seen:
+        active_key = f"PRE_ACTIVE|{sym}"
+        if key in self._seen or key in self._inflight or active_key in self._inflight:
             return 0
-        self._seen.add(key)
-        qc.save_seen(self._seen, self._seen_path)
+        now = datetime.now(IST)
+        with self._alert_lock:
+            sig_stamp = self._last_signal_ts.get(sym)
+            if sig_stamp is not None and (now - sig_stamp).total_seconds() < POST_SIGNAL_PRE_QUIET_SEC:
+                if key not in self._pre_suppressed_logged:
+                    self._pre_suppressed_logged.add(key)
+                    logger.info("PRE suppressed by post-signal quiet %s %s %s (%.0fs)",
+                                sym, tf, pre.kind, (now - sig_stamp).total_seconds())
+                return 0
+            pre_stamp = self._last_pre_ts.get(sym)
+            if pre_stamp is not None and (now - pre_stamp).total_seconds() < PRE_COOLDOWN_SEC:
+                if key not in self._pre_suppressed_logged:
+                    self._pre_suppressed_logged.add(key)
+                    logger.info("PRE suppressed by 15m throttle %s %s %s (%.0fs)",
+                                sym, tf, pre.kind, (now - pre_stamp).total_seconds())
+                return 0
+            if (key in self._seen or key in self._inflight
+                    or active_key in self._inflight):
+                return 0
+            self._inflight.update((key, active_key))
+        try:
+            return self._dispatch_pre_formation(
+                sym, tick_dt, tf=tf, frame=frame, pre=pre, key=key, b1_iso=b1_iso
+            )
+        finally:
+            with self._alert_lock:
+                self._inflight.difference_update((key, active_key))
+
+    def _dispatch_pre_formation(
+        self, sym: str, tick_dt: datetime, *, tf: str, frame: pd.DataFrame,
+        pre: PreFormation, key: str, b1_iso: str,
+    ) -> int:
         decision_idx = len(frame) - 1
         row = {
             "symbol": sym, "tf": tf, "universe": "india", "kind": pre.kind,
@@ -1202,13 +1362,14 @@ class WmWsEngine:
         except Exception as exc:
             logger.warning("PRE chart send failed for %s (%s)", sym, _safe_err(exc))
             ok = False
+        accepted = bool(ok)
         if not ok:
             try:
-                send_alert(caption, cooldown_key=cooldown_key)
+                accepted = bool(send_alert(caption, cooldown_key=cooldown_key))
             except Exception as exc:
                 logger.warning("PRE alert send failed for %s (%s)", sym, _safe_err(exc))
+                accepted = False
         alert_dt = datetime.now(IST)
-        self._last_pre_ts[sym] = alert_dt
         self._append_ledger({
             "tick_ts_ist": _ist_human(tick_dt),
             "decision_ts_ist": _ist_human(frame.index[decision_idx]),
@@ -1217,14 +1378,25 @@ class WmWsEngine:
             "telegram_failed": not ok,
             "latency_ms": max(0.0, round((alert_dt - tick_dt).total_seconds() * 1000.0, 1)),
             "path": "PRE-FORMING", "symbol": sym, "tf": tf, "kind": pre.kind,
-            "grade": "WATCH", "quality": "WATCH",
+            "grade": "WATCH",
+            "quality": {
+                "neck": float(pre.p), "conf_close": float(pre.ltp),
+                "tier": "WATCH", "grade": "WATCH", "score": None,
+            },
+            "neckline": float(pre.p),
             "breakout_ts_ist": None, "feed": FEED_LABEL,
             "ask": None, "bid": None,
             "watch_only": True, "note": "WATCH_ONLY",
         })
-        logger.info("W/M alert PRE-FORMING %s %s %s %s · neckline %.2f · B1 %s",
-                    sym, tf, pre.kind, b1_iso, pre.p, b1_iso)
-        return 1
+        if accepted:
+            with self._alert_lock:
+                self._seen.add(key)
+                self._last_pre_ts[sym] = alert_dt
+                qc.save_seen(self._seen, self._seen_path)
+            logger.info("W/M alert PRE-FORMING %s %s %s %s · neckline %.2f · B1 %s",
+                        sym, tf, pre.kind, b1_iso, pre.p, b1_iso)
+            return 1
+        return 0
 
     def _handle_forming(
         self, sym: str, forming: dict[str, Any], ltp: float,
@@ -1279,6 +1451,9 @@ class WmWsEngine:
         feed: str = FEED_LABEL,
         tf: str = TF,
     ) -> int:
+        if (not _completed_bar_time_ok(target_ts, tf)
+                or not _bar_close_causal(target_ts, tick_dt, tf)):
+            return 0
         try:
             recs = self._detect(frame, timeframe=tf)
         except Exception as exc:
@@ -1289,7 +1464,7 @@ class WmWsEngine:
         for r in recs:
             if _ist_minute(r.t_breakout) != target_ts:
                 continue
-            if not qualifies_structure(r) or not vg_time_ok(target_ts):
+            if not qualifies_structure(r):
                 continue
             self._active[sym] = ActiveStructure(
                 symbol=sym, kind=r.kind, grade=tier(r),
@@ -1309,6 +1484,8 @@ class WmWsEngine:
     ) -> int:
         """Commit a rolled-over 1m bar and detect completed W/M structures."""
         bar_ts = _ist_minute(bar["ts"])
+        if not _bar_close_causal(bar_ts, tick_dt, "1m"):
+            return 0
         frame = self._frames.get(sym)
         if frame is not None and not frame.empty and frame.index[-1] >= bar_ts:
             return 0
@@ -1343,12 +1520,14 @@ class WmWsEngine:
                 )
         return emitted
 
-    def _htf_forming(self, sym: str, tf: str, ltp: float) -> pd.DataFrame | None:
+    def _htf_forming(
+        self, sym: str, tf: str, ltp: float, *, as_of: datetime | None = None
+    ) -> pd.DataFrame | None:
         """Causal forming higher-TF frame: completed bars + live provisional bucket."""
         frame1 = self._frames.get(sym)
         if frame1 is None or frame1.empty:
             return None
-        bucket = _bucket_start(datetime.now(IST), tf)
+        bucket = _bucket_start(as_of if as_of is not None else self._exchange_now(), tf)
         part = frame1[frame1.index >= bucket]
         if part.empty:
             return None
@@ -1365,17 +1544,29 @@ class WmWsEngine:
         return pd.concat([base, row]) if base is not None and not base.empty else row
 
     def process_tick(self, tick: dict[str, Any]) -> int:
-        sym = str(tick.get("symbol") or "").upper()
-        ltp = _num(tick.get("ltp"))
-        if sym not in SYMBOLS or ltp is None or ltp <= 0:
-            return 0
-        tick_dt = datetime.now(IST)
-        self.ticks += 1
-        self._last_ltp[sym] = ltp
+        sym = str(tick.get("symbol") or "").upper() if isinstance(tick, dict) else ""
         try:
-            closed = self._aggregator.update(tick)
+            normalized = normalize_ticks(tick)
+            if len(normalized) != 1:
+                return 0
+            tick_norm = normalized[0]
+            sym = str(tick_norm["symbol"]).upper()
+            ltp = _num(tick_norm.get("ltp"))
+            if sym not in SYMBOLS or ltp is None or ltp <= 0:
+                return 0
+            dt = tick_norm.get("dt")
+            if dt is None or pd.isna(dt):
+                return 0
+            stamp = pd.Timestamp(dt)
+            stamp = stamp.tz_localize(IST) if stamp.tz is None else stamp.tz_convert(IST)
+            tick_dt = stamp.to_pydatetime()
+            if not self._tick_admissible(tick_dt):
+                return 0
+            self.ticks += 1
+            self._last_ltp[sym] = ltp
+            closed = self._aggregator.update(tick_norm)
             emitted = 0
-            if closed is not None:
+            if closed is not None and _bar_close_causal(closed["ts"], tick_dt, "1m"):
                 emitted = max(
                     self._handle_completed(sym, closed, tick_dt=tick_dt),
                     self._sync_higher_tfs(sym, ltp, tick_dt),
@@ -1385,7 +1576,7 @@ class WmWsEngine:
                     frame = self._frames.get(sym)
                     forming = self._aggregator.forming_1m(sym)
                 else:
-                    frame = self._htf_forming(sym, tf, ltp)
+                    frame = self._htf_forming(sym, tf, ltp, as_of=tick_dt)
                     forming = None if frame is None else {
                         "ts": frame.index[-1],
                         "open": float(frame["open"].iloc[-1]),
@@ -1406,7 +1597,8 @@ class WmWsEngine:
 
     def poll_rest(self, *, seed: bool = False) -> int:
         """REST fallback polling (60 s) for newly completed 1m bars."""
-        now_min = _ist_minute(datetime.now(IST))
+        poll_dt = self._exchange_now()
+        now_min = _ist_minute(poll_dt)
         emitted = 0
         for sym in SYMBOLS:
             try:
@@ -1432,13 +1624,13 @@ class WmWsEngine:
             self._frames[sym] = completed
             self._seed_active(sym, completed, tf="1m")
             emitted += self._sync_higher_tfs(sym, float(completed["close"].iloc[-1]),
-                                             datetime.now(IST))
+                                             poll_dt.to_pydatetime())
             for ts in new_ts:
                 sub = completed.loc[:ts]
                 ltp = float(sub["close"].iloc[-1])
                 emitted += self._emit_confirmed(
                     sym, sub, ts, ltp, force_chain=True,
-                    tick_dt=datetime.now(IST), feed=REST_LABEL,
+                    tick_dt=poll_dt.to_pydatetime(), feed=REST_LABEL,
                 )
             if not self._active.get(sym):
                 logger.debug("REST fallback %s: no qualifying active structure (source=%s)", sym, src)

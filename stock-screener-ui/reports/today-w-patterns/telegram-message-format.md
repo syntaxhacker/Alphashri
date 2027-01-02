@@ -17,18 +17,17 @@ Markdown `caption` (≤1024 chars, v3 captions are ≤400). Never logs token, ch
 {DAY MON YYYY} · {H:MM AM/PM} IST
 
 *{CE|PE} {STRIKE}* × {LOT}
-ENTRY *{FILL}*   STOP {STOP}   TGT {RUNNER}
-REAL ₹{ASK} / ₹{BID}  ·  proxy ₹{REALIZED_PNL_RS}
+ENTRY *{FILL}*   STOP {STOP}   TGT {TARGET}
+REAL ₹{ASK} / ₹{BID}
 ────────────────────
 _Advisory · no orders_
 ```
 
 - Header pill `` `{QUALITY_TIER} {SCORE}` `` is appended only when a quality score exists on the signal.
 - IST date-time comes from `t_breakout`, formatted human-readable with explicit `IST`; no feed-source clutter.
-- `ENTRY` is bold; `STOP` and `TGT` (`runner`, 1.5R) are plain on one line with 3-space gaps.
+- `ENTRY` is bold; `STOP` and `TGT` (the full-size 1:2 target) are plain on one line with 3-space gaps.
 - Premium line: `REAL ₹{ask} / ₹{bid}` when `premium.entry` has real ask/bid; otherwise
-  `REAL PREMIUM UNAVAILABLE`. The `  ·  proxy ₹...` suffix appears **only** when real premium
-  **and** `realized_pnl_rs` both exist — the distinction is explicit without an essay.
+  `REAL PREMIUM UNAVAILABLE`. Proxy P&L is never appended to the real-premium line.
 - Thin divider `────────────────────` (20 box-drawing chars) + italic `_Advisory · no orders_` footer.
 - Cap: **≤400 characters**; plain single-line Markdown-safe fallback only if exceeded.
 - No Δ/IV/OI/S/R/expiry in the alert; those stay in the dashboard/report.
@@ -41,8 +40,8 @@ _Advisory · no orders_
 30 Dec 2026 · 3:10 PM IST
 
 *CE 25000* × 65
-ENTRY *25047.30*   STOP 25037.10   TGT 25077.90
-REAL ₹145.20 / ₹144.35  ·  proxy ₹+919
+ENTRY *25047.30*   STOP 25037.10   TGT 25067.70
+REAL ₹145.20 / ₹144.35
 ────────────────────
 _Advisory · no orders_
 ```
@@ -86,18 +85,20 @@ Markdown in dynamic fields cannot break formatting; the fallback has zero unesca
   `time`, `decision_idx`, `decision_ts`, `quality`, `structural`, `outcomes`, `gates`, `rejection`;
   `frame` is an OHLC DataFrame with a tz-aware DatetimeIndex.
 - Image: dark Dhan-like candles (`#0b0e14` bg, `#2c313b` grid, green/red bodies) with causal bars
-  (≤ `decision_idx`, plus ≤6 bars of marked forward context when available), ~48-bar compact view,
-  and human-readable **IST on every x-axis tick and in the chart title for all symbols (US and
-  India)**, with ET as a secondary reference in the subtitle (no raw ISO in user-facing text).
-- Compact W/M geometry: within the last 40 causal bars, pick the most recent pair of local swing
+  through `decision_idx` plus marked forward context. Compact formations and the non-compact
+  100-bar lookback include 40 extra bars of context per side where history permits. Every x-axis
+  tick and the chart title use human-readable **IST for all symbols (US and India)**, with ET as a
+  secondary reference in the subtitle (no raw ISO in user-facing text).
+- Compact W/M geometry: within the last 100 causal bars, pick the most recent pair of local swing
   highs (`M`) or lows (`W`) spanning ≤24 bars with `|B1 − B2| ≤ 0.30 × depth` and a genuine
   opposite local pivot `P` (neck) between them; `L` is a local lead-in ≤8 bars before `B1`, `R` is
   the decision/breakout bar. Only compact shapes get the yellow `L → B1 → P → B2 → R` polyline and
   `L`/`B1`/`P · NECK`/`B2`/`R` labels, offset away from each other and kept left of the reserved
-  right-hand level column (`NECKLINE`/`ENTRY`/`STOP`/`0.5R`/`TGT` from `outcomes`).
+  right-hand level column. Only `outcomes['100%@1.0R (1:2)']` supplies the three current
+  `ENTRY`/`STOP`/`TGT` labels; legacy-only and unrecognised outcome keys are not rendered.
 - If no compact pair passes, **never draw a stretched sloping W/M line**: badge reads
   `SWING STRUCTURE (non-compact)` and only subtle dotted `SH`/`SL` swing-reference levels plus
-  `outcomes` levels are shown.
+  canonical 1:2 `outcomes` levels are shown.
 - Badge: `FORMING` (amber) when the compact structure is visible but breakout is not confirmed;
   `CONFIRMED` (green) when the close is through the compact neckline (`quality.conf_close` /
   `decision_idx` close). Optional `row['badge_override']` (e.g. `'PRE-FORMING'` for the WS

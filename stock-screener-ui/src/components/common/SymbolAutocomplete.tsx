@@ -121,10 +121,23 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
   // so the listbox gets its own stable one.
   const listboxId = `symbol-autocomplete-listbox-${createUniqueId()}`;
   let timer: number | undefined;
+  let generation = 0;
+  let disposed = false;
   let rootEl: HTMLDivElement | undefined;
   let listEl: HTMLDivElement | undefined;
 
-  onCleanup(() => window.clearTimeout(timer));
+  const invalidatePending = () => {
+    generation += 1;
+    window.clearTimeout(timer);
+    timer = undefined;
+  };
+  const requestIsCurrent = (requestGeneration: number, q: string) =>
+    !disposed && requestGeneration === generation && input().trim() === q;
+
+  onCleanup(() => {
+    disposed = true;
+    invalidatePending();
+  });
 
   /** The `<input>` itself, not the wrapper: the label sits above it. */
   const fieldEl = (): HTMLElement | undefined => rootEl?.querySelector("input") ?? rootEl;
@@ -132,19 +145,25 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
   // Converge to an external value change (param load / form reset) without
   // clobbering text the user is actively typing (the prop only changes on commit).
   createEffect(() => {
-    setInput(props.value ?? "");
+    const value = props.value ?? "";
+    invalidatePending();
+    setInput(value);
+    setResults([]);
+    setHighlightedIndex(-1);
+    setOpen(false);
   });
 
   const handleInput = (v: string, reason?: string) => {
     // The local Autocomplete fires reason "reset"/"blur" with "" when async options resolve or the
     // field blurs; those are not user edits and must not wipe the typed text.
     if (reason === "reset" || reason === "blur") return;
+    invalidatePending();
+    const requestGeneration = generation;
     setInput(v);
     // A new query reshapes the list; a highlight from the old one would point
     // past its end (or at the wrong row) once results land.
     setHighlightedIndex(-1);
     setOpen(true);
-    window.clearTimeout(timer);
     const q = v.trim();
     if (!q) {
       setResults([]);
@@ -152,15 +171,18 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
       return;
     }
     timer = window.setTimeout(() => {
+      if (!requestIsCurrent(requestGeneration, q)) return;
       const request = fnoOnly()
         ? searchSymbols(q, 10, true)
         : searchSymbols(q, 10);
       request
         .then((r) => {
+          if (!requestIsCurrent(requestGeneration, q)) return;
           setResults(r);
           setOpen(r.length > 0);
         })
         .catch(() => {
+          if (!requestIsCurrent(requestGeneration, q)) return;
           setResults([]);
           setOpen(false);
         });
@@ -183,6 +205,7 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
     if (q) {
       for (const result of results()) {
         const key = result.symbol.toUpperCase();
+        if (!key.includes(q)) continue;
         if (seen.has(key)) continue;
         seen.add(key);
         merged.push(result);
@@ -193,6 +216,7 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
   });
 
   const handleSelect = (option: Option) => {
+    invalidatePending();
     setInput(labelOf(option));
     setHighlightedIndex(-1);
     setOpen(false);
@@ -238,6 +262,7 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
   // With no list showing, Enter keeps its legacy typed-text commit.
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
+      invalidatePending();
       setOpen(false);
       return;
     }
@@ -245,6 +270,7 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
       if ((e.key === "ArrowDown" || e.key === "ArrowUp") && options().length > 0) setOpen(true);
       if (e.key === "Enter") {
         e.preventDefault();
+        invalidatePending();
         props.onChange(input());
         setOpen(false);
       }
@@ -324,7 +350,10 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node | null;
       if (!target) return;
-      if (open() && !root?.contains(target) && !listEl?.contains(target)) setOpen(false);
+      if (open() && !root?.contains(target) && !listEl?.contains(target)) {
+        invalidatePending();
+        setOpen(false);
+      }
     };
     document.addEventListener("mousedown", handleOutside);
     onCleanup(() => document.removeEventListener("mousedown", handleOutside));
@@ -397,7 +426,10 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
         onChange={(v) => handleInput(v)}
         onKeyDown={handleKeyDown}
         onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onBlur={() => setTimeout(() => {
+          invalidatePending();
+          setOpen(false);
+        }, 150)}
         label={compact() ? undefined : label()}
         // Compact hides the <label>, so the placeholder text becomes the name
         // (label-in-name); a visible label already names the field.

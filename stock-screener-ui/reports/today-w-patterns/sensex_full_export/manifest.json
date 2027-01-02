@@ -1,0 +1,34 @@
+{
+ "symbol": "SENSEX",
+ "generated_ist": "01 Jan 2027, 3:29 PM IST",
+ "counts": {
+  "1m_candles": 1912,
+  "chain_quotes": 320,
+  "option_ohlc_series": 10,
+  "option_ohlc_points": 7238,
+  "signals": 30,
+  "telegram_alerts": 38
+ },
+ "files": {
+  "sensex_1m_candles.json": {
+   "bytes": 178975,
+   "sha256": "41d4e1096d90fc2f8d200094dc3f48a02cace686d9f11f44865273fe00bfdadb"
+  },
+  "sensex_option_chain.json": {
+   "bytes": 85284,
+   "sha256": "42c7de39580b68eb70c0587b9a47d43771671630599a1c72ce7edea818583e05"
+  },
+  "sensex_option_ohlc.json": {
+   "bytes": 1127646,
+   "sha256": "78f553f873447faa45886fee582da7b4b9df09b8934b13d82c55cc12d7f635eb"
+  },
+  "sensex_signals.json": {
+   "bytes": 54585,
+   "sha256": "78aba92afa5ed31bdb2de93c05361de8c688406716b88c4ca6abc711f1e58ffa"
+  },
+  "sensex_telegram_alerts.jsonl": {
+   "bytes": 18071,
+   "sha256": "007c27259240e50ebf77c084f004d18710bf69cd74ac437037ec035bd4b2276f"
+  }
+ }
+}

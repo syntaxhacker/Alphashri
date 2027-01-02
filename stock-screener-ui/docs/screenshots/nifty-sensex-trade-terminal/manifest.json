@@ -1,0 +1,357 @@
+{
+  "feature": "nifty-sensex-trade-terminal",
+  "route": "/today-w-patterns/nifty-sensex-tomorrow.html",
+  "head": "7512a2a667fc13ce4894c5ed85d56f6b5bb81aba",
+  "sourceHead": "e6725449a98c35486d321ca89b5f9a74f60c19f0",
+  "viewports": [
+    1600
+  ],
+  "viewport": {
+    "width": 1600,
+    "height": 1000,
+    "fullPage": false,
+    "deviceScaleFactor": 1,
+    "theme": "night/dark",
+    "browser": "Chromium headless",
+    "locale": "en-IN",
+    "timezone": "Asia/Kolkata"
+  },
+  "captureSource": {
+    "integrationOnly": true,
+    "freshCapturesCreated": false,
+    "root": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade",
+    "readBackManifest": "browser-screenshots.json",
+    "readBackReport": "screenshot-readback.md",
+    "machineVerification": "evidence-analysis.json",
+    "selection": "The exact 17 primary PNGs from the independent regrade were copied byte-for-byte and prefixed with nifty-sensex-trade-terminal-; no image was recaptured, edited, optimized, or regenerated.",
+    "dataMode": "Existing frozen local JSON offline render; as-of 02 Jan 2027, 2:55 AM IST",
+    "liveMonitorRun": false,
+    "liveMarketFetch": false,
+    "externalRequests": 0
+  },
+  "provenance": {
+    "generator": {
+      "path": "/workspaces/codespaces-react/Alphashri/stock-screener-ui/reports/today-w-patterns/live_nifty_sensex.py",
+      "sha256": "fc4c1a942021ee055c7cb9f797d84719f7e43c6493cea22df817e1baffdf94fe"
+    },
+    "approvedHtml": {
+      "path": "/workspaces/codespaces-react/Alphashri/stock-screener-ui/reports/today-w-patterns/nifty-sensex-tomorrow.html",
+      "url": "http://127.0.0.1:8080/today-w-patterns/nifty-sensex-tomorrow.html",
+      "sha256": "8c65c9c6e4748a840b6ae9496351f89da02dc9fb55de621620ec65c4e1fa53a9"
+    },
+    "sourceUiCommit": "e6725449a98c35486d321ca89b5f9a74f60c19f0",
+    "currentPreEvidenceHead": "7512a2a667fc13ce4894c5ed85d56f6b5bb81aba",
+    "laterCommit": {
+      "sha": "7512a2a667fc13ce4894c5ed85d56f6b5bb81aba",
+      "scope": "test-only chart-link fixture mtime determinism fix",
+      "changedPaths": [
+        "stock-screener-ui/tests/test_live_nifty_sensex_premium.py"
+      ],
+      "pixelChange": false,
+      "generatorAndHtmlUnchanged": true
+    },
+    "verdictTest": {
+      "path": "/workspaces/codespaces-react/Alphashri/stock-screener-ui/tests/test_live_nifty_sensex_premium.py",
+      "sha256": "d14b61d906159aa69f4d2f106b6b8e9f1c1006a9890beed3bf1a9dd543dbc08a"
+    },
+    "currentTest": {
+      "path": "/workspaces/codespaces-react/Alphashri/stock-screener-ui/tests/test_live_nifty_sensex_premium.py",
+      "sha256": "66bc2ad5f6971f005592b5647b6ea8d63085be1307285d4693700f614259dcd0",
+      "note": "Current test-only fix file hash; this 64-character value is a SHA-256 file hash, not a commit SHA."
+    }
+  },
+  "independentVerifier": {
+    "session": "nifty-final-verifier/regrade",
+    "independence": "Independent read-only regrade verifier; authored none of the changed files.",
+    "verdict": "A+",
+    "ship": "YES",
+    "reportPath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/VERIFICATION_REPORT.md",
+    "reportSha256": "73be96c8c8f73fa5047174a4572215cd8e50fda55b2fd506f671350e70523ac8",
+    "reviewedPngCount": 17,
+    "browserAssertionsPassed": 233,
+    "browserAssertionsTotal": 233,
+    "pytestPassed": 68,
+    "pytestTotal": 68,
+    "defectCount": 0
+  },
+  "mainApprover": {
+    "decision": "ACCEPTED A+",
+    "role": "main agent",
+    "recordedIn": "/workspaces/test-rag/.agent-artifacts/final-publication-review/pr-body-final-7512.md",
+    "independentReportPath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/VERIFICATION_REPORT.md",
+    "independentReportSha256": "73be96c8c8f73fa5047174a4572215cd8e50fda55b2fd506f671350e70523ac8"
+  },
+  "evidenceDeviation": {
+    "userDecision": "just skip the before and after images for now",
+    "compliance": "Before/after image pairs were skipped per explicit user approval; the approved after images are retained. This is a user-approved deviation from the repository before/after rule.",
+    "beforeAfterImagePairsSkipped": true,
+    "beforeWorktreeCreated": false,
+    "beforeCapturesCreated": false,
+    "afterImagesRetained": true
+  },
+  "coverage": {
+    "trackedPngCount": 17,
+    "canonicalStateCount": 17,
+    "uniqueSha256Count": 17,
+    "totalBytes": 4513086,
+    "nonMockStateCount": 12,
+    "mockStateCount": 5,
+    "archiveStateCount": 4,
+    "allDimensions1600x1000": true,
+    "allUnder500000Bytes": true,
+    "allSourceBytesPreserved": true
+  },
+  "mocks": [
+    {
+      "state": "loading-market",
+      "kind": "Delayed local NIFTY JSON response",
+      "writes": false,
+      "recoveryVerified": true
+    },
+    {
+      "state": "error-market",
+      "kind": "Malformed HTTP-200 NIFTY JSON",
+      "writes": false
+    },
+    {
+      "state": "error-option",
+      "kind": "Malformed HTTP-200 option-quote JSON",
+      "writes": false
+    },
+    {
+      "state": "error-archive",
+      "kind": "Malformed HTTP-200 history-index JSON",
+      "writes": false
+    },
+    {
+      "state": "missing-premium",
+      "kind": "Real archived NIFTY row with only its premium object removed in memory",
+      "key": "NIFTY|1m|W|2027-01-01T14:44:00+05:30",
+      "writes": false,
+      "dummySymbolIntroduced": false,
+      "replacementPremiumFabricated": false
+    }
+  ],
+  "limitations": [
+    "This is evidence integration of existing independently approved captures only; no fresh captures, live monitor, live market fetch, Telegram alert, database write, or server action was performed.",
+    "Not all rows or columns fit in one viewport. Initially 29 of 61 rows intersect and 28 are fully visible; 12 of 17 columns intersect and 11 are fully visible. Maximum two-dimensional scrolling exposed the final SENSEX row and rightmost V3 LTP ₹ column in scrolled-bottom-right.",
+    "The filtered capture fits all 22 filtered rows vertically but still requires horizontal scrolling to reach all 17 columns.",
+    "Loading, error, and missing-premium fixtures use delayed responses, malformed HTTP-200 bodies, or in-memory premium removal. No real HTTP-500 or network failure was injected; zero observed request/HTTP errors does not prove those untested paths.",
+    "Archive captures use the existing frozen local archive data. Archive raw-entry fallback is unmodified; error-archive is an explicitly mocked malformed history-index response with an honest empty-archive fallback.",
+    "The telegram-watch PNG is a later draw showing 25252.20; the separately measured D5 frame showed 25275.50. Both were independently verified clean and are not claimed to be identical frames.",
+    "Verification scope is one Chromium engine at 1600×1000 in night/dark theme; no mobile/390, light-theme, other-browser, or comprehensive accessibility audit was added."
+  ],
+  "sha256": {
+    "nifty-sensex-trade-terminal-initial-1600.png": "06fb5f6b443491f4fc94b032c63a6176788831f94d1e4659f97d450082a880f9",
+    "nifty-sensex-trade-terminal-filtered-1600.png": "9883f9ec2ce4163727b07a3b071c2a0adb836f9dbcd6ed1e96b92ad9a3ef3ff6",
+    "nifty-sensex-trade-terminal-empty-filter-1600.png": "c839db483273f92f0ca39315b4a6a73a4bb586d00ebc529728f170d661955012",
+    "nifty-sensex-trade-terminal-scrolled-bottom-right-1600.png": "02857d119485196c2836670945dfa63f03ff868715434d2e44887a5651fba57b",
+    "nifty-sensex-trade-terminal-selected-1600.png": "1530f714b395566ab1540e51bac043f44fae88ab4c29d209698b8b05209038c1",
+    "nifty-sensex-trade-terminal-keyboard-enter-1600.png": "397168066bd84835e472237d8db796f1330365c54c80623f9015d828d82b3ba5",
+    "nifty-sensex-trade-terminal-keyboard-space-1600.png": "354a3812244d9372d4dfed4d52e94e4455a838449de4c3bf7ec0947e2e07e07e",
+    "nifty-sensex-trade-terminal-telegram-1600.png": "fe10dee362a441c75e1728fff0cce59cb386ebeb58ded1f12aea7609a8c120ba",
+    "nifty-sensex-trade-terminal-telegram-watch-1600.png": "8ef236f023614fec3163a2e7ec5ff55cb3912b3c37ea8088f642b03e528a871d",
+    "nifty-sensex-trade-terminal-archive-telegram-1600.png": "0ccef029ea9cb8132966e9ae376f545fa130640cd9af6ee44d23b53a0bc65708",
+    "nifty-sensex-trade-terminal-archive-raw-entry-1600.png": "db6a96b169c9648fb698f3e12f000b7dc3e935bd5d06385c82bbd36b760543b7",
+    "nifty-sensex-trade-terminal-archive-empty-1600.png": "38bc9bb3440cefc16c31a915b05d1e49480ff980795672f5b401ccde61154c13",
+    "nifty-sensex-trade-terminal-loading-market-1600.png": "3a6e07723eb2b749c09b5f9d276f69372eca81262ae8ecf83ec54822522cc85b",
+    "nifty-sensex-trade-terminal-error-market-1600.png": "c328fca55d16838cdf0bae601f947e13a9d00b790ca1f7f37ee3b3dde168181c",
+    "nifty-sensex-trade-terminal-error-option-1600.png": "2c647f1b79e0d10ec7cff7307fadf1f1cc48fef2d1a348c9966c4a34a7399539",
+    "nifty-sensex-trade-terminal-error-archive-1600.png": "bdb18c80ca5929ef21c2a7a8562000e36167515e434a080b0db3bbf81ce54b35",
+    "nifty-sensex-trade-terminal-missing-premium-1600.png": "9b945a2a9271c3e7cd81da25cdcc9c05d0601e74b22388cc524ccc9ca470d42c"
+  },
+  "states": [
+    {
+      "id": "initial",
+      "files": {
+        "1600": "nifty-sensex-trade-terminal-initial-1600.png"
+      },
+      "covers": "Initial frozen-data terminal with both charts and the 61-row/17-column ledger visible together and two-dimensional scrolling required.",
+      "sourceCapturePath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/initial-1600.png",
+      "sourceSha256": "06fb5f6b443491f4fc94b032c63a6176788831f94d1e4659f97d450082a880f9",
+      "bytes": 313606,
+      "mock": false
+    },
+    {
+      "id": "filtered",
+      "files": {
+        "1600": "nifty-sensex-trade-terminal-filtered-1600.png"
+      },
+      "covers": "TF 1m / NIFTY / CLOSED filter shows all 22 filtered rows and 22 priced in totals; horizontal scrolling remains necessary for all 17 columns.",
+      "sourceCapturePath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/filtered-1600.png",
+      "sourceSha256": "9883f9ec2ce4163727b07a3b071c2a0adb836f9dbcd6ed1e96b92ad9a3ef3ff6",
+      "bytes": 253904,
+      "mock": false
+    },
+    {
+      "id": "empty-filter",
+      "files": {
+        "1600": "nifty-sensex-trade-terminal-empty-filter-1600.png"
+      },
+      "covers": "Empty filter explicitly shows no matching rows, 0 of 61 trades, zero totals, and n/a cells.",
+      "sourceCapturePath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/empty-filter-1600.png",
+      "sourceSha256": "c839db483273f92f0ca39315b4a6a73a4bb586d00ebc529728f170d661955012",
+      "bytes": 93853,
+      "mock": false
+    },
+    {
+      "id": "scrolled-bottom-right",
+      "files": {
+        "1600": "nifty-sensex-trade-terminal-scrolled-bottom-right-1600.png"
+      },
+      "covers": "Maximum bottom-right ledger scroll exposes the final SENSEX row and rightmost V3 LTP ₹ header/cells while both charts remain beside the ledger.",
+      "sourceCapturePath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/scrolled-bottom-right-1600.png",
+      "sourceSha256": "02857d119485196c2836670945dfa63f03ff868715434d2e44887a5651fba57b",
+      "bytes": 309236,
+      "mock": false
+    },
+    {
+      "id": "selected",
+      "files": {
+        "1600": "nifty-sensex-trade-terminal-selected-1600.png"
+      },
+      "covers": "Mouse-selected NIFTY row shows real bid/ask, both charts, direct markers, and non-overlapping panes.",
+      "sourceCapturePath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/selected-1600.png",
+      "sourceSha256": "1530f714b395566ab1540e51bac043f44fae88ab4c29d209698b8b05209038c1",
+      "bytes": 341690,
+      "mock": false
+    },
+    {
+      "id": "keyboard-enter",
+      "files": {
+        "1600": "nifty-sensex-trade-terminal-keyboard-enter-1600.png"
+      },
+      "covers": "Enter-selected SENSEX row verifies keyboard selection and clean underlying/option labels for D1/D2.",
+      "sourceCapturePath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/keyboard-enter-1600.png",
+      "sourceSha256": "397168066bd84835e472237d8db796f1330365c54c80623f9015d828d82b3ba5",
+      "bytes": 339107,
+      "mock": false
+    },
+    {
+      "id": "keyboard-space",
+      "files": {
+        "1600": "nifty-sensex-trade-terminal-keyboard-space-1600.png"
+      },
+      "covers": "Space-selected NIFTY row verifies keyboard selection and the clean underlying last-value label for D3.",
+      "sourceCapturePath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/keyboard-space-1600.png",
+      "sourceSha256": "354a3812244d9372d4dfed4d52e94e4455a838449de4c3bf7ec0947e2e07e07e",
+      "bytes": 334009,
+      "mock": false
+    },
+    {
+      "id": "telegram",
+      "files": {
+        "1600": "nifty-sensex-trade-terminal-telegram-1600.png"
+      },
+      "covers": "Telegram view shows the trade ledger and clean underlying chart labeling for D4.",
+      "sourceCapturePath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/telegram-1600.png",
+      "sourceSha256": "fe10dee362a441c75e1728fff0cce59cb386ebeb58ded1f12aea7609a8c120ba",
+      "bytes": 269990,
+      "mock": false
+    },
+    {
+      "id": "telegram-watch",
+      "files": {
+        "1600": "nifty-sensex-trade-terminal-telegram-watch-1600.png"
+      },
+      "covers": "Telegram WATCH state explicitly says WATCH ONLY, no option position, and premium not applicable; D5 is clean in the later PNG draw.",
+      "sourceCapturePath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/telegram-watch-1600.png",
+      "sourceSha256": "8ef236f023614fec3163a2e7ec5ff55cb3912b3c37ea8088f642b03e528a871d",
+      "bytes": 277602,
+      "mock": false
+    },
+    {
+      "id": "archive-telegram",
+      "files": {
+        "1600": "nifty-sensex-trade-terminal-archive-telegram-1600.png"
+      },
+      "covers": "Archived Telegram view uses frozen local archive data, shows 57 rows with explicit archive labeling, and verifies clean D6 chart labels.",
+      "sourceCapturePath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/archive-telegram-1600.png",
+      "sourceSha256": "0ccef029ea9cb8132966e9ae376f545fa130640cd9af6ee44d23b53a0bc65708",
+      "bytes": 283154,
+      "mock": false
+    },
+    {
+      "id": "archive-raw-entry",
+      "files": {
+        "1600": "nifty-sensex-trade-terminal-archive-raw-entry-1600.png"
+      },
+      "covers": "Unmodified archived NIFTY row retains raw entry=25263.55 and spot=null with rendered/model fallback 25263.55.",
+      "sourceCapturePath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/archive-raw-entry-1600.png",
+      "sourceSha256": "db6a96b169c9648fb698f3e12f000b7dc3e935bd5d06385c82bbd36b760543b7",
+      "bytes": 290172,
+      "mock": false
+    },
+    {
+      "id": "archive-empty",
+      "files": {
+        "1600": "nifty-sensex-trade-terminal-archive-empty-1600.png"
+      },
+      "covers": "Empty archive for 2027-01-02 explicitly shows no archived trades, market candles, or option candles, with zero/n/a totals.",
+      "sourceCapturePath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/archive-empty-1600.png",
+      "sourceSha256": "38bc9bb3440cefc16c31a915b05d1e49480ff980795672f5b401ccde61154c13",
+      "bytes": 77196,
+      "mock": false
+    },
+    {
+      "id": "loading-market",
+      "files": {
+        "1600": "nifty-sensex-trade-terminal-loading-market-1600.png"
+      },
+      "covers": "Mocked delayed local NIFTY JSON response shows Loading NIFTY 5m candles while the ledger remains usable; recovery was verified.",
+      "sourceCapturePath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/loading-market-1600.png",
+      "sourceSha256": "3a6e07723eb2b749c09b5f9d276f69372eca81262ae8ecf83ec54822522cc85b",
+      "bytes": 300325,
+      "mock": true,
+      "mockDetails": "Delayed local NIFTY JSON response; no data writes."
+    },
+    {
+      "id": "error-market",
+      "files": {
+        "1600": "nifty-sensex-trade-terminal-error-market-1600.png"
+      },
+      "covers": "Mocked malformed HTTP-200 NIFTY JSON shows Market candle feed unavailable without presenting stale candles as fresh.",
+      "sourceCapturePath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/error-market-1600.png",
+      "sourceSha256": "c328fca55d16838cdf0bae601f947e13a9d00b790ca1f7f37ee3b3dde168181c",
+      "bytes": 301717,
+      "mock": true,
+      "mockDetails": "Malformed HTTP-200 NIFTY JSON; no real network/HTTP-500 failure and no data writes."
+    },
+    {
+      "id": "error-option",
+      "files": {
+        "1600": "nifty-sensex-trade-terminal-error-option-1600.png"
+      },
+      "covers": "Mocked malformed HTTP-200 option-quote JSON keeps Option chart feed unavailable explicit and verifies clean D7 underlying labels.",
+      "sourceCapturePath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/error-option-1600.png",
+      "sourceSha256": "2c647f1b79e0d10ec7cff7307fadf1f1cc48fef2d1a348c9966c4a34a7399539",
+      "bytes": 323968,
+      "mock": true,
+      "mockDetails": "Malformed HTTP-200 option-quote JSON; no real network/HTTP-500 failure and no data writes."
+    },
+    {
+      "id": "error-archive",
+      "files": {
+        "1600": "nifty-sensex-trade-terminal-error-archive-1600.png"
+      },
+      "covers": "Mocked malformed HTTP-200 history-index JSON falls back to an explicit empty archive with no market/option candles and zero/n/a totals.",
+      "sourceCapturePath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/error-archive-1600.png",
+      "sourceSha256": "bdb18c80ca5929ef21c2a7a8562000e36167515e434a080b0db3bbf81ce54b35",
+      "bytes": 76465,
+      "mock": true,
+      "mockDetails": "Malformed HTTP-200 history-index JSON; no real network/HTTP-500 failure and no data writes."
+    },
+    {
+      "id": "missing-premium",
+      "files": {
+        "1600": "nifty-sensex-trade-terminal-missing-premium-1600.png"
+      },
+      "covers": "Mocked in-memory premium removal from a real archived NIFTY row keeps premium/option entry/exit unavailable and 60 priced / 61 rows honest; D8 is clean.",
+      "sourceCapturePath": "/workspaces/test-rag/.agent-artifacts/nifty-final-verifier/regrade/missing-premium-1600.png",
+      "sourceSha256": "9b945a2a9271c3e7cd81da25cdcc9c05d0601e74b22388cc524ccc9ca470d42c",
+      "bytes": 327092,
+      "mock": true,
+      "mockDetails": "Only the premium object was removed in memory; no dummy symbol, replacement premium, or data write."
+    }
+  ]
+}

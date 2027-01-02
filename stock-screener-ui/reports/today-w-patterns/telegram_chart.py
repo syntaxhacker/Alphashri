@@ -34,14 +34,14 @@ LINE = '#facc15'
 TEXT = '#e8e8e8'
 MUTED = '#9ba3af'
 FORWARD_CONTEXT = 6
-COMPACT_LOOKBACK = 40
+COMPACT_LOOKBACK = 100
 COMPACT_MAX_SPAN = 24
 COMPACT_SIM_TOL = 0.30
 SWING_RADIUS = 2
 MIN_PIVOT_GAP = 3
 IST = ZoneInfo('Asia/Kolkata')
 ET = ZoneInfo('America/New_York')
-OUTCOME_ORDER = ('50%@0.5R + 50%@1.5R', '0.5R/1.5R (full size)', '1:4')
+OUTCOME_ORDER = ('100%@1.0R (1:2)',)
 
 
 def _num(value: Any) -> float | None:
@@ -110,25 +110,13 @@ def _is_confirmed(row: dict, close_dec: float | None, kind: str, neck: float | N
 
 def _outcome_levels(row: dict) -> list[tuple[str, float, str, str]]:
     outcomes = row.get('outcomes') if isinstance(row.get('outcomes'), dict) else {}
-    selected = None
-    for mode in OUTCOME_ORDER:
-        candidate = outcomes.get(mode)
-        if isinstance(candidate, dict) and _num(candidate.get('entry')) is not None:
-            selected = candidate
-            break
-    if selected is None:
-        selected = next(
-            (v for v in outcomes.values()
-             if isinstance(v, dict) and _num(v.get('entry')) is not None),
-            None,
-        )
-    if selected is None:
+    selected = outcomes.get(OUTCOME_ORDER[0])
+    if not isinstance(selected, dict) or _num(selected.get('entry')) is None:
         return []
     specs = (
         ('ENTRY', 'entry', '#ffffff', '--'),
         ('STOP', 'stop', DOWN, '--'),
         ('TGT', 'target', UP, '-.'),
-        ('0.5R', 'partial_target', '#22d3ee', ':'),
     )
     return [(label, val, col, ls)
             for label, key, col, ls in specs
@@ -150,7 +138,7 @@ def _local_extrema(vals: np.ndarray, *, maxima: bool,
 def _compact_shape(
     row: dict, frame: pd.DataFrame, dec_idx: int, kind: str, neck: float | None
 ) -> dict | None:
-    """Most recent compact double-top (M) / double-bottom (W) within 40 causal bars.
+    """Most recent compact double-top (M) / double-bottom (W) within 100 causal bars.
 
     Returns None when no two similar outer pivots exist; callers must then avoid
     drawing a W/M polyline rather than stretching a multi-day sloping line.
@@ -241,7 +229,27 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
     import matplotlib.pyplot as plt
     from matplotlib.patches import Rectangle
 
-    dec_idx = max(0, min(int(row['decision_idx']), len(frame) - 1))
+    if frame.empty:
+        raise ValueError('cannot render a chart from an empty frame')
+    try:
+        dec_idx = int(row['decision_idx'])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise ValueError('invalid decision_idx') from None
+    if not 0 <= dec_idx < len(frame):
+        raise ValueError(f'decision_idx {dec_idx} outside {len(frame)}-bar frame')
+    decision_raw = row.get('decision_ts')
+    if decision_raw is not None and str(decision_raw).strip():
+        try:
+            expected = pd.Timestamp(decision_raw)
+            actual = pd.Timestamp(frame.index[dec_idx])
+            expected = (expected.tz_localize('UTC') if expected.tz is None
+                        else expected.tz_convert('UTC'))
+            actual = (actual.tz_localize('UTC') if actual.tz is None
+                      else actual.tz_convert('UTC'))
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError('invalid decision_ts') from None
+        if pd.isna(expected) or pd.isna(actual) or expected != actual:
+            raise ValueError('decision_ts does not match frame decision_idx')
     kind = 'M' if str(row.get('kind', 'W')).upper() == 'M' else 'W'
     q = row.get('quality') if isinstance(row.get('quality'), dict) else {}
     st = row.get('structural') if isinstance(row.get('structural'), dict) else {}
@@ -265,12 +273,12 @@ def render_chart(row: dict, frame: pd.DataFrame, out_path: Path) -> Path:
     badge_color = UP if (not override and shape and confirmed) else '#f59e0b'
 
     if shape is not None:
-        # Compact viewport: only the W/M formation plus 3 bars of context.
-        vis_lo = max(0, min(shape['l'], shape['b1']) - 3)
-        vis_hi = min(len(frame) - 1, max(dec_idx, shape['r']) + FORWARD_CONTEXT)
+        # W/M formation plus 40 extra bars of context on both sides.
+        vis_lo = max(0, min(shape['l'], shape['b1']) - 43)
+        vis_hi = min(len(frame) - 1, max(dec_idx, shape['r']) + FORWARD_CONTEXT + 40)
     else:
-        vis_lo = max(0, dec_idx - COMPACT_LOOKBACK - 8, dec_idx - COMPACT_LOOKBACK - 5)
-        vis_hi = min(len(frame) - 1, dec_idx + FORWARD_CONTEXT)
+        vis_lo = max(0, dec_idx - COMPACT_LOOKBACK - 40)
+        vis_hi = min(len(frame) - 1, dec_idx + FORWARD_CONTEXT + 40)
     vis = frame.iloc[vis_lo:vis_hi + 1]
     xs = np.arange(len(vis))
     o, h, l, c = (vis[k].to_numpy(float) for k in ('open', 'high', 'low', 'close'))

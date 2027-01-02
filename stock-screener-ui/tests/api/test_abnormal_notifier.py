@@ -26,9 +26,11 @@ from api.notifier.router import (  # noqa: E402
     _load_catalog_types,
     get_catalog as catalog_route,
 )
+from api.notifier import service as notifier_service  # noqa: E402
 from api.notifier.service import (  # noqa: E402
     InMemoryDetectorStateStore,
     _abnormal_tier0_candidates,
+    _session_state_expires_at,
     tick_snapshot_detectors,
 )
 
@@ -181,12 +183,28 @@ class TestAbnormalTier0Prefilter:
             assert cand["entity_id"] == cand["symbol"]
             assert cand["dedupe_key"] == f"abnormal_prefilter:{cand['symbol']}"
             assert not RECOMMENDATION_RE.search(str(cand))
-            assert store.get(cand["dedupe_key"]) is not None
+            # Session-state expiry is derived from the tick's logical NOW; a
+            # default wall-clock read would expire once CI passes NOW + 2 IST days.
+            assert store.get(cand["dedupe_key"], now=NOW) is not None
         # Existing emit/dedupe/breaker path untouched.
         assert summary["emitted"] == 0
         assert summary["candidates"] == 0
         assert summary["duplicates"] == 0
         assert summary["suppressed"] == 0
+
+    def test_prefilter_state_survives_wall_clock_past_synthetic_tick_expiry(
+        self, session, monkeypatch
+    ):
+        """CI shard-4: wall clock past the synthetic tick's session expiry must
+        not invalidate state asserted under the tick's own logical clock."""
+        real_now_ist = notifier_service._now_ist
+        after_expiry = _session_state_expires_at(NOW) + timedelta(hours=1)
+        monkeypatch.setattr(
+            notifier_service,
+            "_now_ist",
+            lambda now=None: after_expiry if now is None else real_now_ist(now),
+        )
+        TestAbnormalTier0Prefilter().test_gate_abs_change_threshold_is_inclusive(session)
 
     def test_dedupe_suppresses_repeats_and_rearms_on_change(self, session):
         store = InMemoryDetectorStateStore()

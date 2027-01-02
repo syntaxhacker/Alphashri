@@ -84,18 +84,19 @@ helpers and constants; it does not score or rank anything.
 prefix check re-runs both detectors on `frame[:decision+1]` and asserts identical records up to the
 decision bar. Next-bar-open outcomes deliberately use later bars as forward simulation only.
 
-**Executable outcomes (all three modes shown per row):** next-bar-open fill, stop-first (stop wins
-if both hit in the same bar), evaluated through the last available bar. Exact sizing is stated so
-these numbers cannot be confused with live-monitor P&L:
+**Executable outcome (`100%@1.0R (1:2)`):** next-bar-open fill, stop-first (stop wins if both
+levels hit in the same bar), evaluated through the last available bar. The single full-size bracket
+uses `dirn = +1` for W and `dirn = −1` for M:
 
-| Mode | Sizing | Stop | Exit(s) | Blended points |
-| --- | --- | --- | --- | --- |
-| `0.5R/1.5R (full size)` | 100% single unit | `entry ∓ 0.5 × depth` | `entry ± 1.5 × depth` | `1 × leg2` |
-| `50%@0.5R + 50%@1.5R` (live/bracket policy, mirrors `simulate_nifty_sensex.py:refined_partial_edges`) | 50% banked + 50% runner | `entry ∓ 0.5 × depth` on both legs | 50% banked at `entry ± 0.5 × depth`; runner to `entry ± 1.5 × depth` or stop | `0.5 × (leg1 + leg2)` — partial then stop = `0.00 pts`; stop before partial = `−0.5 × depth` |
-| `1:4` | 100% single unit | `entry ∓ 1 × ATR(14 at decision bar)` | `entry ± 4 × R` (= `4 × ATR`) | `1 × leg2` |
+- Risk distance is `0.5 × depth`; `STOP = entry − dirn × 0.5 × depth`.
+- The only target is `TGT 1R = entry + dirn × depth`, exactly twice the stop distance (1:2
+  reward/risk). A stop loses `0.5 × depth`; a target gains `depth`.
+- If neither level hits, the 60-min time exit is reported as `TIME EXIT 60m` at the last close once
+  the last bar is more than 60 minutes after the decision bar.
+- Points are `dirn × (exit − entry)` for the full size. There are no partial, runner, or blended legs.
 
-For US futures, the stated round-turn fee per contract is deducted once on the blended
-`0.5 + 0.5 = 1.0` contract in the partial mode; equities/indices carry 0 costs modelled.
+For US futures, the stated round-turn fee per contract is deducted once on the full-size contract;
+equities/indices carry 0 costs modelled.
 
 ## Support & resistance (`--sr`, on by default)
 
@@ -144,8 +145,8 @@ pattern.
 - Indian point outcomes never use a Δ0.70 proxy or an assumed ₹ premium. On qualifying Indian
   signals, real GET-only `/v2/option/chain` ask/bid/delta/IV/OI quotes are shown **informationally**
   (when available) with their real snapshot time; they never enter point P&L.
-- US futures P&L = real multiplier × points − stated round-turn fee per contract, deducted once on
-  the blended `0.5+0.5` contract in the partial mode; no invented slippage or option premium.
+- US futures P&L = real multiplier × full-size points − stated round-turn fee per contract,
+  deducted once; no invented slippage, option premium, partial fill, or runner accounting.
 - Every human-readable date-time carries an explicit IST/ET zone (e.g.
   `30 Dec 2026, 3:53 PM IST / 5:23 AM ET`).
 
@@ -184,9 +185,11 @@ release-time spread/liquidity risk only.
 - On qualifying **newly discovered** signals (`row_qualifies`: `QUALIFYING_QUALITY_TIERS =
   {"PLATINUM","GOLD"}` or `QUALIFYING_STRUCTURAL_GRADES = {"PLATINUM","GOLD","EDGE","APEX"}`,
   plus `edge_confluence`/`apex_confluence`, **and** causal `depth_atr >= 1.0` = depth ÷ ATR(14)
-  at decision; no verified ATR = no alert), `adapt_signal_for_alert` maps the row to the
-  single-source `live_nifty_sensex.format_signal_alert` dict and sends **one** Markdown-safe alert
-  via `trading.telegram_notifier.send_alert`. No second competing message format is maintained.
+  at decision; no verified ATR = no alert), `adapt_signal_for_alert` selects only
+  `100%@1.0R (1:2)` and maps its entry/stop/target to `spot`/`stop`/`target` (no partial or runner
+  keys) for the single-source `live_nifty_sensex.format_signal_alert` dict, then sends **one**
+  Markdown-safe alert via `trading.telegram_notifier.send_alert`. No second competing message format
+  is maintained.
 - **`STANDARD` is excluded from alerting** (31 Dec 2026 geometry audit, `standard-grade-audit.md`):
   on the 31 Dec India live book (`signals.json`, 40 signals, Δ0.70 ITM proxy after costs),
   `STANDARD` was 20/40 signals (50%), WR 20.0%, −88.52 pts, −₹2,090.1, PF 0.62 vs `PLATINUM`
@@ -210,6 +213,9 @@ release-time spread/liquidity risk only.
   `/workspaces/test-rag/.agent-artifacts/w-m-research/quick_check_chart_seen.json`. Empty
   credentials (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` blank or `TELEGRAM_ENABLED=false`) =
   safe no-op (`sent=0`); exceptions are logged by type only, never stringified.
+- **Chart context contract:** compact Telegram W/M charts show the formation/decision viewport plus
+  **40 extra bars of context per side**, clamped to available history. Right-side bars are visual /
+  forward-outcome context only; features, gates and S/R remain causal through the decision bar.
 - One-shot by default. `--loop SECONDS` is an explicit on-demand repeat interval; `--until` is an
   optional clock stop (`HH:MM IST` / `HH:MM ET` or a full human date-time). `--until` without
   `--loop` is rejected.
@@ -249,16 +255,17 @@ Source: `yfinance (Yahoo delayed ~10 min, non-real-time; CME futures)`, USD per 
   `S1 27924.92 (−162.33)`; nearest confirmed BULL FVG edges `28086.75 / 28087.50`
   (`−0.50 / +0.25`).
 
-Executable outcomes (next-bar-open entry **30 Dec 2026, 3:54 PM IST / 5:24 AM ET** at
-`28087.75`, stop-first, MNQ $2/pt − $2 round-turn fee):
+> **Superseded historical outcome notes:** the former three-mode result table and live/bracket
+> comparison used retired brackets and must not be quoted as current policy. The table below restates
+> only canonical levels and target-fill arithmetic; it does not assert a new historical exit time.
 
-| Mode | Stop | Target | Result | Exit | Points | Net USD/contract |
-| --- | ---: | ---: | --- | --- | ---: | ---: |
-| `0.5R/1.5R (full size)` (`0.5×10.75=5.375`, `1.5×10.75=16.125`) | 28082.38 | 28103.88 | `TARGET`, 30 Dec 2026, 4:00 PM IST / 5:30 AM ET | 28103.88 | +16.12 pts | **+$30.25** (`2×16.125 − $2`) |
-| `50%@0.5R + 50%@1.5R` (live/bracket) | 28082.38 | 28103.88 (50% banked @ 28093.12) | `PARTIAL→TARGET`: 50% banked 30 Dec 2026, 3:54 PM IST / 5:24 AM ET (`+5.38 pts`), runner target 30 Dec 2026, 4:00 PM IST / 5:30 AM ET (`+16.12 pts`) | 28103.88 | **+10.75 pts blended** (`0.5×(5.375+16.125)`) | **+$19.50** (`2×10.75 − $2`) |
-| `1:4` (`1×6.549=6.549`, `4×6.549=26.198`) | 28081.20 | 28113.95 | `TARGET`, 30 Dec 2026, 4:22 PM IST / 5:52 AM ET | 28113.95 | +26.20 pts | **+$50.40** (`2×26.198 − $2`) |
+Canonical outcome levels for the historical next-bar-open entry **30 Dec 2026, 3:54 PM IST /
+5:24 AM ET**, with MNQ $2/pt − $2 round-turn fee:
 
-The **live/bracket** number is `+10.75 pts / +$19.50`, not the full-size `+16.12 pts / +$30.25`.
+| Outcome key | Entry | Stop | Single TGT 1R | Target points | Target net USD/contract |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `100%@1.0R (1:2)` | 28087.75 | 28082.38 | 28098.50 | +10.75 pts | **+$19.50** (`2×10.75 − $2`) |
+
 So the eye-catching double bottom is a genuinely tight, tradable **structural** W, but the
 canonical quality scorer refuses to award any A+/PLATINUM (or any quality score) because its
 10.75-point depth is below the 56.17-point intraday depth floor.

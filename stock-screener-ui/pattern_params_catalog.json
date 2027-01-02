@@ -893,11 +893,11 @@
       "note": "PRE lookback bars: 20 bars <= decision bar"
     },
     "PRE_SIM_TOL": {
-      "value": 0.15,
+      "value": 0.18,
       "type": "float",
       "source_file": "reports/today-w-patterns/live_ws_wm.py",
       "line": 173,
-      "note": "PRE similarity tol: |B1-B2| <= 0.15 * depth"
+      "note": "PRE similarity tol: |B1-B2| <= 0.18 * depth"
     },
     "PRE_DEPTH_ATR": {
       "value": 0.8,
@@ -907,18 +907,32 @@
       "note": "PRE depth ATR: depth >= 0.8 * ATR(14)"
     },
     "PRE_APPROACH_ATR": {
-      "value": 0.35,
+      "value": 1.0,
       "type": "float",
       "source_file": "reports/today-w-patterns/live_ws_wm.py",
       "line": 175,
-      "note": "PRE approach ATR: LTP within 0.35*ATR of neckline, not crossed"
+      "note": "PRE approach ATR: LTP within 1.0*ATR of neckline, not crossed"
+    },
+    "PRE_FLIP_BUFFER_ATR": {
+      "value": 0.15,
+      "type": "float",
+      "source_file": "reports/today-w-patterns/live_ws_wm.py",
+      "line": 176,
+      "note": "PRE flip buffer: real breach beyond 0.15*ATR before opposite-kind PRE"
     },
     "PRE_COOLDOWN_SEC": {
       "value": 900.0,
       "type": "float",
       "source_file": "reports/today-w-patterns/live_ws_wm.py",
-      "line": 176,
+      "line": 177,
       "note": "PRE cooldown: 900 sec (15 min) per symbol per 15 min window"
+    },
+    "POST_SIGNAL_PRE_QUIET_SEC": {
+      "value": 180.0,
+      "type": "float",
+      "source_file": "reports/today-w-patterns/live_ws_wm.py",
+      "line": 178,
+      "note": "180s quiet after a real signal before new PRE formations can be watched"
     }
   },
   "telegram_chart": {
@@ -930,11 +944,11 @@
       "note": "Forward context bars for chart rendering"
     },
     "COMPACT_LOOKBACK": {
-      "value": 40,
+      "value": 100,
       "type": "int",
       "source_file": "reports/today-w-patterns/telegram_chart.py",
       "line": 37,
-      "note": "Compact lookback bars: 40 bars"
+      "note": "Compact lookback bars: 100 bars"
     },
     "COMPACT_MAX_SPAN": {
       "value": 24,

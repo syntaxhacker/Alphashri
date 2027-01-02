@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { AdminPatternPreview } from "./AdminPatternPreview";
 import { API_BASE } from "@/api/config";
 import { setupBrowserMocks } from "../../test-utils/setupBrowser";
@@ -35,6 +36,14 @@ function jsonResponse(body: unknown, status = 200) {
     status,
     json: async () => body,
   } as Response;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
 }
 
 beforeEach(() => {
@@ -125,24 +134,60 @@ describe("AdminPatternPreview", () => {
     );
   });
 
-  it("shows an API error inline and always displays the advisory disclaimer", async () => {
+  it("shows an API error inline and keeps the no-advisory contract", async () => {
     mockFetchWithAuth.mockResolvedValue(
       jsonResponse({ detail: "override rejected" }, 422),
     );
 
     renderPreview();
 
-    expect(screen.getByTestId("admin-pattern-preview-disclaimer")).toHaveTextContent(
-      "advisory · no orders · causal prefix only",
-    );
+    expect(screen.queryByTestId("admin-pattern-preview-disclaimer")).not.toBeInTheDocument();
+    expect(screen.queryByText(/advisory · no orders/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Run causal preview" }));
 
     expect(await screen.findByTestId("admin-pattern-preview-error")).toHaveTextContent(
       "override rejected",
     );
-    expect(screen.getByTestId("admin-pattern-preview-disclaimer")).toHaveTextContent(
-      "advisory · no orders · causal prefix only",
-    );
+    expect(screen.queryByTestId("admin-pattern-preview-disclaimer")).not.toBeInTheDocument();
+    expect(screen.queryByText(/advisory · no orders/)).not.toBeInTheDocument();
+  });
+
+  it("aborts and ignores a response for props that are no longer current", async () => {
+    const pending = deferred<Response>();
+    mockFetchWithAuth.mockReturnValue(pending.promise);
+    let setSymbol!: (symbol: string) => void;
+    function Harness() {
+      const [symbol, setSymbolSignal] = createSignal("RELIANCE");
+      setSymbol = setSymbolSignal;
+      return (
+        <AdminPatternPreview
+          symbol={symbol()}
+          timeframe="15m"
+          patternKey="cup_handle"
+          overrides={{ depth_min: 2 }}
+        />
+      );
+    }
+    render(() => <Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Run causal preview" }));
+    await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalledTimes(1));
+    const request = mockFetchWithAuth.mock.calls[0]![1] as RequestInit;
+
+    setSymbol("INFY");
+    const response = jsonResponse({
+      count: 1,
+      hits: [{ symbol: "RELIANCE", tf: "15m", kind: "cup_handle" }],
+      params_used: { depth_min: 2 },
+      source: "cache",
+    });
+    pending.resolve(response);
+    await response.json();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(screen.queryByText("RELIANCE")).not.toBeInTheDocument();
+    expect(request.signal?.aborted).toBe(true);
+    expect(screen.getByRole("button", { name: "Run causal preview" })).toBeEnabled();
   });
 });

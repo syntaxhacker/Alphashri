@@ -4,7 +4,7 @@ One file per day: `changelog/YYYY-MM-DD.md`. Newest day first.
 
 ## Index
 
-- [2027-01-01](./2027-01-01.md) — all open PRs merged, A+/A/B/C/D setup labels, marker-only compact W/M charts, deep clean reversals, multi-TF complete buckets, CI portability and independent audits
+- [2027-01-01](./2027-01-01.md) — all open PRs merged, A+/A/B/C/D setup labels, marker-only compact W/M charts with 40-extra-bars-per-side context, admin pattern parameters with 6 evidence states, permanent compact W/M geometry gates, Telegram PRE message_id store + reply threading, deep clean reversals, multi-TF complete buckets, CI portability and independent audits; latest: full-size 1:2 no-partials policy, cheapest-ask/best-bid real premium accounting with margin/costs/gross/net/ROI plus separate V3 option-OHLC LTP realization (`V3 LTP ₹`, not a bid/ask fill), decoupled Telegram W/M adapter, HTML 1m/5m TF toggle and Telegram alert source toggle; CI status: 10-shard patch prepared, checkout currently 6 shards pending workflow-scoped token
 - [2026-12-31](./2026-12-31.md) — Chart Dock Order Book mode, `/api/chart/depth/{symbol}`, circuit-limit rounding and visual fixes
 - [2026-12-30](./2026-12-30.md) — Abnormal Radar tab, V3 batch quote fetcher, persistence/API/notifier, Tier-0 recall and expiry fixes; causal W/M live advisory, real order-book premiums, Telegram alerts and OOS research
 - [2026-12-29](./2026-12-29.md) — always-on India theme seeding + US theme taxonomy verification in setup; USA themes live on the Theme board; USA charts use yfinance instead of Upstox (US theme clicks + paper chart endpoint)

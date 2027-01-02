@@ -1,0 +1,841 @@
+{
+  "feature": "admin-pattern-parameters",
+  "route": "/admin",
+  "head": "ebd06641e9c0b307ffbedde1d7d69f20e5d78839",
+  "sourceHead": "ebd06641e9c0b307ffbedde1d7d69f20e5d78839",
+  "sourceHeadRecord": {
+    "branch": "feat/telegram-pre-reply",
+    "worktreeState": "dirty",
+    "pixelsRepresent": "The current uncommitted post-SymbolAutocomplete-fix admin implementation/test/API/registration/contract bytes recorded in dirtySha256, not a clean commit alone.",
+    "adminSourceAndTestFileCount": 14,
+    "unrelatedDirtyPathsExcluded": true,
+    "unrelatedDirtyPathsExclusionScope": "Only paths unrelated to admin evidence are excluded; api_server_fastapi.py and tests/contract/test_openapi_sync.py are admin-related and explicitly included.",
+    "matchesCaptureFreezeHashes": true,
+    "matchesCaptureFreezeHashesScope": "Applies to the original 12 capture-freeze files only; the two post-review registration/contract provenance files are tracked separately in provenanceAddendum.",
+    "captureFreezeRecord": "frozen-sha256.txt",
+    "finalRecomputeRecord": "final-dirty-sha256.txt",
+    "provenanceAddendum": {
+      "type": "metadata-only-post-review-provenance",
+      "previousManifestSha256": "543bd331f48808d901fab0b95c907ac9adf97450bf14907468fae85049655604",
+      "independentVerifierReviewedCaptureFreezeFileCount": 12,
+      "addedAfterFinalDiffReview": [
+        "api_server_fastapi.py",
+        "tests/contract/test_openapi_sync.py"
+      ],
+      "reasons": {
+        "api_server_fastapi.py": "duplicate admin router registration removal",
+        "tests/contract/test_openapi_sync.py": "registration contract regression"
+      },
+      "pixelOrSourceChange": false,
+      "newVisualVerdictRequired": false,
+      "note": "Independent verifier reviewed the 12 capture-freeze source/test/API files; main later added these two registration/contract files as metadata-only provenance after final diff review, with no pixel or source change and no new visual verdict required."
+    }
+  },
+  "dirtySha256Base": "stock-screener-ui",
+  "dirtySha256": {
+    "src/components/common/SymbolAutocomplete.tsx": "6240e114af0b1c644c9facf44b07e2d67e231260d2b0f357dc0cf8d8934eafae",
+    "src/components/common/SymbolAutocomplete.test.tsx": "96b2120adab3e4aa2b2f1a1a20f5338ac41706e8c1feb6a3b048dee63e025f9e",
+    "src/pages/admin/AdminPatternChart.tsx": "6c43b0419243a9ec3fff9f4caf12c2ae68a5d76e1ab2088bc9ac40f44cf625d6",
+    "src/pages/admin/AdminPatternParamsPanel.tsx": "13c02848255920140d6bcd45d16f5c06390da39e1f03143b56459ed95c577f45",
+    "src/pages/admin/AdminPatternPreview.tsx": "ad9bcde7c042559cf59000e01d2f60ac3cf4a3c0b4d41742e96364aa3e21d4af",
+    "src/pages/admin/AdminPatternTimeframesPanel.tsx": "af630363b46c9f183c01662f439c9dbd6c15f0caf7d7188c330f49447cfdd189",
+    "src/pages/admin/AdminPatternChart.test.tsx": "bbfb7c1cb727d93a29ae1ea57bd055f700f9c9b98a694901898942d446387674",
+    "src/pages/admin/AdminPatternParamsPanel.test.tsx": "23795333b6ce6adf28088b7d5c3e4ff0abd076c779b63215353514c9841f48b1",
+    "src/pages/admin/AdminPatternPreview.test.tsx": "fd4634965114ac31ee4888ca35dfe15848f624a4ebbc400bf8513897d7b767cc",
+    "src/pages/admin/AdminPatternTimeframesPanel.test.tsx": "cbf2848e4265a20c90ed3aeb00ffcfbc1a7496520bafca9bd5782906e0214725",
+    "api/admin_pattern_params.py": "573c5e63318142e7c5b505fc55eb262e7e802a7a371ef723d61dd782a3e5c052",
+    "tests/test_admin_pattern_params.py": "0f8f3aaf56975b522d9b8435510abd25bf3faf33da08bafe62f31c46c7c35d2a",
+    "api_server_fastapi.py": "5b3c394a602d31b5dbe003379b0cc8a2cf34133bdbb275b3dacad3e17d4b1be9",
+    "tests/contract/test_openapi_sync.py": "a1d7b98b19d971443ce25c32c35dda654a8e7a00d2b6819787180e8b3acdbed9"
+  },
+  "viewports": [
+    1600
+  ],
+  "viewport": {
+    "width": 1600,
+    "height": 1000,
+    "fullPage": false,
+    "deviceScaleFactor": 1,
+    "theme": "night/dark",
+    "locale": "en-IN",
+    "timezone": "Asia/Kolkata"
+  },
+  "captureSource": {
+    "root": "/workspaces/test-rag/.agent-artifacts/admin-after-only-final/post-autocomplete-fix",
+    "readBackManifest": "read-back-manifest.json",
+    "readBackReport": "READ_BACK_REPORT.md",
+    "candidateInventory": "candidate-inventory.json",
+    "offlineApiCheck": "offline-api-check.json",
+    "preflight": "preflight.json",
+    "matrix": [
+      "capture-core.json",
+      "capture-states.json",
+      "capture-remaining.json"
+    ],
+    "layout": "layout-probe.json",
+    "selection": "Full fresh post-SymbolAutocomplete-fix after matrix: 58 candidates captured and every PNG opened/reviewed; 55 unique canonical PNGs tracked and three exact duplicates folded into additionalCoverage.",
+    "excluded": "All parent/previous candidate PNGs, stale repository captures, before images, historical captures, supplementary clips, and unreviewed images.",
+    "apiMode": "CI_MODE=1",
+    "apiUrl": "http://127.0.0.1:8765",
+    "apiProcessId": "process-ccb277041439-acf120ce996d5b1fcd5d8e05",
+    "apiOsPid": 6133,
+    "apiStartupLog": "CI_MODE enabled — skipping Redis and background tasks",
+    "uiUrl": "http://127.0.0.1:5173/admin",
+    "uiProcessId": "process-ccb277041439-9b916c717784926c060ea93f",
+    "uiStartOptions": "VITE_PROXY_TARGET=http://127.0.0.1:8765 and --strictPort",
+    "offlineShape": "Health 200; 12 catalog patterns; 13 timeframe rows; real NIFTY 5m preview 200 with 211 hits/60 candles."
+  },
+  "independentVerifier": {
+    "session": "admin-ui-independent-final/regrade-after-only",
+    "independence": "Independent, strictly read-only; authored no pre-existing changed files.",
+    "verdict": "A+",
+    "ship": "YES",
+    "approver": "main agent — ACCEPTED A+",
+    "reportPath": "/workspaces/test-rag/.agent-artifacts/admin-ui-independent-final/regrade-after-only/VERIFICATION_REPORT.md",
+    "reportSha256": "0422bfeec34e6e711ebcbca2e126669ea78613bca2cf54b3d52ff592930dfb60",
+    "reviewedManifestSha256": "9511509edd689a6b68ecca2606c209395430d278990c74f8ba9e3e32069c2b44",
+    "reviewedPngCount": 55,
+    "reviewedInteractionCount": 273,
+    "defectCount": 0,
+    "suggestionCount": 0
+  },
+  "mainApprover": {
+    "decision": "main agent — ACCEPTED A+",
+    "reportPath": "/workspaces/test-rag/.agent-artifacts/admin-ui-independent-final/regrade-after-only/VERIFICATION_REPORT.md",
+    "reportSha256": "0422bfeec34e6e711ebcbca2e126669ea78613bca2cf54b3d52ff592930dfb60",
+    "reviewedManifestSha256": "9511509edd689a6b68ecca2606c209395430d278990c74f8ba9e3e32069c2b44"
+  },
+  "evidenceDeviation": {
+    "userDecision": "just skip the before and after images for now",
+    "compliance": "After-only coverage is not literal repo before/after compliance; the user explicitly approved skipping before and after images for now.",
+    "beforeWorktreeCreated": false,
+    "beforeCapturesCreated": false
+  },
+  "aliasStrategy": {
+    "mode": "canonical-additionalCoverage-metadata-only",
+    "note": "The top-level aliases array is extra coverage metadata only, not states[].aliasOf legacy alias files. Extra manifest fields are allowed. No filename is shared across states; standard states[].aliasOf is unused because it requires its own byte-identical PNG. Top-level aliases are ignored by URL tracked-set derivation.",
+    "trackedSetSemantics": "Only states[].files contributes the 55 tracked PNGs/URLs. Six additionalCoverage labels may reuse canonical URLs in PR tables without creating unreferenced duplicate PNGs."
+  },
+  "coverage": {
+    "candidatePngCount": 58,
+    "trackedPngCount": 55,
+    "canonicalStateCount": 55,
+    "additionalCoverageCount": 6,
+    "coveredStateCount": 61,
+    "urlCount": 55,
+    "uniqueCanonicalSha256Count": 55,
+    "prEmbedCountIfEveryLabelIsEmbedded": 61,
+    "distinctPrUrlCountIfEveryLabelIsEmbedded": 55,
+    "intentionalDeviation": "61 covered labels intentionally map to 55 tracked PNGs/unique URLs; six labels use documented canonical additionalCoverage metadata. The superseded 41-PNG/four-alias set is not carried forward.",
+    "timeframes": [
+      "1m",
+      "3m",
+      "5m",
+      "10m",
+      "15m",
+      "30m",
+      "1h",
+      "2h",
+      "3h",
+      "4h",
+      "1d",
+      "1w",
+      "1mo"
+    ],
+    "families": [
+      "all (catalog)",
+      "wm",
+      "pre",
+      "reversal",
+      "continuation",
+      "consolidation",
+      "cup-handle",
+      "candlestick",
+      "gaps",
+      "harmonics",
+      "quality"
+    ],
+    "notes": "All 13 timeframe choices and all 11 Catalog family choices are covered. Blocked non-W/M Telegram combinations, allowed All/W/M Telegram, local/server-saved overrides, reset, custom 25 h, stale-response ordering, chart error, and panel loading/error/empty/retry states are included."
+  },
+  "limitations": [
+    "Active AdminPage supplies no asOf/until causal-cutoff props; no route PNGs were manufactured for isolated component-only cutoff props. Direct API causal parity and owner tests remain supporting evidence only.",
+    "Unknown Telegram pattern keys are API-only; no user-facing PNG was fabricated.",
+    "Standalone AdminPatternPreview has no active-route import; no unreachable route state was invented.",
+    "Zoomed-range internals were not instrumented. Date-qualified repeated axis labels and identical-coordinate canvas overdraw were reviewed/classified separately.",
+    "Independent verifier returned A+ / SHIP YES for 55/55 images and 273/273 interactions with zero defects/suggestions; main agent accepted A+ for the exact reviewed source/PNG hashes recorded in independentVerifier."
+  ],
+  "sha256": {
+    "admin-pattern-parameters-catalog-1600.png": "b767d63c6ba7850c707c3b6b48c9a91892181115931196801f6e2d857608a648",
+    "admin-pattern-parameters-catalog-error-1600.png": "abce111a48d3480c46f1deb6706d7d18700f8eb4c1c30069188f13eda660bf67",
+    "admin-pattern-parameters-chart-1600.png": "b343de93dc1c36fb2145666c10e0ddd6458e41a75c9042120b284c744622d3ea",
+    "admin-pattern-parameters-chart-error-1600.png": "71f6c838dab575a7c0b405e9d9361c504082ea8e244f468526d8d5e0f461fe1b",
+    "admin-pattern-parameters-empty-1600.png": "1a12f4e4852734c661e5ceeb1ea9900ae08fd6067b6967de6145a195510ddfc4",
+    "admin-pattern-parameters-error-1600.png": "7d0b17a3316a8a42eaed4ae6181d823c18181626749528400b504098fe6c022f",
+    "admin-pattern-parameters-family-all-telegram-allowed-1600.png": "43ebafd11a1825bc478c5382e4f04b91625cf1cc282044e9c312636496822532",
+    "admin-pattern-parameters-family-candlestick-1600.png": "a713f23f14f6d52ddfb7a9654838ce2f90862e7f186dd57deedf9b3c2ab25e18",
+    "admin-pattern-parameters-family-candlestick-telegram-blocked-1600.png": "24013c7e573ac0d5843c233813a587633e9417b6933930faa293820135954d6d",
+    "admin-pattern-parameters-family-consolidation-1600.png": "16c5e3283c85aa4e2c4ade8193397c9088bb1fc5322b846cc249c945d1bf915c",
+    "admin-pattern-parameters-family-consolidation-telegram-blocked-1600.png": "027b07687f46994efd6bc6645f01d97edb0eebec87d15100fb609273f5bd3563",
+    "admin-pattern-parameters-family-continuation-1600.png": "453db4fb553c30de68441cc4058b3969ea6e5f1dfc64f300013046c9b8354031",
+    "admin-pattern-parameters-family-continuation-telegram-blocked-1600.png": "3148d6e1ed9f5da0083ba7d608bac795101746d4fb32be8ef08bad89095a6660",
+    "admin-pattern-parameters-family-cup-handle-1600.png": "94436b085d1ca160865f7d0d420eff6c38571dcab75f703382fc7b7cbb180f24",
+    "admin-pattern-parameters-family-cup-handle-telegram-blocked-1600.png": "dd25b28a44f658c69a09fdaae2513525ca2aa0dc7f1e2b205666f32bd225d10d",
+    "admin-pattern-parameters-family-gaps-1600.png": "0d44cb3354cda1403e44f00386b27ab225a3c676537bcedc448cb46569440f38",
+    "admin-pattern-parameters-family-gaps-telegram-blocked-1600.png": "ff1519c927944c284e9122c93d560ea0e42ba0d955090cc5c4015762aa165d69",
+    "admin-pattern-parameters-family-harmonics-1600.png": "91c5ef010b729b4922109802971462121556e0e7b8bdeebce330a730af6aeca5",
+    "admin-pattern-parameters-family-harmonics-telegram-blocked-1600.png": "a989beefa451a2a522b5b195d75348ee9f5894b6439048c03d34ab140b11c066",
+    "admin-pattern-parameters-family-pre-1600.png": "b29d9a478bdcf025b6f9808b30236b5ad977d913104a541b6ed0c3c2f736fe1f",
+    "admin-pattern-parameters-family-pre-telegram-blocked-1600.png": "95adc1a51bbdb4c881fe139ed8685772d5c89c8befebf1240a803a2b6ce366a5",
+    "admin-pattern-parameters-family-quality-1600.png": "5760c12ba66573faea19b9e95ee093ccb0af9145ccfc9ba44f08a650ed987007",
+    "admin-pattern-parameters-family-quality-telegram-blocked-1600.png": "b77729fe18207e1b6ad9bfb5243ca15e341371e09ecf799f67c33d645f56806d",
+    "admin-pattern-parameters-family-reversal-1600.png": "764c4a8373b2bb4ed5998d08a0b1a7c35b3aa87bf92ec50cccdacae7b4ac76ec",
+    "admin-pattern-parameters-family-reversal-telegram-blocked-1600.png": "3aff5dafade56b6b94275c4e370f3ecef3f524119cd8cd8f865ad88d5d06b0a2",
+    "admin-pattern-parameters-family-wm-1600.png": "dcdc340acaa5fc282497322a5fa8c3d0eb89c5b1a9bac02a707476ab33988bd8",
+    "admin-pattern-parameters-hits-expanded-1600.png": "75ecd4e70bec4644fd74b84b20b3cc7a27f0236da5ad6836dbe5cb238ebb3a6d",
+    "admin-pattern-parameters-loading-1600.png": "ad804137263dbe457a387f67495608e6cbf7236c7989b90bec117c49182c2943",
+    "admin-pattern-parameters-override-1600.png": "b475fcae1afbd47eeaa3d68dd8e54d182b9d0e99d69b8183874a74450afcaf3a",
+    "admin-pattern-parameters-override-server-saved-1600.png": "c92f3818a680181f8ca5759aac3aa5f4ac0b7abb89e7cf23e08fcbeee5b49486",
+    "admin-pattern-parameters-preview-loading-1600.png": "d725c4df8cc89f0cf1081f6a9b04403fa5845cfc44c75870df678cd7a6bb7b8c",
+    "admin-pattern-parameters-symbol-reliance-optout-1600.png": "ec0eab52139770bcf5872f4a6ec48016088043d698437be6f6053f6c9a5f8637",
+    "admin-pattern-parameters-symbol-sensex-telegram-1600.png": "63e8c105c8399defe73ec8e9302802968a8e2e0abbab24c66dfab1bcecf74a74",
+    "admin-pattern-parameters-telegram-1600.png": "0f89c4ffa05098ef0c2203a11f9394f9970d4386d34b8ea78841de5ebd501a7e",
+    "admin-pattern-parameters-telegram-stale-response-recovery-1600.png": "61735c25d2d4fa0006b8735bf78ed9bc56cc9f190839f8c804c6749d23c33f66",
+    "admin-pattern-parameters-text-alternative-1600.png": "333d1768e162d3fc47de38f558f9ac1b8ef91fe3ea1aa734e9199f61b1c4e332",
+    "admin-pattern-parameters-timeframe-10m-1600.png": "f607278f54d9e1dc083b5cf0f6a85cd1831794dfccc2d54b9a2757f880064a10",
+    "admin-pattern-parameters-timeframe-15m-1600.png": "25876057ea60c1761ded5b481757b36d45e559d597097a224413ec3aaec79655",
+    "admin-pattern-parameters-timeframe-1d-1600.png": "4e145e4f764a51f1feab4e46d7f963418a7c3c65f6e5670bd4791999e26bef27",
+    "admin-pattern-parameters-timeframe-1h-1600.png": "47a7801673efdd556e577afbca7b5aad1239efdb6f0787644e695e2c78978a13",
+    "admin-pattern-parameters-timeframe-1m-1600.png": "fac62916f7d194314a406e06385c762060037b0099a7d2fbb80799eb6381ac8d",
+    "admin-pattern-parameters-timeframe-1mo-1600.png": "7315e024d2aaecb4d4ccd04ab2b1a4f25ed8ec00b890da1c3ea0bd337bb7b788",
+    "admin-pattern-parameters-timeframe-1w-1600.png": "a847661182f3399ba849bb71ebc2dd8e65bc0031cbeb0bfd3c2ebff2b8ad6b93",
+    "admin-pattern-parameters-timeframe-2h-1600.png": "8c36c338d0294a00ac64f9dd6d7a8ad03603a202896bcd72e5ed300d7165ed7b",
+    "admin-pattern-parameters-timeframe-30m-1600.png": "a21c0b7bd6fb181174049ed7068293d7964442073636041e2b5bd9bc0d3c1b4e",
+    "admin-pattern-parameters-timeframe-3h-1600.png": "3fab711531c9b8c498ac981b00a7d99c81abd41ecea2cdf544bcd4033ea38d6b",
+    "admin-pattern-parameters-timeframe-3m-1600.png": "9bbb5335eb9a00f1a7460066dfb35f38f80143d8b034550e57ceab6ab5cce17f",
+    "admin-pattern-parameters-timeframe-4h-1600.png": "3974a83a2b582d10ab612d06172746fbb4a619f97bdf9c4b7d3be90b8a120d22",
+    "admin-pattern-parameters-timeframes-add-source-1600.png": "512bf0d2c90a18475a4fc77522e4a6e7f0c3fcc03c95fa6890760866ca690693",
+    "admin-pattern-parameters-timeframes-custom-25h-1600.png": "85b00bf5643b1dc212bbb224ba2dd2f8037ab85fd375949f31e18ab7f28bd075",
+    "admin-pattern-parameters-timeframes-empty-1600.png": "07448cba22aec266101a6567f1c465b3180861801476f0ac1ce9ee59b3cd89e1",
+    "admin-pattern-parameters-timeframes-error-1600.png": "37e2586e6cc8c06665b0223a2472e96f03f546f3b0ff08ef6f7980baeee2e0e2",
+    "admin-pattern-parameters-timeframes-loaded-1600.png": "dc8ef3d8de3b5ad753a8120b1ed638310fa58388f21cc5c07a79f80d18486b94",
+    "admin-pattern-parameters-timeframes-loading-1600.png": "2266fcb7b2a4265bcc716d55d16932181b359e51a21da30df4ff4238f648737f",
+    "admin-pattern-parameters-timeframes-retry-recovery-1600.png": "d6c7d8e04f34b2c3aa415477e7443b86cf654f346af177e82e9ce23b05cda172"
+  },
+  "states": [
+    {
+      "id": "catalog",
+      "files": {
+        "1600": "admin-pattern-parameters-catalog-1600.png"
+      },
+      "covers": "Real NIFTY 15m Catalog / All families loaded with 12 patterns and all selector controls. Visual read-back: Real 12-pattern NIFTY 15m Catalog/All families view; parameter rows and scroll cue readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-catalog-1600.png",
+      "additionalCoverage": [
+        {
+          "id": "catalog-retry-recovery",
+          "sourceCapture": "admin-pattern-parameters-catalog-retry-recovery-1600.png",
+          "sourceSha256": "b767d63c6ba7850c707c3b6b48c9a91892181115931196801f6e2d857608a648",
+          "covers": "Real 12-pattern catalog and scroll cue recovered after Retry; fresh source PNG is byte-identical to catalog and was separately opened/reviewed.",
+          "mocked": "First catalog GET returns a declared HTTP 500; Retry continues to the real offline API. Recovered response bytes are real."
+        }
+      ]
+    },
+    {
+      "id": "catalog-error",
+      "files": {
+        "1600": "admin-pattern-parameters-catalog-error-1600.png"
+      },
+      "covers": "Declared catalog GET 500 with visible Retry and no empty parameter scroller. Visual read-back: Declared catalog failure with visible Retry; no empty-state substitution. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "First catalog GET returns a declared 500; Retry continues to the real offline API.",
+      "sourceCapture": "admin-pattern-parameters-catalog-error-1600.png"
+    },
+    {
+      "id": "chart",
+      "files": {
+        "1600": "admin-pattern-parameters-chart-1600.png"
+      },
+      "covers": "Real NIFTY 5m Catalog W/M preview; canonical chart also covers the timeframe-5m selector label. Visual read-back: Real NIFTY 5m W Structure chart, 211 hits/60 samples; separated ENTRY/NECKLINE/STOP/TGT gutter labels and scroll cues. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-chart-1600.png",
+      "additionalCoverage": [
+        {
+          "id": "timeframe-5m",
+          "sourceCapture": "admin-pattern-parameters-chart-1600.png",
+          "sourceSha256": "b343de93dc1c36fb2145666c10e0ddd6458e41a75c9042120b284c744622d3ea",
+          "covers": "The 5m selector choice is this canonical real NIFTY 5m Catalog W/M chart; no separate duplicate PNG is tracked.",
+          "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation."
+        },
+        {
+          "id": "preview-retry-recovery",
+          "sourceCapture": "admin-pattern-parameters-preview-retry-recovery-1600.png",
+          "sourceSha256": "b343de93dc1c36fb2145666c10e0ddd6458e41a75c9042120b284c744622d3ea",
+          "covers": "Real NIFTY 5m chart recovered after a declared preview failure and second Preview/Test click; fresh source PNG is byte-identical to chart and was separately opened/reviewed.",
+          "mocked": "First preview POST returns a declared HTTP 500; the second click continues to the real offline API. Recovered response bytes are real."
+        }
+      ]
+    },
+    {
+      "id": "chart-error",
+      "files": {
+        "1600": "admin-pattern-parameters-chart-error-1600.png"
+      },
+      "covers": "Disclosed active-route canvas fault with explicit chart error and hidden plot row; no blank canvas presented as success. Visual read-back: Explicit “Chart could not be initialized.” message; plot/canvas absent rather than blank success. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "Browser-only Vite response replaces createChart(container, { with a synchronous throwing function inside the existing createChart try block. Repository source is unchanged; the actual chart error boundary is exercised.",
+      "sourceCapture": "admin-pattern-parameters-chart-error-1600.png"
+    },
+    {
+      "id": "empty",
+      "files": {
+        "1600": "admin-pattern-parameters-empty-1600.png"
+      },
+      "covers": "Declared empty catalog with compact no-patterns message and no fabricated rows. Visual read-back: Compact “No patterns found for the selected family.” state; no fabricated rows. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "Catalog GET returns a declared empty catalog because every live family is non-empty; no market rows are fabricated.",
+      "sourceCapture": "admin-pattern-parameters-empty-1600.png"
+    },
+    {
+      "id": "error",
+      "files": {
+        "1600": "admin-pattern-parameters-error-1600.png"
+      },
+      "covers": "Declared preview POST 500 with no stale chart presented as successful. Visual read-back: Declared preview failure visible without a stale successful chart. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "First preview POST returns a declared 500; the second Preview/Test click continues to the real offline API.",
+      "sourceCapture": "admin-pattern-parameters-error-1600.png"
+    },
+    {
+      "id": "family-all-telegram-allowed",
+      "files": {
+        "1600": "admin-pattern-parameters-family-all-telegram-allowed-1600.png"
+      },
+      "covers": "Allowed All-families+Telegram control using canonical W/M context; result is not represented as an unrelated All-families detector. Visual read-back: All families + Telegram controls with real W/M preview; labels and chart readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-all-telegram-allowed-1600.png"
+    },
+    {
+      "id": "family-candlestick",
+      "files": {
+        "1600": "admin-pattern-parameters-family-candlestick-1600.png"
+      },
+      "covers": "Real NIFTY 15m Catalog with candlestick selected. Visual read-back: Candlestick family selected; real parameter rows readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-candlestick-1600.png"
+    },
+    {
+      "id": "family-candlestick-telegram-blocked",
+      "files": {
+        "1600": "admin-pattern-parameters-family-candlestick-telegram-blocked-1600.png"
+      },
+      "covers": "Blocked candlestick+Telegram context with explanation, disabled Preview, zero POST, and no stale W/M success. Visual read-back: Candlestick + Telegram shows the W/M-only blocking message. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-candlestick-telegram-blocked-1600.png"
+    },
+    {
+      "id": "family-consolidation",
+      "files": {
+        "1600": "admin-pattern-parameters-family-consolidation-1600.png"
+      },
+      "covers": "Real NIFTY 15m Catalog with consolidation selected. Visual read-back: Consolidation/Bases family selected; parameter rows and scroll cue readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-consolidation-1600.png"
+    },
+    {
+      "id": "family-consolidation-telegram-blocked",
+      "files": {
+        "1600": "admin-pattern-parameters-family-consolidation-telegram-blocked-1600.png"
+      },
+      "covers": "Blocked consolidation+Telegram context with explanation, disabled Preview, zero POST, and no stale W/M success. Visual read-back: Consolidation + Telegram shows the W/M-only blocking message. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-consolidation-telegram-blocked-1600.png"
+    },
+    {
+      "id": "family-continuation",
+      "files": {
+        "1600": "admin-pattern-parameters-family-continuation-1600.png"
+      },
+      "covers": "Real NIFTY 15m Catalog with continuation selected. Visual read-back: Continuation family selected; parameter rows readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-continuation-1600.png"
+    },
+    {
+      "id": "family-continuation-telegram-blocked",
+      "files": {
+        "1600": "admin-pattern-parameters-family-continuation-telegram-blocked-1600.png"
+      },
+      "covers": "Blocked continuation+Telegram context with explanation, disabled Preview, zero POST, and no stale W/M success. Visual read-back: Continuation + Telegram shows the W/M-only blocking message. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-continuation-telegram-blocked-1600.png"
+    },
+    {
+      "id": "family-cup-handle",
+      "files": {
+        "1600": "admin-pattern-parameters-family-cup-handle-1600.png"
+      },
+      "covers": "Real NIFTY 15m Catalog with cup-handle selected. Visual read-back: Cup & Handle family selected; LOOKBACK row readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-cup-handle-1600.png"
+    },
+    {
+      "id": "family-cup-handle-telegram-blocked",
+      "files": {
+        "1600": "admin-pattern-parameters-family-cup-handle-telegram-blocked-1600.png"
+      },
+      "covers": "Blocked cup-handle+Telegram context with explanation, disabled Preview, zero POST, and no stale W/M success. Visual read-back: Cup & Handle + Telegram shows the W/M-only blocking message. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-cup-handle-telegram-blocked-1600.png"
+    },
+    {
+      "id": "family-gaps",
+      "files": {
+        "1600": "admin-pattern-parameters-family-gaps-1600.png"
+      },
+      "covers": "Real NIFTY 15m Catalog with gaps selected. Visual read-back: Gap Patterns family selected; parameter rows readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-gaps-1600.png"
+    },
+    {
+      "id": "family-gaps-telegram-blocked",
+      "files": {
+        "1600": "admin-pattern-parameters-family-gaps-telegram-blocked-1600.png"
+      },
+      "covers": "Blocked gaps+Telegram context with explanation, disabled Preview, zero POST, and no stale W/M success. Visual read-back: Gaps + Telegram shows the W/M-only blocking message. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-gaps-telegram-blocked-1600.png"
+    },
+    {
+      "id": "family-harmonics",
+      "files": {
+        "1600": "admin-pattern-parameters-family-harmonics-1600.png"
+      },
+      "covers": "Real NIFTY 15m Catalog with harmonics selected. Visual read-back: Harmonic Patterns family selected; parameter rows and scroll cue readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-harmonics-1600.png"
+    },
+    {
+      "id": "family-harmonics-telegram-blocked",
+      "files": {
+        "1600": "admin-pattern-parameters-family-harmonics-telegram-blocked-1600.png"
+      },
+      "covers": "Blocked harmonics+Telegram context with explanation, disabled Preview, zero POST, and no stale W/M success. Visual read-back: Harmonics + Telegram shows the W/M-only blocking message. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-harmonics-telegram-blocked-1600.png"
+    },
+    {
+      "id": "family-pre",
+      "files": {
+        "1600": "admin-pattern-parameters-family-pre-1600.png"
+      },
+      "covers": "Real NIFTY 15m Catalog with pre selected. Visual read-back: PRE family selected; Pre-Market Watch rows readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-pre-1600.png"
+    },
+    {
+      "id": "family-pre-telegram-blocked",
+      "files": {
+        "1600": "admin-pattern-parameters-family-pre-telegram-blocked-1600.png"
+      },
+      "covers": "Blocked pre+Telegram context with explanation, disabled Preview, zero POST, and no stale W/M success. Visual read-back: PRE + Telegram shows the W/M-only blocking message. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-pre-telegram-blocked-1600.png"
+    },
+    {
+      "id": "family-quality",
+      "files": {
+        "1600": "admin-pattern-parameters-family-quality-1600.png"
+      },
+      "covers": "Real NIFTY 15m Catalog with quality selected. Visual read-back: Quality Tiers family selected; score/parameter rows and scroll cue readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-quality-1600.png"
+    },
+    {
+      "id": "family-quality-telegram-blocked",
+      "files": {
+        "1600": "admin-pattern-parameters-family-quality-telegram-blocked-1600.png"
+      },
+      "covers": "Blocked quality+Telegram context with explanation, disabled Preview, zero POST, and no stale W/M success. Visual read-back: Quality Tiers + Telegram shows the W/M-only blocking message. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-quality-telegram-blocked-1600.png"
+    },
+    {
+      "id": "family-reversal",
+      "files": {
+        "1600": "admin-pattern-parameters-family-reversal-1600.png"
+      },
+      "covers": "Real NIFTY 15m Catalog with reversal selected. Visual read-back: Reversal Patterns family selected; parameter rows and scroll cue readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-reversal-1600.png"
+    },
+    {
+      "id": "family-reversal-telegram-blocked",
+      "files": {
+        "1600": "admin-pattern-parameters-family-reversal-telegram-blocked-1600.png"
+      },
+      "covers": "Blocked reversal+Telegram context with explanation, disabled Preview, zero POST, and no stale W/M success. Visual read-back: Reversal + Telegram shows the W/M-only blocking message. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-reversal-telegram-blocked-1600.png"
+    },
+    {
+      "id": "family-wm",
+      "files": {
+        "1600": "admin-pattern-parameters-family-wm-1600.png"
+      },
+      "covers": "Real NIFTY 15m Catalog with wm selected. Visual read-back: W/M Structure family selected; real defaults and scroll cue readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-family-wm-1600.png",
+      "additionalCoverage": [
+        {
+          "id": "reset",
+          "sourceCapture": "admin-pattern-parameters-reset-1600.png",
+          "sourceSha256": "dcdc340acaa5fc282497322a5fa8c3d0eb89c5b1a9bac02a707476ab33988bd8",
+          "covers": "Real default W/M catalog recovered after the disclosed global reset; fresh source PNG is byte-identical to family-wm and was separately opened/reviewed.",
+          "mocked": "Global DELETE is held and fulfilled locally with {ok:true}; subsequent GET returns the real offline catalog. Exactly one mocked DELETE and no backend mutation."
+        }
+      ]
+    },
+    {
+      "id": "hits-expanded",
+      "files": {
+        "1600": "admin-pattern-parameters-hits-expanded-1600.png"
+      },
+      "covers": "Expanded real hit list at its bottom row with the focused persistent Show fewer hits control; hits-focus coverage is folded into this canonical capture. Visual read-back: Intentionally scrolled expanded hit list with Show fewer hits; visible rows readable and preview scroll cue present. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-hits-expanded-1600.png",
+      "additionalCoverage": [
+        {
+          "id": "hits-focus",
+          "sourceCapture": "admin-pattern-parameters-hits-expanded-1600.png",
+          "sourceSha256": "75ecd4e70bec4644fd74b84b20b3cc7a27f0236da5ad6836dbe5cb238ebb3a6d",
+          "covers": "The same expanded-hit capture preserves keyboard focus on the persistent Show fewer hits control at the scrolled bottom row.",
+          "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation."
+        }
+      ]
+    },
+    {
+      "id": "loading",
+      "files": {
+        "1600": "admin-pattern-parameters-loading-1600.png"
+      },
+      "covers": "Delayed real catalog GET with compact loading row and natively disabled/focus-skipped actions. Visual read-back: Compact catalog loading row and disabled actions; no reserved fake data rows. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "Catalog GET is held before continuing to the real offline API; response bytes are not mocked. loading-controls coverage is folded into this capture.",
+      "sourceCapture": "admin-pattern-parameters-loading-1600.png",
+      "additionalCoverage": [
+        {
+          "id": "loading-controls",
+          "sourceCapture": "admin-pattern-parameters-loading-1600.png",
+          "sourceSha256": "ad804137263dbe457a387f67495608e6cbf7236c7989b90bec117c49182c2943",
+          "covers": "The same loading capture proves all actions are natively disabled and focus-skipped, with zero preview POST; no separate PNG is needed.",
+          "mocked": "Catalog GET is held before continuing to the real offline API; response bytes are not mocked. loading-controls coverage is folded into this capture."
+        }
+      ]
+    },
+    {
+      "id": "override",
+      "files": {
+        "1600": "admin-pattern-parameters-override-1600.png"
+      },
+      "covers": "Local W/M MIN_GAP_BARS edit 3 to 4; no API write. Visual read-back: Local MIN_GAP_BARS value 4 marked OVERRIDE against default 3; local reset affordance visible. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-override-1600.png"
+    },
+    {
+      "id": "override-server-saved",
+      "files": {
+        "1600": "admin-pattern-parameters-override-server-saved-1600.png"
+      },
+      "covers": "Server-saved W/M override 3 to 4: Override status, zero pending edits, no actionable per-parameter reset, global Reset intact. Visual read-back: Server-saved value 4 marked OVERRIDE against default 3; no actionable per-parameter reset icon. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "Real offline catalog shape with disclosed server override MIN_GAP_BARS 3 -> 4. Global DELETE is held and fulfilled locally; subsequent GET returns the real catalog. No backend mutation.",
+      "sourceCapture": "admin-pattern-parameters-override-server-saved-1600.png"
+    },
+    {
+      "id": "preview-loading",
+      "files": {
+        "1600": "admin-pattern-parameters-preview-loading-1600.png"
+      },
+      "covers": "Pending real NIFTY 5m W/M preview with readable catalog controls. Visual read-back: Pending Preview/Test spinner/disabled action with catalog still readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "Real preview POST is held before continuing to the offline API; response bytes are not mocked.",
+      "sourceCapture": "admin-pattern-parameters-preview-loading-1600.png"
+    },
+    {
+      "id": "symbol-reliance-optout",
+      "files": {
+        "1600": "admin-pattern-parameters-symbol-reliance-optout-1600.png"
+      },
+      "covers": "RELIANCE Catalog-only opt-out with Telegram source unavailable, no suggestion popup, and W/M parameters readable. Visual read-back: PASS after shared fix: RELIANCE Catalog-only opt-out is clean; no suggestion list or overlap, source selector is absent, and W/M parameter labels remain readable.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-symbol-reliance-optout-1600.png"
+    },
+    {
+      "id": "symbol-sensex-telegram",
+      "files": {
+        "1600": "admin-pattern-parameters-symbol-sensex-telegram-1600.png"
+      },
+      "covers": "SENSEX with Telegram source and W/M family selected; selector-state evidence, not a SENSEX chart claim. Visual read-back: SENSEX + Telegram + W/M selector state readable; not presented as a SENSEX chart claim. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-symbol-sensex-telegram-1600.png"
+    },
+    {
+      "id": "telegram",
+      "files": {
+        "1600": "admin-pattern-parameters-telegram-1600.png"
+      },
+      "covers": "Real NIFTY 5m W/M-family Telegram preview with canonical wm_structure request and visible chart. Visual read-back: Real NIFTY 5m Telegram W PLATINUM chart, 40 hits/43 samples; levels and cues readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-telegram-1600.png"
+    },
+    {
+      "id": "telegram-stale-response-recovery",
+      "files": {
+        "1600": "admin-pattern-parameters-telegram-stale-response-recovery-1600.png"
+      },
+      "covers": "Current SENSEX Telegram chart retained after a late real NIFTY response; no suggestion popup or overlap. Visual read-back: PASS after shared fix: current SENSEX Telegram chart retains 38 hits/43 samples after late NIFTY; no suggestion popup, overlap, or obscured labels.",
+      "mocked": "Fresh offline direct API NIFTY and SENSEX Telegram response bodies are fulfilled in reverse order. No market values are invented; direct request/response pairs are saved in scratch.",
+      "sourceCapture": "admin-pattern-parameters-telegram-stale-response-recovery-1600.png"
+    },
+    {
+      "id": "text-alternative",
+      "files": {
+        "1600": "admin-pattern-parameters-text-alternative-1600.png"
+      },
+      "covers": "Open keyboard-accessible Text OHLC / shape / levels alternative with the real chart retained. Visual read-back: Expanded Text OHLC/shape/levels alternative with readable table headers/rows and preview scroll cue. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-text-alternative-1600.png"
+    },
+    {
+      "id": "timeframe-10m",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframe-10m-1600.png"
+      },
+      "covers": "Real NIFTY 10m Catalog W/M preview. Visual read-back: Real NIFTY 10m W GOLD, 119 hits/60 samples; date-qualified axis and separated levels readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-timeframe-10m-1600.png"
+    },
+    {
+      "id": "timeframe-15m",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframe-15m-1600.png"
+      },
+      "covers": "Real NIFTY 15m Catalog W/M preview. Visual read-back: Real NIFTY 15m W PLATINUM, 80 hits/60 samples; date-qualified axis and separated levels readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-timeframe-15m-1600.png"
+    },
+    {
+      "id": "timeframe-1d",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframe-1d-1600.png"
+      },
+      "covers": "Real NIFTY 1D Catalog W/M preview. Visual read-back: Real NIFTY 1D M WEAK, 1 hit/19 samples; chart and levels readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-timeframe-1d-1600.png"
+    },
+    {
+      "id": "timeframe-1h",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframe-1h-1600.png"
+      },
+      "covers": "Real NIFTY 1h Catalog W/M preview. Visual read-back: Real NIFTY 1h W WEAK, 21 hits/60 samples; multi-day axis and levels readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-timeframe-1h-1600.png"
+    },
+    {
+      "id": "timeframe-1m",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframe-1m-1600.png"
+      },
+      "covers": "Real NIFTY 1m Catalog W/M preview. Visual read-back: Real NIFTY 1m W PLATINUM, 1142 hits/60 samples; chart and levels readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-timeframe-1m-1600.png"
+    },
+    {
+      "id": "timeframe-1mo",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframe-1mo-1600.png"
+      },
+      "covers": "Real NIFTY 1M Catalog W/M preview. Visual read-back: Explicit no-candle-data and no-hits messages; no blank chart presented as data. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-timeframe-1mo-1600.png"
+    },
+    {
+      "id": "timeframe-1w",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframe-1w-1600.png"
+      },
+      "covers": "Real NIFTY 1W Catalog W/M preview. Visual read-back: Real four-sample 1W chart with zero hits and explicit no-hits message. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-timeframe-1w-1600.png"
+    },
+    {
+      "id": "timeframe-2h",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframe-2h-1600.png"
+      },
+      "covers": "Real NIFTY 2h Catalog W/M preview. Visual read-back: Real NIFTY 2h M STANDARD, 14 hits/60 samples; multi-day axis and levels readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-timeframe-2h-1600.png"
+    },
+    {
+      "id": "timeframe-30m",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframe-30m-1600.png"
+      },
+      "covers": "Real NIFTY 30m Catalog W/M preview. Visual read-back: Real NIFTY 30m M WEAK, 40 hits/60 samples; date-qualified repeated times and separated levels readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-timeframe-30m-1600.png"
+    },
+    {
+      "id": "timeframe-3h",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframe-3h-1600.png"
+      },
+      "covers": "Real NIFTY 3h Catalog W/M preview. Visual read-back: Real NIFTY 3h M WEAK, 7 hits/59 samples; multi-day axis and levels readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-timeframe-3h-1600.png"
+    },
+    {
+      "id": "timeframe-3m",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframe-3m-1600.png"
+      },
+      "covers": "Real NIFTY 3m Catalog W/M preview. Visual read-back: Real NIFTY 3m M STANDARD, 362 hits/60 samples; chart and levels readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-timeframe-3m-1600.png"
+    },
+    {
+      "id": "timeframe-4h",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframe-4h-1600.png"
+      },
+      "covers": "Real NIFTY 4h Catalog W/M preview. Visual read-back: Real NIFTY 4h M WEAK, 2 hits/39 samples; multi-day axis and levels readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-timeframe-4h-1600.png"
+    },
+    {
+      "id": "timeframes-add-source",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframes-add-source-1600.png"
+      },
+      "covers": "Local 45-minute add form with Source Auto above the real table; Add was not clicked. Visual read-back: Custom 45 minutes controls expose Source Auto; 13 real rows remain readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-timeframes-add-source-1600.png"
+    },
+    {
+      "id": "timeframes-custom-25h",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframes-custom-25h-1600.png"
+      },
+      "covers": "Disclosed custom 1500-minute row rendering exactly 25 h, not 1.0 D. Visual read-back: Mocked custom row 14 displays exactly **25 h**, resampled from 1h. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "Real offline timeframe rows plus one disclosed custom 25h/1500-minute configuration row; no Add or other mutation.",
+      "sourceCapture": "admin-pattern-parameters-timeframes-custom-25h-1600.png"
+    },
+    {
+      "id": "timeframes-empty",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframes-empty-1600.png"
+      },
+      "covers": "Declared successful empty timeframe list with true zero totals and No timeframes configured. Visual read-back: Explicit “No timeframes configured” empty table state. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "Timeframe GET returns a declared successful empty list; true zero totals are retained.",
+      "sourceCapture": "admin-pattern-parameters-timeframes-empty-1600.png"
+    },
+    {
+      "id": "timeframes-error",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframes-error-1600.png"
+      },
+      "covers": "Declared timeframe GET 500 with unknown dash totals and visible Retry. Visual read-back: Declared timeframe failure, Retry, and unknown dash totals; disabled add controls. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "First timeframe GET returns a declared 500; Retry continues to the real offline API.",
+      "sourceCapture": "admin-pattern-parameters-timeframes-error-1600.png"
+    },
+    {
+      "id": "timeframes-loaded",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframes-loaded-1600.png"
+      },
+      "covers": "Real offline 13-row Pattern timeframes table with named enable/move controls and measured table geometry. Visual read-back: Real 13-row timeframe table with duration/native/lookback/min-bars/enabled/move columns readable. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-timeframes-loaded-1600.png"
+    },
+    {
+      "id": "timeframes-loading",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframes-loading-1600.png"
+      },
+      "covers": "Delayed real timeframe GET with one compact loading row. Visual read-back: Compact “Loading pattern timeframes…” state without fabricated rows. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "Timeframe GET is held before continuing to the real offline API; response bytes are not mocked.",
+      "sourceCapture": "admin-pattern-parameters-timeframes-loading-1600.png"
+    },
+    {
+      "id": "timeframes-retry-recovery",
+      "files": {
+        "1600": "admin-pattern-parameters-timeframes-retry-recovery-1600.png"
+      },
+      "covers": "All 13 real offline timeframe rows recovered after declared GET 500 and Retry. Visual read-back: Real 13-row table restored after Retry; distinct bytes from the initial loaded capture. Fresh post-autocomplete-fix image re-opened and re-reviewed; no blank canvas, undefined/NaN, clipping, overlap, missing/duplicate scroll cue, or dishonest placeholder observed.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "sourceCapture": "admin-pattern-parameters-timeframes-retry-recovery-1600.png"
+    }
+  ],
+  "aliases": [
+    {
+      "id": "catalog-retry-recovery",
+      "sourceCapture": "admin-pattern-parameters-catalog-retry-recovery-1600.png",
+      "sourceSha256": "b767d63c6ba7850c707c3b6b48c9a91892181115931196801f6e2d857608a648",
+      "covers": "Real 12-pattern catalog and scroll cue recovered after Retry; fresh source PNG is byte-identical to catalog and was separately opened/reviewed.",
+      "mocked": "First catalog GET returns a declared HTTP 500; Retry continues to the real offline API. Recovered response bytes are real.",
+      "aliasOf": "catalog",
+      "canonicalFile": "admin-pattern-parameters-catalog-1600.png",
+      "metadataOnly": true,
+      "ignoredByUrlTrackedSetDerivation": true
+    },
+    {
+      "id": "timeframe-5m",
+      "sourceCapture": "admin-pattern-parameters-chart-1600.png",
+      "sourceSha256": "b343de93dc1c36fb2145666c10e0ddd6458e41a75c9042120b284c744622d3ea",
+      "covers": "The 5m selector choice is this canonical real NIFTY 5m Catalog W/M chart; no separate duplicate PNG is tracked.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "aliasOf": "chart",
+      "canonicalFile": "admin-pattern-parameters-chart-1600.png",
+      "metadataOnly": true,
+      "ignoredByUrlTrackedSetDerivation": true
+    },
+    {
+      "id": "preview-retry-recovery",
+      "sourceCapture": "admin-pattern-parameters-preview-retry-recovery-1600.png",
+      "sourceSha256": "b343de93dc1c36fb2145666c10e0ddd6458e41a75c9042120b284c744622d3ea",
+      "covers": "Real NIFTY 5m chart recovered after a declared preview failure and second Preview/Test click; fresh source PNG is byte-identical to chart and was separately opened/reviewed.",
+      "mocked": "First preview POST returns a declared HTTP 500; the second click continues to the real offline API. Recovered response bytes are real.",
+      "aliasOf": "chart",
+      "canonicalFile": "admin-pattern-parameters-chart-1600.png",
+      "metadataOnly": true,
+      "ignoredByUrlTrackedSetDerivation": true
+    },
+    {
+      "id": "reset",
+      "sourceCapture": "admin-pattern-parameters-reset-1600.png",
+      "sourceSha256": "dcdc340acaa5fc282497322a5fa8c3d0eb89c5b1a9bac02a707476ab33988bd8",
+      "covers": "Real default W/M catalog recovered after the disclosed global reset; fresh source PNG is byte-identical to family-wm and was separately opened/reviewed.",
+      "mocked": "Global DELETE is held and fulfilled locally with {ok:true}; subsequent GET returns the real offline catalog. Exactly one mocked DELETE and no backend mutation.",
+      "aliasOf": "family-wm",
+      "canonicalFile": "admin-pattern-parameters-family-wm-1600.png",
+      "metadataOnly": true,
+      "ignoredByUrlTrackedSetDerivation": true
+    },
+    {
+      "id": "hits-focus",
+      "sourceCapture": "admin-pattern-parameters-hits-expanded-1600.png",
+      "sourceSha256": "75ecd4e70bec4644fd74b84b20b3cc7a27f0236da5ad6836dbe5cb238ebb3a6d",
+      "covers": "The same expanded-hit capture preserves keyboard focus on the persistent Show fewer hits control at the scrolled bottom row.",
+      "mocked": "None; real offline CI_MODE=1 API data and local selector/form/UI interaction only. No save/reset/add/toggle/delete or external market mutation.",
+      "aliasOf": "hits-expanded",
+      "canonicalFile": "admin-pattern-parameters-hits-expanded-1600.png",
+      "metadataOnly": true,
+      "ignoredByUrlTrackedSetDerivation": true
+    },
+    {
+      "id": "loading-controls",
+      "sourceCapture": "admin-pattern-parameters-loading-1600.png",
+      "sourceSha256": "ad804137263dbe457a387f67495608e6cbf7236c7989b90bec117c49182c2943",
+      "covers": "The same loading capture proves all actions are natively disabled and focus-skipped, with zero preview POST; no separate PNG is needed.",
+      "mocked": "Catalog GET is held before continuing to the real offline API; response bytes are not mocked. loading-controls coverage is folded into this capture.",
+      "aliasOf": "loading",
+      "canonicalFile": "admin-pattern-parameters-loading-1600.png",
+      "metadataOnly": true,
+      "ignoredByUrlTrackedSetDerivation": true
+    }
+  ]
+}

@@ -9,6 +9,14 @@ Endpoints (all admin-only):
 The catalog is built lazily from the live detector modules so the screen always
 shows the real default constants.  Saved overrides live in a small JSON file
 under ``wm_artifact_root()`` with an atomic write + process-local lock.
+
+Cross-module constant conflict (documented, intentional): ``MIN_DEPTH_ATR`` is
+inconsistent across modules — ``structure.py`` uses 0.3 (W/M enumeration depth
+floor), ``reversal.py`` uses 0.5 (strict reversal depth floor, scaled by the
+percentage floor), and ``live_ws_wm.py`` uses 1.0 (live alert qualification
+gate); ``quick_check.py`` uses ``GEOMETRY_MIN_DEPTH_ATR = 1.0``.  These serve
+different stages of the pipeline, so the catalog exposes each module's own
+value rather than forcing a single shared constant.
 """
 
 from __future__ import annotations
@@ -16,6 +24,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import importlib
+import importlib.util
 import json
 import logging
 import math
@@ -31,7 +40,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from api.auth import get_current_user
@@ -228,6 +237,10 @@ _GROUP_SPECS: Dict[str, Dict[str, Any]] = {
         "label": "Pre-Market Watch",
         "source_file": "reports/today-w-patterns/live_ws_wm.py",
         "module": "live_ws_wm",
+        "description": (
+            "PRE_FLIP_BUFFER_ATR = 0.15: ATR buffer before opposite-kind PRE; "
+            "POST_SIGNAL_PRE_QUIET_SEC = 180.0: quiet after a real signal."
+        ),
         "params": [
             "MIN_DEPTH_ATR",
             "NECK_TOL_PCT",
@@ -366,6 +379,7 @@ class PreviewRequest(BaseModel):
     pattern_key: str
     overrides: Dict[str, Any] = Field(default_factory=dict)
     as_of: Optional[str] = None
+    source: Optional[str] = None
 
 
 class PreviewResponse(BaseModel):
@@ -373,6 +387,9 @@ class PreviewResponse(BaseModel):
     hits: List[Dict[str, Any]]
     params_used: Dict[str, Any]
     source: str
+    candles: List[Dict[str, Any]] = []
+    shape: Optional[Dict[str, Any]] = None
+    levels: List[Dict[str, Any]] = []
 
 
 # ---------------------------------------------------------------------------
@@ -669,6 +686,29 @@ def _wm_artifact_root() -> Path:
     module = importlib.import_module("_artifact_paths")
     root = Path(module.wm_artifact_root())
     return root
+
+
+_TELEGRAM_WM_ADAPTER_PATH = _REPORTS_DIR / "telegram_wm_adapter.py"
+_TELEGRAM_WM_ADAPTER: Optional[Any] = None
+
+
+def _load_telegram_wm_adapter():
+    global _TELEGRAM_WM_ADAPTER
+    if _TELEGRAM_WM_ADAPTER is not None:
+        return _TELEGRAM_WM_ADAPTER
+    name = "_admin_pattern_params_telegram_wm_adapter"
+    module = sys.modules.get(name)
+    if module is None:
+        spec = importlib.util.spec_from_file_location(name, _TELEGRAM_WM_ADAPTER_PATH)
+        if spec is None or spec.loader is None:
+            raise HTTPException(
+                status_code=503, detail="Telegram W/M alert adapter is unavailable."
+            )
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    _TELEGRAM_WM_ADAPTER = module
+    return module
 
 
 _FALLBACK_PATHS: Dict[str, Path] = {}
@@ -1212,6 +1252,17 @@ def _parse_as_of(value: Any) -> Optional[pd.Timestamp]:
     return ts
 
 
+def _canonical_as_of_input(
+    value: Optional[str], parsed: Optional[pd.Timestamp]
+) -> Optional[str]:
+    """Preserve explicit offsets and make naive upstream inputs aware."""
+    if value is None or parsed is None:
+        return None
+    if pd.Timestamp(value).tzinfo is None:
+        return parsed.isoformat()
+    return value
+
+
 def _resolve_india_instrument_key(symbol: str) -> str:
     sym = str(symbol or "").strip().upper()
     if not sym:
@@ -1422,6 +1473,33 @@ def _fetch_1m_candles(symbol: str, as_of: Optional[str] = None) -> Tuple[pd.Data
     return _fetch_upstox_1m(sym, as_of)
 
 
+def _fetch_preview_candles(symbol: str, as_of: Optional[str]) -> Tuple[pd.DataFrame, str]:
+    try:
+        fetched = _fetch_1m_candles(symbol, as_of)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning(
+            "Pattern preview candle fetch failed for %s (%s)",
+            symbol,
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="1-minute candle data could not be loaded for preview.",
+        ) from None
+    if isinstance(fetched, tuple) and len(fetched) == 2:
+        raw_frame, source = fetched
+    elif isinstance(fetched, dict) and "df" in fetched:
+        raw_frame = fetched.get("df")
+        source = fetched.get("source")
+    else:
+        raw_frame, source = fetched, None
+    if not source:
+        source = _default_source(symbol)
+    return raw_frame, str(source)
+
+
 def _resample_causal(frame: pd.DataFrame, minutes: int) -> pd.DataFrame:
     """IST-aligned completed higher-timeframe bars from completed 1m bars."""
     if frame is None or frame.empty:
@@ -1450,6 +1528,25 @@ def _resample_causal(frame: pd.DataFrame, minutes: int) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # Preview detection
 # ---------------------------------------------------------------------------
+
+
+def _hit_at_or_before(hit: Dict[str, Any], cutoff: pd.Timestamp) -> bool:
+    """Return whether every available hit timestamp is inside the causal prefix."""
+    values = [
+        hit.get(key)
+        for key in ("time", "decision_ts", "t_breakout")
+        if hit.get(key) is not None
+    ]
+    if not values:
+        return False
+    for value in values:
+        try:
+            timestamp = pd.Timestamp(_to_ist_iso(value))
+        except (TypeError, ValueError):
+            return False
+        if pd.isna(timestamp) or timestamp > cutoff:
+            return False
+    return True
 
 
 def _pattern_hit_to_dict(
@@ -1482,6 +1579,157 @@ def _pattern_hit_to_dict(
     data["time"] = time_value
     data["price"] = price
     return _json_safe(data)
+
+
+def _extreme_pos(
+    values: Any, lo: int, hi: int, want_min: bool
+) -> int:
+    if lo < 0 or hi < lo or hi >= len(values):
+        return -1
+    candidates = range(lo, hi + 1)
+    return (
+        min(candidates, key=lambda i: values[i])
+        if want_min
+        else max(candidates, key=lambda i: values[i])
+    )
+
+
+def _compact_wm_geometry(
+    frame: pd.DataFrame, decision_rel: int, neck: Optional[float], kind: str
+) -> Optional[Dict[str, Any]]:
+    """Derive a real-bar compact W/M shape around a causal decision bar."""
+    if decision_rel < 0 or decision_rel >= len(frame):
+        return None
+    up = str(kind or "W").upper() == "W"
+    outer = frame["low" if up else "high"].to_numpy(dtype=float)
+    prior = frame["high" if up else "low"].to_numpy(dtype=float)
+    closes = frame["close"].to_numpy(dtype=float)
+    b2_hi = max(0, decision_rel - 1)
+    b2 = _extreme_pos(outer, max(0, b2_hi - 5), b2_hi, up)
+    b1 = _extreme_pos(outer, max(0, b2 - 21), b2 - 1, up) if b2 > 0 else -1
+    if b1 < 0 or b1 >= b2:
+        return None
+    ip = _extreme_pos(prior, b1, b2, not up)
+    if ip < 0:
+        return None
+    b1_y, b2_y, r_y = float(outer[b1]), float(outer[b2]), float(closes[decision_rel])
+    if neck is None or not math.isfinite(neck):
+        neck = float(prior[ip])
+    base = min(b1_y, b2_y) if up else max(b1_y, b2_y)
+    depth = (neck - base) if up else (base - neck)
+    if not math.isfinite(depth) or depth <= 0:
+        return None
+    return {
+        "i1": b1, "i2": b2, "ip": ip, "breakout": decision_rel,
+        "neckline": neck, "depth": depth,
+        "l": b1, "b1": b1, "p": ip, "b2": b2, "r": decision_rel,
+        "l_y": b1_y, "b1_y": b1_y, "p_y": neck, "b2_y": b2_y, "r_y": r_y,
+    }
+
+
+def _telegram_preview_chart(
+    tf_frame: pd.DataFrame, hits: List[Dict[str, Any]]
+) -> Tuple[pd.DataFrame, List[Dict[str, Any]]]:
+    """Anchor the inline chart on the latest causal Telegram decision bar."""
+    if tf_frame is None or tf_frame.empty or not hits:
+        return tf_frame, hits
+    for pos in range(len(hits) - 1, -1, -1):
+        hit = hits[pos]
+        if not isinstance(hit, dict):
+            continue
+        iso = _to_ist_iso(hit.get("time"))
+        try:
+            ts = pd.Timestamp(iso) if iso is not None else pd.NaT
+        except Exception:
+            ts = pd.NaT
+        neck = _safe_price(hit.get("neckline"))
+        if pd.isna(ts) or ts > tf_frame.index[-1]:
+            continue
+        decision_idx = int(tf_frame.index.searchsorted(ts, side="right")) - 1
+        if decision_idx < 0 or decision_idx >= len(tf_frame):
+            continue
+        start = max(0, decision_idx - 40)
+        end = min(len(tf_frame), start + 60)
+        chart_frame = tf_frame.iloc[start:end]
+        geometry = _compact_wm_geometry(
+            chart_frame, decision_idx - start, neck, str(hit.get("kind") or "W")
+        )
+        if geometry is None:
+            continue
+        enriched = [dict(h) for h in hits]
+        enriched[pos].update(geometry)
+        return chart_frame, enriched
+    return tf_frame.iloc[-60:], hits
+
+
+def _preview_chart_payload(
+    frame: pd.DataFrame, hits: List[Dict[str, Any]], limit: int = 60,
+) -> Dict[str, Any]:
+    """Build compact marker-only candlestick + W/M geometry payload for the admin chart."""
+    if frame is None or frame.empty:
+        return {"candles": [], "shape": None, "levels": []}
+    vis = frame.iloc[-limit:]
+    offset = len(frame) - len(vis)
+    candles = [
+        {
+            "t": _to_ist_iso(ts),
+            "open": float(row["open"]),
+            "high": float(row["high"]),
+            "low": float(row["low"]),
+            "close": float(row["close"]),
+        }
+        for ts, row in vis.iterrows()
+    ]
+    shape: Optional[Dict[str, Any]] = None
+    levels: List[Dict[str, Any]] = []
+    for hit in hits:
+        if not isinstance(hit, dict):
+            continue
+        keys = ("i1", "i2", "ip", "breakout", "neckline", "depth")
+        if not all(k in hit for k in keys):
+            continue
+        try:
+            i1, i2, ip, brk = (int(hit[k]) - offset for k in ("i1", "i2", "ip", "breakout"))
+            neck = float(hit["neckline"])
+            depth = float(hit["depth"])
+        except (TypeError, ValueError):
+            continue
+        n = len(candles)
+        if not (0 <= i1 < n and 0 <= i2 < n and 0 <= ip < n and 0 <= brk < n):
+            continue
+        up = str(hit.get("kind") or "W").upper() == "W"
+        outer_col, prior_col = ("low", "high") if up else ("high", "low")
+        b1_y = float(vis[outer_col].iloc[i1])
+        b2_y = float(vis[outer_col].iloc[i2])
+        r_idx = max(i1, i2, ip, brk)
+        r_y = float(vis["close"].iloc[brk])
+        l_idx, l_y = i1, b1_y
+        near_tol = 0.3 * max(depth, 1e-9)
+        for k in range(i1 - 1, max(-1, i1 - 7), -1):
+            if (vis.index[i1] - vis.index[k]).total_seconds() > 360:
+                break
+            v = float(vis[prior_col].iloc[k])
+            beyond = (v >= neck - near_tol) if up else (v <= neck + near_tol)
+            if beyond and abs(v - b1_y) <= 2.0 * max(depth, 1e-9):
+                l_idx, l_y = k, v
+                break
+        shape = {
+            "l": l_idx, "b1": i1, "p": ip, "b2": i2, "r": r_idx,
+            "l_y": l_y, "b1_y": b1_y, "p_y": neck, "b2_y": b2_y, "r_y": r_y,
+            "depth": depth,
+        }
+        entry = r_y
+        dirn = 1.0 if up else -1.0
+        stop = entry - dirn * 0.5 * depth
+        tgt = entry + dirn * depth
+        levels = [
+            {"label": "NECKLINE", "value": neck},
+            {"label": "ENTRY", "value": entry},
+            {"label": "STOP", "value": stop},
+            {"label": "TGT 1R", "value": tgt},
+        ]
+        break
+    return {"candles": candles, "shape": shape, "levels": levels}
 
 
 def _run_registered_detectors(
@@ -1705,6 +1953,70 @@ def _detect_preview(
 
 
 @router.get(
+    "/pattern-params/meta",
+    summary="Canonical symbols and timeframes for the admin pattern-parameter studio",
+)
+def get_pattern_params_meta(current_user=Depends(get_current_user)):
+    """Expose canonical symbols and TFs from existing app registries."""
+    _require_admin(current_user)
+    from chart_patterns.timeframes import TIMEFRAMES
+    from chart_patterns.indices import INDEX_KEYS
+    from api.reports_api.movers import NIFTY50_WEIGHTS
+
+    timeframes = [
+        {"id": tf.id, "label": tf.label, "minutes": tf.minutes,
+         "native": tf.native, "source_tf": tf.source_tf}
+        for tf in TIMEFRAMES
+    ]
+    keys: Dict[str, Dict[str, Any]] = {
+        sym: {"instrument_key": key, "universe": "india", "segment": "index"}
+        for sym, key in INDEX_KEYS.items()
+        if sym in ("NIFTY", "SENSEX", "BANKNIFTY")
+    }
+    for sym in sorted(NIFTY50_WEIGHTS, key=lambda s: -NIFTY50_WEIGHTS[s]):
+        keys.setdefault(sym, {"universe": "india", "segment": "NSE_EQ"})
+    for sym in ("MNQ=F", "MGC=F", "CL=F", "MES=F", "M6E1"):
+        keys[sym] = {"universe": "us",
+                     "segment": "quote-only" if sym == "M6E1" else "future"}
+    ordered = sorted(keys.items(), key=lambda kv: (kv[1]["universe"] != "india", kv[0]))
+    return {
+        "symbols": [sym for sym, _ in ordered],
+        "symbol_details": [
+            {"symbol": sym, "label": sym, "universe": meta["universe"],
+             "segment": meta["segment"], "instrument_key": meta.get("instrument_key")}
+            for sym, meta in ordered
+        ],
+        "timeframes": timeframes,
+    }
+
+
+@router.get(
+    "/pattern-params/telegram-alerts",
+    summary="Read Telegram W/M alert hits for NIFTY or SENSEX",
+)
+def get_telegram_alerts(
+    symbol: str = Query(..., description="NIFTY or SENSEX"),
+    since: Optional[str] = None,
+    until: Optional[str] = None,
+    current_user=Depends(get_current_user),
+):
+    _require_admin(current_user)
+    sym = str(symbol or "").strip().upper()
+    if sym not in ("NIFTY", "SENSEX"):
+        raise HTTPException(status_code=400, detail="symbol must be NIFTY or SENSEX")
+    adapter = _load_telegram_wm_adapter()
+    try:
+        alerts = adapter.load_telegram_alerts(symbols=[sym], since=since, until=until)
+    except Exception:
+        logger.exception("Telegram W/M alert read failed for %s", sym)
+        raise HTTPException(
+            status_code=502, detail="Telegram W/M alerts could not be loaded."
+        ) from None
+    hits = _json_safe(adapter.to_preview_hits(alerts))
+    return {"symbol": sym, "count": len(hits), "hits": hits}
+
+
+@router.get(
     "/pattern-params",
     response_model=PatternParamsResponse,
     summary="Get pattern parameter catalog and saved overrides",
@@ -1778,12 +2090,70 @@ def preview_pattern_params(
             status_code=400, detail=f"Unknown timeframe: {timeframe_raw!r}"
         ) from None
 
+    source_mode = str(payload.source or "").strip().lower()
+    if source_mode and source_mode != "telegram":
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported preview source: {payload.source!r}"
+        )
+    if source_mode == "telegram" and symbol not in ("NIFTY", "SENSEX"):
+        raise HTTPException(
+            status_code=400,
+            detail="Telegram alerts are only available for NIFTY and SENSEX",
+        )
+
     pattern_key_raw = str(payload.pattern_key or "").strip()
-    group, _specific = _resolve_pattern_key(pattern_key_raw)
+    group, specific = _resolve_pattern_key(pattern_key_raw)
     if group is None:
         raise HTTPException(
             status_code=400, detail=f"Unknown pattern_key: {payload.pattern_key!r}"
         )
+    if source_mode == "telegram" and (
+        group != "wm_structure" or specific is not None
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Telegram preview requires the wm_structure pattern family",
+        )
+
+    as_of_ts = _parse_as_of(payload.as_of)
+    request_as_of = _canonical_as_of_input(payload.as_of, as_of_ts)
+
+    if source_mode == "telegram":
+        raw_frame, _source = _fetch_preview_candles(symbol, request_as_of)
+        frame = _normalize_frame(raw_frame, naive_tz=_IST, target_tz=_IST)
+        if as_of_ts is not None and not frame.empty:
+            frame = frame[frame.index <= as_of_ts]
+        tf_frame = _resample_causal(frame, spec.minutes)
+        adapter = _load_telegram_wm_adapter()
+        alerts = adapter.load_telegram_alerts(symbols=[symbol], until=request_as_of)
+        hits = _json_safe(adapter.to_preview_hits(alerts))
+        if as_of_ts is not None:
+            causal_hits = []
+            for hit in hits:
+                if not isinstance(hit, dict):
+                    continue
+                decision_raw = hit.get("decision_ts") or hit.get("time")
+                alert_raw = hit.get("alert_ts_ist")
+                if decision_raw is None or alert_raw is None:
+                    continue
+                try:
+                    decision_ts = pd.Timestamp(_to_ist_iso(decision_raw))
+                    alert_ts = pd.Timestamp(_to_ist_iso(alert_raw))
+                except (TypeError, ValueError):
+                    continue
+                if pd.isna(decision_ts) or pd.isna(alert_ts):
+                    continue
+                if decision_ts <= as_of_ts and alert_ts <= as_of_ts:
+                    causal_hits.append(hit)
+            hits = causal_hits
+        chart_frame, chart_hits = _telegram_preview_chart(tf_frame, hits)
+        return {
+            "count": len(hits),
+            "hits": hits,
+            "params_used": {},
+            "source": "telegram-wm-alerts",
+            **_preview_chart_payload(chart_frame, chart_hits),
+        }
 
     catalog = _get_catalog()
     params = catalog[group]["params"]
@@ -1796,33 +2166,7 @@ def preview_pattern_params(
     }
     params_used.update(overrides)
 
-    as_of_ts = _parse_as_of(payload.as_of)
-
-    try:
-        fetched = _fetch_1m_candles(symbol, payload.as_of)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.warning(
-            "Pattern preview candle fetch failed for %s (%s)",
-            symbol,
-            type(exc).__name__,
-        )
-        raise HTTPException(
-            status_code=502,
-            detail="1-minute candle data could not be loaded for preview.",
-        ) from None
-
-    if isinstance(fetched, tuple) and len(fetched) == 2:
-        raw_frame, source = fetched
-    elif isinstance(fetched, dict) and "df" in fetched:
-        raw_frame = fetched.get("df")
-        source = fetched.get("source")
-    else:
-        raw_frame, source = fetched, None
-    if not source:
-        source = _default_source(symbol)
-    source = str(source)
+    raw_frame, source = _fetch_preview_candles(symbol, request_as_of)
 
     frame = _normalize_frame(raw_frame, naive_tz=_IST, target_tz=_IST)
     if as_of_ts is not None and not frame.empty:
@@ -1833,6 +2177,7 @@ def preview_pattern_params(
             "hits": [],
             "params_used": _json_safe(params_used),
             "source": source,
+            **_preview_chart_payload(frame, []),
         }
 
     tf_frame = _resample_causal(frame, spec.minutes)
@@ -1842,6 +2187,7 @@ def preview_pattern_params(
             "hits": [],
             "params_used": _json_safe(params_used),
             "source": source,
+            **_preview_chart_payload(tf_frame, []),
         }
 
     try:
@@ -1878,21 +2224,23 @@ def preview_pattern_params(
     last_bar_time = _to_ist_iso(tf_frame.index[-1]) if not tf_frame.empty else None
     for hit in raw_hits:
         if isinstance(hit, dict):
-            clean = _json_safe(hit)
-            clean.setdefault("symbol", symbol)
-            if clean.get("time") is not None:
-                clean["time"] = _to_ist_iso(clean["time"])
-            if not clean.get("time"):
-                clean["time"] = last_bar_time
-            clean.setdefault("price", None)
-            hits.append(clean)
+            candidate = _json_safe(hit)
+            candidate.setdefault("symbol", symbol)
+            if candidate.get("time") is not None:
+                candidate["time"] = _to_ist_iso(candidate["time"])
+            if not candidate.get("time"):
+                candidate["time"] = last_bar_time
+            candidate.setdefault("price", None)
         else:
-            converted = _pattern_hit_to_dict(hit, tf_frame, symbol)
-            hits.append(converted)
+            candidate = _pattern_hit_to_dict(hit, tf_frame, symbol)
+        if as_of_ts is not None and not _hit_at_or_before(candidate, as_of_ts):
+            continue
+        hits.append(candidate)
 
     return {
         "count": len(hits),
         "hits": hits,
         "params_used": _json_safe(params_used),
         "source": source,
+        **_preview_chart_payload(tf_frame, hits),
     }

@@ -207,6 +207,57 @@ def _synthetic_frame(n: int = 300) -> pd.DataFrame:
     }, index=idx)
 
 
+@pytest.mark.parametrize("side", [1, -1])
+def test_full_size_1to2_time_exit_and_level_schema(side):
+    assert qc.OUTCOME_MODES == ("100%@1.0R (1:2)",)
+    frame = _synthetic_frame(66)
+    entry, depth = 28000.0, 20.0
+    frame["open"] = entry
+    frame["high"] = entry + 5.0
+    frame["low"] = entry - 5.0
+    frame["close"] = entry + side * 4.0
+    spec = qc.classify_symbol("MNQ=F")
+
+    res = qc.simulate_outcome(frame, 0, side, depth, spec, qc.OUTCOME_MODES[0])
+
+    assert res["status"] == "TIME EXIT 60m"
+    assert res["entry"] == entry
+    assert res["stop"] == pytest.approx(entry - side * 0.5 * depth)
+    assert res["target"] == pytest.approx(entry + side * depth)
+    assert res["exit"] == pytest.approx(entry + side * 4.0)
+    assert res["points"] == pytest.approx(4.0)
+    assert not {"partial_target", "runner_exit", "leg1_pts", "leg2_pts",
+                "leg1_done", "leg1_time"} & res.keys()
+
+
+@pytest.mark.parametrize("side", [1, -1])
+def test_full_size_1to2_stop_first_and_single_target(side):
+    frame = _synthetic_frame(20)
+    entry, depth = 28000.0, 20.0
+    frame["open"] = entry
+    frame["high"] = entry + 5.0
+    frame["low"] = entry - 5.0
+    frame["close"] = entry
+    spec = qc.classify_symbol("MNQ=F")
+    entry_ts = frame.index[1]
+
+    both = frame.copy()
+    both.loc[entry_ts, "high"] = entry + 25.0
+    both.loc[entry_ts, "low"] = entry - 25.0
+    stopped = qc.simulate_outcome(both, 0, side, depth, spec, qc.OUTCOME_MODES[0])
+    assert stopped["status"] == "STOP"
+    assert stopped["exit"] == pytest.approx(entry - side * 0.5 * depth)
+    assert stopped["points"] == pytest.approx(-0.5 * depth)
+
+    winning = frame.copy()
+    winning.loc[entry_ts, "high"] = entry + (21.0 if side == 1 else 5.0)
+    winning.loc[entry_ts, "low"] = entry - (5.0 if side == 1 else 21.0)
+    won = qc.simulate_outcome(winning, 0, side, depth, spec, qc.OUTCOME_MODES[0])
+    assert won["status"] == "TARGET 1R"
+    assert won["exit"] == pytest.approx(entry + side * depth)
+    assert won["points"] == pytest.approx(depth)
+
+
 def test_last_hours_filters_formed_rows_to_time_window(monkeypatch):
     frame = _synthetic_frame()
     spec = qc.classify_symbol("MNQ=F")
@@ -248,16 +299,13 @@ def _qualifying_row() -> dict:
         "time": "30 Dec 2026, 2:31 PM ET", "kind": "W", "side": 1,
         "quality": {"tier": "PLATINUM", "score": 92, "grade": "A+", "badge": "PLATINUM · 92/100 (A+)",
                     "chart_gate_pass": True},
-        "structural": None, "depth": 10.0, "depth_atr": 1.61, "sr_context": "n/a",
+        "structural": None, "depth": 10.75, "depth_atr": 1.61, "sr_context": "n/a",
         "outcomes": {m: {
-            "entry": 28087.75, "stop": 28082.38, "target": 28103.88,
-            "partial_target": 28093.12 if m == qc.MODE_PARTIAL else None,
+            "entry": 28087.75, "stop": 28082.38, "target": 28098.50,
             "points": 10.75, "gross": 21.50, "net": 19.50,
-            "leg1_pts": 5.375, "leg2_pts": 16.125, "leg1_done": m == qc.MODE_PARTIAL,
-            "leg1_time": "30 Dec 2026, 3:54 PM ET",
-            "exit": 28103.88, "runner_exit": 28103.88,
+            "exit": 28098.50,
             "exit_time_short": "30 Dec 2026, 4:00 PM ET",
-            "exit_time": "30 Dec 2026, 4:00 PM ET", "status": "PARTIAL→TARGET",
+            "exit_time": "30 Dec 2026, 4:00 PM ET", "status": "TARGET 1R",
         } for m in qc.OUTCOME_MODES},
         "gates": [], "rejection": None,
     }
@@ -299,11 +347,16 @@ def test_last_hours_and_telegram_charts_wiring_dedupe_and_v3_caption(monkeypatch
     assert len(calls) == 1
     assert calls[0][0] is row and calls[0][1] is frames["MNQ=F|1m"]
     caption = calls[0][2]
+    adapted = qc.adapt_signal_for_alert(row, out)
+    assert adapted["spot"] == 28087.75
+    assert adapted["stop"] == 28082.38 and adapted["target"] == 28098.50
+    assert not {"partial", "runner"} & adapted.keys()
     assert "*W · MNQ=F 1m · A+*" in caption and "`A+ 92`" in caption
     assert "────────────────────" in caption and "_Advisory · no orders_" in caption
     assert "REAL ₹" not in caption and "REAL PREMIUM UNAVAILABLE" not in caption
     for clutter in ("Δ", "IV", "OI", "S/R"):
         assert clutter not in caption
+    assert "TGT 28098.50" in caption and "blended" not in caption
     assert "gross +$21.50" in caption and "net +$19.50" in caption
     saved = json.loads(state.read_text(encoding="utf-8"))
     assert len(saved["seen"]) == 1 and saved["seen"][0].startswith("chart|MNQ=F|1m|W|")
@@ -419,3 +472,66 @@ def test_geometry_depth_atr_floor_excludes_below_1x_atr(monkeypatch):
     assert res["sent"] == 3 and res["skipped"] == 0
     assert sent == [rows[1], rows[2], rows[3]]
     state.unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("flag,result_key", [
+    ("--telegram", "telegram"),
+    ("--telegram-charts", "telegram_charts"),
+])
+def test_until_suppresses_alert_side_effects_when_guard_is_inactive(
+    monkeypatch, flag, result_key,
+):
+    out = _minimal_out()
+    monkeypatch.setattr(qc, "run", lambda args: out)
+    monkeypatch.setattr(qc, "parse_until", lambda text: pd.Timestamp("2020-01-01T00:00:00Z"))
+    calls = []
+    monkeypatch.setattr(
+        qc, "telegram_send_qualifying",
+        lambda result: calls.append("telegram") or {"status": "ok", "sent": 1, "skipped": 0},
+    )
+    monkeypatch.setattr(
+        qc, "telegram_send_charts",
+        lambda result: calls.append("charts") or {"status": "ok", "sent": 1, "skipped": 0},
+    )
+    monkeypatch.setattr(sys, "argv", [
+        "quick_check.py", "--event-guard-minutes", "0", flag,
+        "--loop", "300", "--until", "00:00 IST", "--no-sr",
+    ])
+
+    assert qc.main() == 0
+    assert calls == []
+    assert "UNTIL" in out[result_key]["status"]
+
+
+def test_telegram_dedupe_key_includes_decision_timestamp(monkeypatch):
+    seen = set()
+    monkeypatch.setattr(qc, "telegram_ready", lambda: True)
+    monkeypatch.setattr(qc, "load_seen", lambda *a, **kw: set(seen))
+
+    def save_seen(values, *a, **kw):
+        seen.clear()
+        seen.update(values)
+
+    monkeypatch.setattr(qc, "save_seen", save_seen)
+    import live_nifty_sensex as monitor
+    import trading.telegram_notifier as notifier
+    monkeypatch.setattr(monitor, "format_signal_alert", lambda signal: "alert")
+    cooldown_keys = []
+    monkeypatch.setattr(
+        notifier, "send_alert",
+        lambda message, **kw: cooldown_keys.append(kw["cooldown_key"]) or True,
+    )
+    timestamps = ("2026-12-30T19:31:00+00:00", "2026-12-31T19:31:00+00:00")
+    rows = []
+    for timestamp in timestamps:
+        row = _qualifying_row()
+        row["decision_ts"] = timestamp
+        rows.append(row)
+    out = _minimal_out()
+    out["rows"] = rows
+
+    result = qc.telegram_send_qualifying(out)
+
+    assert result["sent"] == 2 and result["skipped"] == 0
+    assert len(cooldown_keys) == len(set(cooldown_keys)) == 2
+    assert all(timestamp in key for timestamp, key in zip(timestamps, cooldown_keys))

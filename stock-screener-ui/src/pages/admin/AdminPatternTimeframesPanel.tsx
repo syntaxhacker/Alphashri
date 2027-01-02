@@ -40,14 +40,24 @@ const MONO = "font-mono tabular-nums";
 export function formatDuration(minutes: number): string {
   if (!Number.isFinite(minutes) || minutes <= 0) return "—";
   if (minutes < 60) return `${minutes} min`;
-  if (minutes < 1440) return `${formatUnits(minutes / 60)} h`;
-  if (minutes < 10080) return `${formatUnits(minutes / 1440)} D`;
-  if (minutes < 43200) return `${formatUnits(minutes / 10080)} W`;
-  return `${formatUnits(minutes / 43200)} M`;
+  if (minutes < 1440) return formatExactUnit(minutes, 60, "h");
+  if (minutes < 10080) return formatExactUnit(minutes, 1440, "D");
+  if (minutes < 43200) return formatExactUnit(minutes, 10080, "W");
+  return formatExactUnit(minutes, 43200, "M");
 }
 
 function formatUnits(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
+function formatExactUnit(minutes: number, unitMinutes: number, suffix: string): string {
+  const value = minutes / unitMinutes;
+  const formatted = formatUnits(value);
+  if (Number(formatted) === value) return `${formatted} ${suffix}`;
+
+  const hours = minutes / 60;
+  const formattedHours = formatUnits(hours);
+  return Number(formattedHours) === hours ? `${formattedHours} h` : `${minutes} min`;
 }
 
 function cell(align: "left" | "right" | "center", children: JSX.Element) {
@@ -70,24 +80,34 @@ export function AdminPatternTimeframesPanel() {
   const [adding, setAdding] = createSignal(false);
   const [addError, setAddError] = createSignal<string | null>(null);
   const [deletingId, setDeletingId] = createSignal<string | null>(null);
+  let mounted = true;
+  let loadGeneration = 0;
 
-  onMount(() => {
-    let active = true;
+  const mutationPending = () =>
+    loading() || savingId() !== null || reordering() || adding() || deletingId() !== null;
+
+  onCleanup(() => {
+    mounted = false;
+    loadGeneration += 1;
+  });
+
+  const loadTimeframes = async () => {
+    const generation = ++loadGeneration;
+    const isCurrent = () => mounted && generation === loadGeneration;
     setLoading(true);
     setLoadError(null);
-    fetchAdminPatternTimeframes(fetchWithAuth)
-      .then((rows) => {
-        if (active) setTimeframes(rows);
-      })
-      .catch((err: unknown) => {
-        if (active) setLoadError(err instanceof Error ? err.message : "Failed to load timeframes");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    onCleanup(() => {
-      active = false;
-    });
+    try {
+      const rows = await fetchAdminPatternTimeframes(fetchWithAuth);
+      if (isCurrent()) setTimeframes(rows);
+    } catch (err) {
+      if (isCurrent()) setLoadError(err instanceof Error ? err.message : "Failed to load timeframes");
+    } finally {
+      if (isCurrent()) setLoading(false);
+    }
+  };
+
+  onMount(() => {
+    void loadTimeframes();
   });
 
   const updateRow = (id: string, patch: Partial<AdminPatternTimeframe>) => {
@@ -95,21 +115,25 @@ export function AdminPatternTimeframesPanel() {
   };
 
   const handleToggle = async (timeframe: AdminPatternTimeframe, enabled: boolean) => {
+    if (mutationPending()) return;
     setActionError(null);
     setSavingId(timeframe.id);
     updateRow(timeframe.id, { enabled });
     try {
       const updated = await setAdminPatternTimeframeEnabled(fetchWithAuth, timeframe.id, enabled);
+      if (!mounted) return;
       updateRow(timeframe.id, updated);
     } catch (err) {
+      if (!mounted) return;
       updateRow(timeframe.id, { enabled: timeframe.enabled });
       setActionError(err instanceof Error ? err.message : "Failed to update timeframe");
     } finally {
-      setSavingId(null);
+      if (mounted && savingId() === timeframe.id) setSavingId(null);
     }
   };
 
   const handleMove = async (index: number, direction: -1 | 1) => {
+    if (mutationPending()) return;
     const target = index + direction;
     const current = timeframes();
     if (target < 0 || target >= current.length) return;
@@ -126,12 +150,14 @@ export function AdminPatternTimeframesPanel() {
         fetchWithAuth,
         reordered.map((tf) => tf.id),
       );
+      if (!mounted) return;
       if (updated.length > 0) setTimeframes(updated);
     } catch (err) {
+      if (!mounted) return;
       setTimeframes(previous);
       setActionError(err instanceof Error ? err.message : "Failed to reorder timeframes");
     } finally {
-      setReordering(false);
+      if (mounted) setReordering(false);
     }
   };
 
@@ -144,7 +170,8 @@ export function AdminPatternTimeframesPanel() {
   const minutes = () => (validAmount() ? amountValue() * multiplier() : 0);
   const targetId = () => (validAmount() ? `${amountValue()}${unit()}` : "");
   const duplicateId = () => targetId() !== "" && timeframes().some((tf) => tf.id === targetId());
-  const canAdd = () => targetId() !== "" && !duplicateId() && !adding();
+  const canAdd = () =>
+    targetId() !== "" && !duplicateId() && !mutationPending() && !loadError();
 
   const sourceOptions = createMemo(() => {
     if (targetId() === "") return [];
@@ -171,18 +198,20 @@ export function AdminPatternTimeframesPanel() {
         minutes: minutes(),
         ...(effectiveSource() === SOURCE_AUTO ? {} : { source_tf: effectiveSource() }),
       });
+      if (!mounted) return;
       setTimeframes((prev) => [...prev, row]);
       setAmount("");
       setSourceTf(SOURCE_AUTO);
     } catch (err) {
+      if (!mounted) return;
       setAddError(err instanceof Error ? err.message : "Failed to add timeframe");
     } finally {
-      setAdding(false);
+      if (mounted) setAdding(false);
     }
   };
 
   const handleDelete = async (timeframe: AdminPatternTimeframe) => {
-    if (deletingId() !== null) return;
+    if (mutationPending()) return;
     setActionError(null);
     setAddError(null);
     setDeletingId(timeframe.id);
@@ -191,10 +220,11 @@ export function AdminPatternTimeframesPanel() {
     try {
       await deleteAdminPatternTimeframe(fetchWithAuth, timeframe.id);
     } catch (err) {
+      if (!mounted) return;
       setTimeframes(previous);
       setActionError(err instanceof Error ? err.message : "Failed to delete timeframe");
     } finally {
-      setDeletingId(null);
+      if (mounted && deletingId() === timeframe.id) setDeletingId(null);
     }
   };
 
@@ -287,8 +317,9 @@ export function AdminPatternTimeframesPanel() {
           <Box className="flex justify-center">
             <Switch
               size="xs"
+              aria-label={tf.label}
               checked={tf.enabled}
-              disabled={savingId() === tf.id}
+              disabled={mutationPending()}
               onChange={(checked) => void handleToggle(tf, checked)}
               data-testid={`admin-tf-toggle-${tf.id}`}
             />
@@ -309,7 +340,7 @@ export function AdminPatternTimeframesPanel() {
               size="xs"
               variant="subtle"
               aria-label={`Move ${tf.id} up`}
-              disabled={index === 0 || reordering() || savingId() !== null}
+              disabled={index === 0 || mutationPending()}
               onClick={() => void handleMove(index, -1)}
               data-testid={`admin-tf-up-${tf.id}`}
             >
@@ -319,7 +350,7 @@ export function AdminPatternTimeframesPanel() {
               size="xs"
               variant="subtle"
               aria-label={`Move ${tf.id} down`}
-              disabled={index === timeframes().length - 1 || reordering() || savingId() !== null}
+              disabled={index === timeframes().length - 1 || mutationPending()}
               onClick={() => void handleMove(index, 1)}
               data-testid={`admin-tf-down-${tf.id}`}
             >
@@ -343,7 +374,7 @@ export function AdminPatternTimeframesPanel() {
               variant="subtle"
               color="error"
               aria-label={`Delete ${tf.id}`}
-              disabled={deletingId() !== null}
+              disabled={mutationPending()}
               onClick={() => void handleDelete(tf)}
               data-testid={`admin-tf-delete-${tf.id}`}
             >
@@ -358,6 +389,10 @@ export function AdminPatternTimeframesPanel() {
   const enabledCount = () => timeframes().filter((tf) => tf.enabled).length;
   const totalCount = () => timeframes().length;
   const resampledCount = () => timeframes().filter((tf) => !tf.native).length;
+  const totalsUnknown = () => !!loadError() && totalCount() === 0;
+  const summary = () => totalsUnknown()
+    ? "— enabled / — total · — resampled"
+    : `${enabledCount()} enabled / ${totalCount()} total · ${resampledCount()} resampled`;
 
   return (
     <Show
@@ -377,7 +412,7 @@ export function AdminPatternTimeframesPanel() {
       >
         <ToolbarRow gap={8} justify="space-between" wrap={false} className="shrink-0 px-1 py-[2px]">
           <Text size="xs" c="dimmed" data-testid="admin-tf-summary">
-            {`${enabledCount()} enabled / ${totalCount()} total · ${resampledCount()} resampled`}
+            {summary()}
           </Text>
           <Text size="xs" c="dimmed" data-testid="admin-tf-note">
             3m and 2h are off by default
@@ -386,16 +421,28 @@ export function AdminPatternTimeframesPanel() {
 
         <Show when={loadError()}>
           <Alert color="error" variant="light" data-testid="admin-tf-load-error">
-            {loadError()}
+            <ToolbarRow gap={8} justify="space-between">
+              <Text size="xs">{loadError()}</Text>
+              <Button
+                size="xs"
+                variant="light"
+                onClick={() => void loadTimeframes()}
+                data-testid="admin-tf-retry"
+              >
+                Retry
+              </Button>
+            </ToolbarRow>
           </Alert>
         </Show>
 
         <ToolbarRow gap={4} wrap className="shrink-0 px-1" data-testid="admin-tf-add-row">
           <NumberInput
             size="sm"
-            w={60}
+            className="shrink-0"
+            w={120}
             min={1}
             placeholder="15"
+            disabled={mutationPending() || !!loadError()}
             value={amount()}
             onChange={setAmount}
             data-testid="admin-tf-amount"
@@ -405,6 +452,7 @@ export function AdminPatternTimeframesPanel() {
             w={96}
             data={UNIT_DATA}
             value={unit()}
+            disabled={mutationPending() || !!loadError()}
             onChange={(value) => setUnit(value ?? "m")}
             data-testid="admin-tf-unit"
           />
@@ -417,6 +465,7 @@ export function AdminPatternTimeframesPanel() {
               w={100}
               data={sourceOptions()}
               value={effectiveSource()}
+              disabled={mutationPending() || !!loadError()}
               onChange={(value) => setSourceTf(value ?? SOURCE_AUTO)}
               data-testid="admin-tf-source"
             />
@@ -447,29 +496,36 @@ export function AdminPatternTimeframesPanel() {
           </Alert>
         </Show>
 
-        <Box className="flex flex-1 min-h-0 flex-col">
-          <TanStackTable<AdminPatternTimeframe>
-            data={timeframes()}
-            columns={columns()}
-            dataTestId="admin-pattern-timeframes"
-            enableSorting={false}
-            dense
-            fillContainer
-            minTableWidth={620}
-            loading={loading()}
-            loadingMessage="Loading pattern timeframes…"
-            emptyMessage="No timeframes configured"
-            getRowTestId={(tf) => `admin-tf-row-${tf.id}`}
-          />
-          <Text
-            size="xs"
-            c="dimmed"
-            className="shrink-0 px-1 text-ui-micro sm:hidden"
-            data-testid="admin-tf-scroll-hint"
+        <Show when={!loadError() || timeframes().length > 0}>
+          <Box
+            className="flex min-h-0 flex-col"
+            classList={{ "flex-1": timeframes().length > 0 }}
+            data-testid="admin-tf-table-region"
           >
-            Scroll →
-          </Text>
-        </Box>
+            <TanStackTable<AdminPatternTimeframe>
+              data={timeframes()}
+              columns={columns()}
+              dataTestId="admin-pattern-timeframes"
+              enableSorting={false}
+              dense
+              bare={timeframes().length === 0}
+              fillContainer={timeframes().length > 0}
+              minTableWidth={620}
+              loading={loading()}
+              loadingMessage="Loading pattern timeframes…"
+              emptyMessage="No timeframes configured"
+              getRowTestId={(tf) => `admin-tf-row-${tf.id}`}
+            />
+            <Text
+              size="xs"
+              c="dimmed"
+              className="shrink-0 px-1 text-ui-micro sm:hidden"
+              data-testid="admin-tf-scroll-hint"
+            >
+              Scroll →
+            </Text>
+          </Box>
+        </Show>
       </Box>
     </Show>
   );

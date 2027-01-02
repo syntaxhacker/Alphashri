@@ -4605,9 +4605,6 @@ def _mount_admin_and_notifications() -> None:
     from api.admin_routes import router as admin_router
     app.include_router(admin_router)
 
-    from api.admin_pattern_params import router as pattern_params_router
-    app.include_router(pattern_params_router)
-
     from api.notifications_api import router as notifications_router
     app.include_router(notifications_router)
     _startup_banner("✅ Admin API loaded at /api/admin")
